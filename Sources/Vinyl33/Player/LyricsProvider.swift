@@ -67,7 +67,7 @@ enum LyricsProvider {
     private static func get<T: Decodable>(_ url: URL) async -> T? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 6
-        request.setValue("NotchTune/1.0 (personal macOS client)",
+        request.setValue("Vinyl33/0.1 (open-source macOS client)",
                          forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }

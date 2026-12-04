@@ -366,7 +366,7 @@ private struct RecordView: View {
                 .padding(diameter * 0.006)
 
             VStack(spacing: diameter * 0.014) {
-                Text(state.hasTrack ? state.title : "NOTCHTUNE")
+                Text(state.hasTrack ? state.title : "VINYL 33⅓")
                     .font(.system(size: diameter * 0.045, weight: .bold, design: .serif))
                     .foregroundStyle(accent)
                     .multilineTextAlignment(.center)

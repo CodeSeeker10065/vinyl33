@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>Platter</string>
+	<string>Vinyl33</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.tohjingwei.Platter</string>
+	<string>com.tohjingwei.vinyl33</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Platter</string>
+	<string>Vinyl 33⅓</string>
 	<key>CFBundleDisplayName</key>
-	<string>Platter</string>
+	<string>Vinyl 33⅓</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -24,5 +24,7 @@
 	<string>15.0</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 </dict>
 </plist>

@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Headless debug renderer: writes a PNG of the deck view and exits.
-        if let snapshotPath = ProcessInfo.processInfo.environment["PLATTER_SNAPSHOT"] {
+        if let snapshotPath = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT"] {
             renderDeckSnapshot(to: snapshotPath)
             return
         }
@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Platter"
+        window.title = "Vinyl 33⅓"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.collectionBehavior = [.fullScreenPrimary]
@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onBrowse: {}
         ))
         var size = CGSize(width: 1120, height: 700)
-        if let raw = ProcessInfo.processInfo.environment["PLATTER_SNAPSHOT_SIZE"] {
+        if let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
             let parts = raw.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
         }

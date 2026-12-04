@@ -16,7 +16,7 @@ enum BridgeResult: Sendable {
 }
 
 /// Runs the YTMusicJS payloads directly in the embedded web view — the same
-/// scripts NotchTune ran over Apple Events, minus the AppleScript layer.
+/// same page scripts, executed directly in the embedded web view.
 @MainActor
 final class WebBridge {
     private weak var webView: WKWebView?

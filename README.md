@@ -1,8 +1,8 @@
-# Platter
+# Vinyl 33⅓
 
 A vinyl turntable for YouTube Music, as a standalone Mac app.
 
-Platter embeds the real music.youtube.com web player as its audio engine and
+Vinyl 33⅓ embeds the real music.youtube.com web player as its audio engine and
 puts a record deck on top: your album art pressed into a spinning 33⅓ vinyl,
 a tonearm that tracks playback (drag it to seek, tap it to play/pause, lift
 it off the record to stop), karaoke lyrics that follow the needle, and a
@@ -15,7 +15,7 @@ floating `DECK` chip) flips between them anytime; the web player keeps
 running underneath, so the music never stops.
 
 > Unofficial client. Not affiliated with or endorsed by Google/YouTube.
-> Platter embeds the standard YouTube Music website unmodified — no ad
+> Vinyl 33⅓ embeds the standard YouTube Music website unmodified — no ad
 > blocking, no downloading. A YouTube Music account is required; Premium
 > works (and removes ads) exactly as it does on the web.
 
@@ -53,14 +53,14 @@ your browsers). Play any song and the deck takes over.
 Render the deck headlessly (no window shown) with fake state:
 
 ```bash
-open -n build/Platter.app --env PLATTER_SNAPSHOT=/tmp/deck.png
-# optional: --env PLATTER_SNAPSHOT_SIZE=1920x1080
+open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
+# optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
 ```
 
 ## Notes
 
 - All YTM page scripting (selectors) lives in
-  `Sources/Platter/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
+  `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
   that's the file to fix.
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
