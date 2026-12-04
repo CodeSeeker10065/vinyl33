@@ -18,6 +18,11 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 codesign --force --sign - --identifier com.tohjingwei.vinyl33 "$APP"
 
 echo "Built $APP"
-if [[ "${1:-}" == "--run" ]]; then
+if [[ "${1:-}" == "--install" ]]; then
+    rm -rf "/Applications/Vinyl 33⅓.app"
+    cp -R "$APP" "/Applications/Vinyl 33⅓.app"
+    echo "Installed to /Applications"
+    open "/Applications/Vinyl 33⅓.app"
+elif [[ "${1:-}" == "--run" ]]; then
     open "$APP"
 fi

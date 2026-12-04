@@ -1,0 +1,72 @@
+import AppKit
+
+/// Storyboard-less apps get no menu bar by default — build the standard one
+/// so ⌘Q quits, ⌘C/⌘V work in the web view's text fields, ⌘W closes, and
+/// fullscreen has its shortcut.
+@MainActor
+enum MainMenu {
+    static func install() {
+        let main = NSMenu()
+
+        // App menu
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Vinyl 33⅓",
+                        action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+                        keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Vinyl 33⅓",
+                        action: #selector(NSApplication.hide(_:)),
+                        keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: "Hide Others",
+                                         action: #selector(NSApplication.hideOtherApplications(_:)),
+                                         keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "Show All",
+                        action: #selector(NSApplication.unhideAllApplications(_:)),
+                        keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Vinyl 33⅓",
+                        action: #selector(NSApplication.terminate(_:)),
+                        keyEquivalent: "q")
+        addSubmenu(appMenu, titled: "Vinyl 33⅓", to: main)
+
+        // Edit menu (copy/paste in login + search fields)
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All",
+                     action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        addSubmenu(edit, titled: "Edit", to: main)
+
+        // View menu
+        let view = NSMenu(title: "View")
+        let fullscreen = view.addItem(withTitle: "Enter Full Screen",
+                                      action: #selector(NSWindow.toggleFullScreen(_:)),
+                                      keyEquivalent: "f")
+        fullscreen.keyEquivalentModifierMask = [.command, .control]
+        addSubmenu(view, titled: "View", to: main)
+
+        // Window menu
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize",
+                       action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Zoom",
+                       action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(withTitle: "Close",
+                       action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        addSubmenu(window, titled: "Window", to: main)
+        NSApp.windowsMenu = window
+
+        NSApp.mainMenu = main
+    }
+
+    private static func addSubmenu(_ menu: NSMenu, titled title: String, to main: NSMenu) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        main.addItem(item)
+    }
+}

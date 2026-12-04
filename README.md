@@ -41,7 +41,8 @@ running underneath, so the music never stops.
 Requires Xcode (macOS 15+):
 
 ```bash
-./scripts/build-app.sh --run
+./scripts/build-app.sh --install   # builds and installs to /Applications
+# (or --run to launch from the build folder without installing)
 ```
 
 First launch shows the YouTube Music site — sign in with your Google account
