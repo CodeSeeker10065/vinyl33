@@ -14,6 +14,7 @@ final class PlayerController {
     /// only runs while the deck's lyrics panel is actually open.
     private var lyricsEnabled = false
     private var playbackActivity: NSObjectProtocol?
+    private let nowPlaying = NowPlayingBroadcast()
 
     init(state: PlayerState, bridge: WebBridge, history: HistoryStore) {
         self.state = state
@@ -209,6 +210,7 @@ final class PlayerController {
             state.fetchedAt = .now
             updateArtwork(with: snapshot.artworkURL)
             updateActivity(playing: snapshot.isPlaying)
+            nowPlaying.update(title: snapshot.title, artist: snapshot.artist, playing: snapshot.isPlaying)
             if !snapshot.title.isEmpty {
                 history.record(title: snapshot.title, artist: snapshot.artist,
                                artworkURL: Self.upgradedArtworkURL(snapshot.artworkURL))
@@ -228,6 +230,7 @@ final class PlayerController {
             state.position = 0
             state.duration = 0
             updateActivity(playing: false)
+            nowPlaying.update(title: "", artist: "", playing: false)
 
         case .failure:
             break // transient — keep the last state
