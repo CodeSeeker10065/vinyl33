@@ -45,6 +45,13 @@ Requires Xcode (macOS 15+):
 # (or --run to launch from the build folder without installing)
 ```
 
+To make a disk image to share: `./scripts/build-app.sh --dmg` → `build/Vinyl33-<version>.dmg`
+(runs on Apple Silicon and Intel). Open it and drag the app onto **Applications**.
+
+The app isn't notarized by Apple, so the first time macOS says it can't check it for malware.
+Right-click the app → **Open** → **Open**, or allow it under System Settings → Privacy & Security
+→ **Open Anyway**. You only need to do this once.
+
 First launch shows the YouTube Music site — sign in with your Google account
 (the login is stored in the app's own persistent web storage, separate from
 your browsers). Play any song and the deck takes over.
