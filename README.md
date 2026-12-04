@@ -69,6 +69,12 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   (iOS/macOS) — go buy it if you want the real skeuomorphic deal on Apple
   Music.
 
+## Credits
+
+Built by [@CodeSeeker10065](https://github.com/CodeSeeker10065) together with
+[Claude](https://claude.com/claude-code) (Anthropic), which co-wrote the code — see the
+`Co-Authored-By` lines in the commit history.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
