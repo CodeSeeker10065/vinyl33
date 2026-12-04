@@ -1,0 +1,276 @@
+import AppKit
+
+@MainActor
+final class PlayerController {
+    private let state: PlayerState
+    private let bridge: WebBridge
+    private let history: HistoryStore
+    private let artworkLoader = ArtworkLoader.shared
+    private var loopTask: Task<Void, Never>?
+    private var commandTask: Task<Void, Never>?
+    private var lyricsTask: Task<Void, Never>?
+    private var lyricsCache: [String: (text: String, source: String, lines: [LyricLine])] = [:]
+    /// Lyrics fetching has side effects (hidden tab switch / network), so it
+    /// only runs while the deck's lyrics panel is actually open.
+    private var lyricsEnabled = false
+    private var playbackActivity: NSObjectProtocol?
+
+    init(state: PlayerState, bridge: WebBridge, history: HistoryStore) {
+        self.state = state
+        self.bridge = bridge
+        self.history = history
+        state.syncedLyricsPreferred = Settings.shared.syncedLyricsEnabled
+    }
+
+    // MARK: Polling
+
+    func start() {
+        guard loopTask == nil else { return }
+        loopTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.tick()
+                try? await Task.sleep(for: .seconds(self.currentInterval))
+            }
+        }
+    }
+
+    func stop() {
+        loopTask?.cancel()
+        loopTask = nil
+    }
+
+    private var currentInterval: TimeInterval {
+        state.isReady ? Settings.shared.pollingInterval : 2
+    }
+
+    private func tick() async {
+        apply(await bridge.fetchState())
+    }
+
+    // MARK: Commands (optimistic update + fast confirming fetch)
+
+    func playPause() {
+        guard state.isReady else { return }
+        state.isPlaying.toggle()
+        state.position = state.currentPosition()
+        state.fetchedAt = .now
+        dispatch { await $0.playPause() }
+    }
+
+    func next() {
+        guard state.isReady else { return }
+        dispatch { await $0.next() }
+    }
+
+    func previous() {
+        guard state.isReady else { return }
+        dispatch { await $0.previous() }
+    }
+
+    func seek(to seconds: TimeInterval) {
+        guard state.isReady, state.duration > 0 else { return }
+        state.position = min(max(seconds, 0), state.duration)
+        state.fetchedAt = .now
+        dispatch { await $0.seek(to: seconds) }
+    }
+
+    /// Deck search box + crate: search-and-play in the embedded player.
+    func playSearchText(_ query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard state.isReady, !trimmed.isEmpty else { return }
+        commandTask?.cancel()
+        commandTask = Task { [bridge, weak self] in
+            await bridge.playSearch(query: trimmed)
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+        }
+    }
+
+    func playFromCrate(_ entry: HistoryEntry) {
+        playSearchText("\(entry.title) \(entry.artist)")
+    }
+
+    private func dispatch(_ command: @escaping @MainActor (WebBridge) async -> Void) {
+        commandTask?.cancel()
+        commandTask = Task { [bridge, weak self] in
+            await command(bridge)
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+        }
+    }
+
+    // MARK: Lyrics
+
+    func setLyricsEnabled(_ enabled: Bool) {
+        lyricsEnabled = enabled
+        if enabled {
+            refreshLyrics()
+        } else {
+            lyricsTask?.cancel()
+        }
+    }
+
+    /// User toggle for LRCLIB synced-lyrics lookups (opt-in, persisted).
+    func setSyncedLyricsEnabled(_ enabled: Bool) {
+        Settings.shared.syncedLyricsEnabled = enabled
+        state.syncedLyricsPreferred = enabled
+        if lyricsEnabled {
+            state.lyricsTrackID = "" // force a re-fetch in the new mode
+            state.lyricsStatus = .idle
+            refreshLyrics()
+        }
+    }
+
+    private func refreshLyrics() {
+        guard lyricsEnabled, state.isReady, state.hasTrack else {
+            state.lyricsStatus = .idle
+            return
+        }
+        let synced = Settings.shared.syncedLyricsEnabled
+        let key = state.trackID + (synced ? "|synced" : "|scrape")
+        // Anything already loaded/loading/known-missing for this TRACK stands;
+        // a mode switch resets lyricsTrackID explicitly to force a re-fetch.
+        if state.lyricsTrackID.hasPrefix(state.trackID + "|"), state.lyricsStatus != .idle {
+            return
+        }
+        if let cached = lyricsCache[key] {
+            state.lyricsTrackID = key
+            state.lyricsText = cached.text
+            state.lyricsSource = cached.source
+            state.lyricsLines = cached.lines
+            state.lyricsStatus = .loaded
+            return
+        }
+        state.lyricsTrackID = key
+        state.lyricsText = ""
+        state.lyricsSource = ""
+        state.lyricsLines = []
+        state.lyricsStatus = .loading
+        let title = state.title
+        let artist = state.artist
+        let duration = state.duration
+        lyricsTask?.cancel()
+        lyricsTask = Task { [bridge, weak self] in
+            var text = ""
+            var source = ""
+            var lines: [LyricLine] = []
+
+            // 1) LRCLIB (only when the user opted in): synced, else plain.
+            if synced, let hit = await LyricsProvider.fetch(title: title, artist: artist,
+                                                            duration: duration) {
+                if !hit.lines.isEmpty {
+                    lines = hit.lines
+                    text = hit.lines.map(\.text).joined(separator: "\n")
+                    source = "LRCLIB · synced"
+                } else if let plain = hit.plain, !plain.isEmpty {
+                    text = plain
+                    source = "LRCLIB"
+                }
+            }
+
+            // 2) Fallback: the player's own Lyrics tab (static).
+            if text.isEmpty {
+                let result = await bridge.fetchLyrics()
+                if result.status == "ok", let scraped = result.lyrics, !scraped.isEmpty {
+                    text = scraped
+                    source = result.source ?? ""
+                }
+            }
+
+            guard let self, !Task.isCancelled else { return }
+            guard self.state.lyricsTrackID == key else { return } // track moved on
+            if text.isEmpty {
+                self.state.lyricsStatus = .unavailable
+            } else {
+                self.lyricsCache[key] = (text, source, lines)
+                if self.lyricsCache.count > 40 { self.lyricsCache.removeAll() }
+                self.state.lyricsText = text
+                self.state.lyricsSource = source
+                self.state.lyricsLines = lines
+                self.state.lyricsStatus = .loaded
+            }
+        }
+    }
+
+    // MARK: State application
+
+    private func apply(_ result: BridgeResult) {
+        switch result {
+        case .ok(let snapshot):
+            state.isReady = true
+            state.title = snapshot.title
+            state.artist = snapshot.artist
+            state.isPlaying = snapshot.isPlaying
+            state.position = snapshot.position
+            state.duration = snapshot.duration
+            state.fetchedAt = .now
+            updateArtwork(with: snapshot.artworkURL)
+            updateActivity(playing: snapshot.isPlaying)
+            if !snapshot.title.isEmpty {
+                history.record(title: snapshot.title, artist: snapshot.artist,
+                               artworkURL: Self.upgradedArtworkURL(snapshot.artworkURL))
+            }
+            if lyricsEnabled, state.hasTrack,
+               !state.lyricsTrackID.hasPrefix(state.trackID + "|") {
+                refreshLyrics() // track changed while the lyrics panel is open
+            }
+
+        case .notReady:
+            state.isReady = false
+            state.title = ""
+            state.artist = ""
+            state.artworkURL = nil
+            state.artwork = nil
+            state.isPlaying = false
+            state.position = 0
+            state.duration = 0
+            updateActivity(playing: false)
+
+        case .failure:
+            break // transient — keep the last state
+        }
+    }
+
+    /// Keep App Nap away while music plays (the web view must stay serviced).
+    private func updateActivity(playing: Bool) {
+        if playing, playbackActivity == nil {
+            playbackActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated],
+                reason: "Music playback"
+            )
+        } else if !playing, let token = playbackActivity {
+            ProcessInfo.processInfo.endActivity(token)
+            playbackActivity = nil
+        }
+    }
+
+    private func updateArtwork(with urlString: String) {
+        guard !urlString.isEmpty,
+              let url = URL(string: Self.upgradedArtworkURL(urlString)) else {
+            state.artworkURL = nil
+            state.artwork = nil
+            return
+        }
+        guard url != state.artworkURL else { return }
+        state.artworkURL = url
+        Task { [artworkLoader, state] in
+            let image = await artworkLoader.image(for: url)
+            if state.artworkURL == url {
+                state.artwork = image
+            }
+        }
+    }
+
+    /// YTM artwork URLs carry a size token (`=w60-h60-...`); request a large
+    /// variant so the deck gets crisp art.
+    static func upgradedArtworkURL(_ urlString: String) -> String {
+        urlString.replacingOccurrences(
+            of: #"w\d+-h\d+"#,
+            with: "w544-h544",
+            options: .regularExpression
+        )
+    }
+}

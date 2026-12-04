@@ -1,0 +1,73 @@
+# Platter
+
+A vinyl turntable for YouTube Music, as a standalone Mac app.
+
+Platter embeds the real music.youtube.com web player as its audio engine and
+puts a record deck on top: your album art pressed into a spinning 33⅓ vinyl,
+a tonearm that tracks playback (drag it to seek, tap it to play/pause, lift
+it off the record to stop), karaoke lyrics that follow the needle, and a
+crate of recently spun records.
+
+**Two faces, one window.** The app opens on the real YouTube Music UI — sign
+in, browse, search, exactly like the website. The moment a song starts
+playing, the window flips to the turntable. A `BROWSE` button (or the
+floating `DECK` chip) flips between them anytime; the web player keeps
+running underneath, so the music never stops.
+
+> Unofficial client. Not affiliated with or endorsed by Google/YouTube.
+> Platter embeds the standard YouTube Music website unmodified — no ad
+> blocking, no downloading. A YouTube Music account is required; Premium
+> works (and removes ads) exactly as it does on the web.
+
+## Features
+
+- **Turntable deck**: sleeve + spinning record with motor spin-up/down,
+  groove-accurate tonearm (angle solved from real geometry), drag-to-seek,
+  needle-drop to cue, blurred-artwork ambience.
+- **Lyrics**: scraped from YouTube Music's own Lyrics tab (source attribution
+  shown). Optional **SYNC** mode fetches time-synced lyrics from
+  [LRCLIB](https://lrclib.net) — karaoke-style current line following
+  playback. Opt-in and off by default: it sends only title/artist/duration,
+  one lookup per new song.
+- **The crate**: every track you play stacks a sleeve; click one to spin it
+  again. Plus a "play something…" box that searches and plays without
+  leaving the deck.
+- **Gapless-aware timing**: position/duration come from the player bar (the
+  raw `<video>` clock spans multiple tracks on YTM), so times always match
+  what the web UI would show.
+
+## Build & run
+
+Requires Xcode (macOS 15+):
+
+```bash
+./scripts/build-app.sh --run
+```
+
+First launch shows the YouTube Music site — sign in with your Google account
+(the login is stored in the app's own persistent web storage, separate from
+your browsers). Play any song and the deck takes over.
+
+## Debug snapshot
+
+Render the deck headlessly (no window shown) with fake state:
+
+```bash
+open -n build/Platter.app --env PLATTER_SNAPSHOT=/tmp/deck.png
+# optional: --env PLATTER_SNAPSHOT_SIZE=1920x1080
+```
+
+## Notes
+
+- All YTM page scripting (selectors) lives in
+  `Sources/Platter/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
+  that's the file to fix.
+- Lyrics are displayed transiently and cached only in memory for the
+  session; nothing is stored or redistributed.
+- Inspired by the wonderful [MD Vinyl](https://apps.apple.com/app/id1606306441)
+  (iOS/macOS) — go buy it if you want the real skeuomorphic deal on Apple
+  Music.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
