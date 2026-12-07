@@ -48,6 +48,15 @@ enum MainMenu {
                                       action: #selector(NSWindow.toggleFullScreen(_:)),
                                       keyEquivalent: "f")
         fullscreen.keyEquivalentModifierMask = [.command, .control]
+        view.addItem(.separator())
+        view.addItem(withTitle: "Full Player",
+                     action: #selector(AppDelegate.showFullPlayer(_:)), keyEquivalent: "1")
+        view.addItem(withTitle: "Mini Player",
+                     action: #selector(AppDelegate.showMiniPlayer(_:)), keyEquivalent: "2")
+        view.addItem(withTitle: "Dock Pill",
+                     action: #selector(AppDelegate.showDockPill(_:)), keyEquivalent: "3")
+        view.addItem(withTitle: "Notch Island",
+                     action: #selector(AppDelegate.showNotchIsland(_:)), keyEquivalent: "4")
         addSubmenu(view, titled: "View", to: main)
 
         // Window menu

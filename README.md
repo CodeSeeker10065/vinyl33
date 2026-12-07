@@ -32,6 +32,19 @@ running underneath, so the music never stops.
 - **The crate**: every track you play stacks a sleeve; click one to spin it
   again. Plus a "play something…" box that searches and plays without
   leaving the deck.
+- **Mini player & dock pill**: shrink the deck to a small floating window
+  (sleeve + spinning record, seekable progress, transport, optional lyrics
+  drawer with karaoke) or to a long pill that floats over everything and
+  shows the line being sung when SYNC is on. Both stay on top across Spaces
+  and full-screen apps, drag anywhere to move (position is remembered),
+  double-click to go back to the full player, right-click for options.
+  View menu: **⌘1** full · **⌘2** mini · **⌘3** pill · **⌘4** notch. Only
+  one is on screen at a time; the main window is only hidden, so the web
+  player keeps playing underneath.
+- **Notch island** (from NotchTune, **⌘4**): the MacBook notch shows a tiny
+  spinning record + audio bars; hover it to expand into a player (seek,
+  transport, the synced lyric line, a button back to the deck). Falls back
+  to a top-centre pill on notchless screens.
 - **Gapless-aware timing**: position/duration come from the player bar (the
   raw `<video>` clock spans multiple tracks on YTM), so times always match
   what the web UI would show.
@@ -48,9 +61,10 @@ Requires Xcode (macOS 15+):
 To make a disk image to share: `./scripts/build-app.sh --dmg` → `build/Vinyl33-<version>.dmg`
 (runs on Apple Silicon and Intel). Open it and drag the app onto **Applications**.
 
-The app isn't notarized by Apple, so the first time macOS says it can't check it for malware.
-Right-click the app → **Open** → **Open**, or allow it under System Settings → Privacy & Security
-→ **Open Anyway**. You only need to do this once.
+The app isn't notarized by Apple, so the first launch shows macOS's "could not verify… free of
+malware" dialog (it's macOS's own, so the app can't change its buttons). Click **Done**, then open
+**If blocked - Open Security Settings** in the disk image (or go to System Settings → Privacy &
+Security), scroll down and click **Open Anyway**. You only need to do this once.
 
 First launch shows the YouTube Music site — sign in with your Google account
 (the login is stored in the app's own persistent web storage, separate from
@@ -63,6 +77,7 @@ Render the deck headlessly (no window shown) with fake state:
 ```bash
 open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
+# other views: --env VINYL33_SNAPSHOT_VIEW=mini | mini-lyrics | pill | notch | notch-open
 ```
 
 ## Notes

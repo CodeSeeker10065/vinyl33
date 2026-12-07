@@ -10,9 +10,12 @@ final class PlayerController {
     private var commandTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
     private var lyricsCache: [String: (text: String, source: String, lines: [LyricLine])] = [:]
-    /// Lyrics fetching has side effects (hidden tab switch / network), so it
-    /// only runs while the deck's lyrics panel is actually open.
-    private var lyricsEnabled = false
+    /// Who is showing lyrics right now: the deck's panel, the mini player's
+    /// drawer, the dock pill, the notch island. Fetching has side effects (hidden tab switch /
+    /// network), so it only runs while at least one of them is.
+    enum LyricsConsumer: Hashable { case deck, mini, pill, notch }
+    private var lyricsConsumers: Set<LyricsConsumer> = []
+    private var lyricsEnabled: Bool { !lyricsConsumers.isEmpty }
     private var playbackActivity: NSObjectProtocol?
     private let nowPlaying = NowPlayingBroadcast()
 
@@ -105,12 +108,22 @@ final class PlayerController {
 
     // MARK: Lyrics
 
-    func setLyricsEnabled(_ enabled: Bool) {
-        lyricsEnabled = enabled
+    func setLyricsEnabled(_ enabled: Bool, by consumer: LyricsConsumer = .deck) {
+        let wasEnabled = lyricsEnabled
         if enabled {
+            lyricsConsumers.insert(consumer)
             refreshLyrics()
         } else {
-            lyricsTask?.cancel()
+            lyricsConsumers.remove(consumer)
+            if wasEnabled, !lyricsEnabled {
+                lyricsTask?.cancel()
+                // A fetch cut short must not leave "loading" behind, or the
+                // next open would wait on it forever.
+                if state.lyricsStatus == .loading {
+                    state.lyricsStatus = .idle
+                    state.lyricsTrackID = ""
+                }
+            }
         }
     }
 
