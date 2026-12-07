@@ -9,6 +9,7 @@ struct RootView: View {
     let history: HistoryStore
     let commands: PlayerController
     let webView: WKWebView
+    let onChangeMode: (DisplayMode) -> Void
 
     enum Mode {
         case browse, deck
@@ -25,7 +26,8 @@ struct RootView: View {
                 VinylView(state: state, history: history, commands: commands,
                           onBrowse: {
                               withAnimation(.easeInOut(duration: 0.3)) { mode = .browse }
-                          })
+                          },
+                          onChangeMode: onChangeMode)
                     .transition(.opacity)
             }
 

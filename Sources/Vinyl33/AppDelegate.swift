@@ -3,13 +3,14 @@ import SwiftUI
 import WebKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let state = PlayerState()
     private let history = HistoryStore()
     private var webView: WKWebView!
     private var bridge: WebBridge!
     private var controller: PlayerController!
     private var window: NSWindow!
+    private var modes: DisplayModeController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Headless debug renderer: writes a PNG of the deck view and exits.
@@ -37,8 +38,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = .black
         window.center()
+        let modes = DisplayModeController(state: state, commands: controller, mainWindow: window)
+        self.modes = modes
         window.contentView = NSHostingView(rootView: RootView(
-            state: state, history: history, commands: controller, webView: webView
+            state: state, history: history, commands: controller, webView: webView,
+            onChangeMode: { [weak modes] in modes?.switchTo($0) }
         ))
         window.makeKeyAndOrderFront(nil)
         self.window = window
@@ -47,13 +51,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.start()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        modes?.savePanelPosition()
+    }
+
+    // MARK: Display modes (View menu: ⌘1 / ⌘2 / ⌘3 / ⌘4)
+
+    @objc func showFullPlayer(_ sender: Any?) { modes?.switchTo(.full) }
+    @objc func showMiniPlayer(_ sender: Any?) { modes?.switchTo(.mini) }
+    @objc func showDockPill(_ sender: Any?) { modes?.switchTo(.pill) }
+    @objc func showNotchIsland(_ sender: Any?) { modes?.switchTo(.notch) }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let target: DisplayMode? = switch item.action {
+        case #selector(showFullPlayer(_:)): .full
+        case #selector(showMiniPlayer(_:)): .mini
+        case #selector(showDockPill(_:)): .pill
+        case #selector(showNotchIsland(_:)): .notch
+        default: nil
+        }
+        guard let target else { return true }
+        item.state = modes?.mode == target ? .on : .off
+        return modes != nil
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true // it's a music player: closing the window stops the music
+        // It's a music player: closing the window stops the music. But AppKit
+        // also runs this check when the main window is merely hidden for the
+        // mini player / dock pill (panels don't count as windows) — not a quit.
+        (modes?.mode ?? .full) == .full
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication,
                                        hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { window?.makeKeyAndOrderFront(nil) }
+        // Clicking the Dock icon while shrunk brings the full player back.
+        if let modes, modes.mode != .full {
+            modes.switchTo(.full)
+        } else if !flag {
+            window?.makeKeyAndOrderFront(nil)
+        }
         return true
     }
 
@@ -68,6 +104,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fakeState.position = 291
         fakeState.duration = 332
         fakeState.fetchedAt = .now
+        fakeState.lyricsSource = "LRCLIB · synced"
+        fakeState.lyricsLines = [
+            LyricLine(time: 270, text: "I don't need a ring, I don't need the roses"),
+            LyricLine(time: 278, text: "Just stay a little while, the night is young"),
+            LyricLine(time: 285, text: "Spin it back, let the needle drop"),
+            LyricLine(time: 289, text: "Less than a lover, more than a friend"),
+            LyricLine(time: 296, text: "Turn the record over, play it again"),
+            LyricLine(time: 303, text: ""),
+            LyricLine(time: 310, text: "Less than a lover"),
+        ]
+        fakeState.lyricsText = fakeState.lyricsLines.map(\.text).joined(separator: "\n")
+        fakeState.lyricsTrackID = fakeState.trackID + "|synced"
+        fakeState.lyricsStatus = .loaded
         fakeState.artwork = NSImage(size: NSSize(width: 544, height: 544),
                                     flipped: false) { rect in
             NSGradient(colors: [.systemTeal, .systemIndigo, .black])?
@@ -78,13 +127,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fakeBridge = WebBridge(webView: fakeWebView)
         let fakeController = PlayerController(state: fakeState, bridge: fakeBridge,
                                               history: history)
+        fakeState.syncedLyricsPreferred = true
 
-        let hosting = NSHostingView(rootView: VinylView(
-            state: fakeState, history: history, commands: fakeController,
-            onBrowse: {}
-        ))
-        var size = CGSize(width: 1120, height: 700)
-        if let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
+        // VINYL33_SNAPSHOT_VIEW = deck (default) | mini | mini-lyrics | pill | notch | notch-open
+        let view = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_VIEW"] ?? "deck"
+        let fakeModes = DisplayModeController(state: fakeState, commands: fakeController,
+                                              mainWindow: nil,
+                                              miniShowsLyrics: view == "mini-lyrics")
+        let root: AnyView
+        var size: CGSize
+        switch view {
+        case "pill":
+            root = AnyView(DockPillView(state: fakeState, commands: fakeController,
+                                        modes: fakeModes))
+            size = DisplayModeController.pillSize
+        case "notch", "notch-open":
+            let metrics = NotchMetrics(hasNotch: true, notchWidth: 185, notchHeight: 32)
+            let model = NotchIslandModel()
+            model.isExpanded = view == "notch-open"
+            root = AnyView(NotchView(state: fakeState, model: model, metrics: metrics,
+                                     commands: fakeController, onOpenDeck: {})
+                .background(Color(white: 0.85)))
+            size = metrics.panelSize
+        case "mini", "mini-lyrics":
+            root = AnyView(MiniPlayerView(state: fakeState, commands: fakeController,
+                                          modes: fakeModes))
+            size = CGSize(width: DisplayModeController.miniWidth,
+                          height: DisplayModeController.miniCompactHeight
+                              + (view == "mini" ? 0 : DisplayModeController.miniLyricsHeight))
+        default:
+            root = AnyView(VinylView(state: fakeState, history: history,
+                                     commands: fakeController, onBrowse: {},
+                                     onChangeMode: { _ in }))
+            size = CGSize(width: 1120, height: 700)
+        }
+        let hosting = NSHostingView(rootView: root)
+        if view == "deck", let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
             let parts = raw.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
         }

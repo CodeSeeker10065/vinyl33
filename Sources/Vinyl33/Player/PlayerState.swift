@@ -34,6 +34,20 @@ final class PlayerState {
 
     var trackID: String { title + "|" + artist }
 
+    /// Synced lines for the track that's playing now ([] if the loaded
+    /// lyrics belong to a previous track or have no timestamps).
+    var currentSyncedLines: [LyricLine] {
+        lyricsStatus == .loaded && lyricsTrackID.hasPrefix(trackID + "|") ? lyricsLines : []
+    }
+
+    /// Index of the synced line being sung (with a slight lead), if any.
+    func currentLyricIndex(at date: Date = .now) -> Int? {
+        let lines = currentSyncedLines
+        guard !lines.isEmpty else { return nil }
+        let position = currentPosition(at: date) + 0.25
+        return lines.lastIndex { $0.time <= position }
+    }
+
     /// Position extrapolated between polls so progress moves smoothly.
     func currentPosition(at date: Date = .now) -> TimeInterval {
         guard isPlaying else { return position }

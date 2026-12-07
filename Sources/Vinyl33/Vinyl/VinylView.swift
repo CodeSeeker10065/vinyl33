@@ -10,6 +10,8 @@ struct VinylView: View {
     let history: HistoryStore
     let commands: PlayerController
     let onBrowse: () -> Void
+    /// Shrink to the mini player / dock pill (nil hides the buttons).
+    var onChangeMode: ((DisplayMode) -> Void)?
 
     var initialShowLyrics = false // snapshot/debug hook
 
@@ -87,7 +89,8 @@ struct VinylView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             BottomBar(state: state, history: history, commands: commands,
                       now: now, dragFraction: dragFraction,
-                      showLyrics: $showLyrics, onBrowse: onBrowse)
+                      showLyrics: $showLyrics, onBrowse: onBrowse,
+                      onChangeMode: onChangeMode)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 88)
                 .background(Color.black.opacity(0.35))
@@ -508,6 +511,7 @@ private struct BottomBar: View {
     let dragFraction: Double?
     @Binding var showLyrics: Bool
     let onBrowse: () -> Void
+    let onChangeMode: ((DisplayMode) -> Void)?
     @State private var searchText = ""
 
     var body: some View {
@@ -549,6 +553,14 @@ private struct BottomBar: View {
                 }
                 .buttonStyle(.plain)
                 .help("Browse YouTube Music")
+                if let onChangeMode {
+                    smallButton("pip", size: 11) { onChangeMode(.mini) }
+                        .help("Mini player (⌘2)")
+                    smallButton("capsule", size: 11) { onChangeMode(.pill) }
+                        .help("Dock pill (⌘3)")
+                    smallButton("laptopcomputer", size: 11) { onChangeMode(.notch) }
+                        .help("Notch island (⌘4)")
+                }
             }
 
             if state.hasTrack {
@@ -612,6 +624,7 @@ private struct BottomBar: View {
                 Text("records you play will stack up here")
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.3))
+                    .lineLimit(2)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
