@@ -61,9 +61,10 @@ Requires Xcode (macOS 15+):
 To make a disk image to share: `./scripts/build-app.sh --dmg` → `build/Vinyl33-<version>.dmg`
 (runs on Apple Silicon and Intel). Open it and drag the app onto **Applications**.
 
-The app isn't notarized by Apple, so the first time macOS says it can't check it for malware.
-Right-click the app → **Open** → **Open**, or allow it under System Settings → Privacy & Security
-→ **Open Anyway**. You only need to do this once.
+The app isn't notarized by Apple, so the first launch shows macOS's "could not verify… free of
+malware" dialog (it's macOS's own, so the app can't change its buttons). Click **Done**, then open
+**If blocked - Open Security Settings** in the disk image (or go to System Settings → Privacy &
+Security), scroll down and click **Open Anyway**. You only need to do this once.
 
 First launch shows the YouTube Music site — sign in with your Google account
 (the login is stored in the app's own persistent web storage, separate from

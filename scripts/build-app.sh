@@ -41,6 +41,19 @@ elif [[ "${1:-}" == "--dmg" ]]; then
     mkdir -p "$STAGE"
     cp -R "$APP" "$STAGE/"
     ln -s /Applications "$STAGE/Applications"   # drag-to-install target
+    # Not notarized, so macOS blocks the first launch with a dialog whose
+    # buttons we can't change. This shortcut opens Privacy & Security, where
+    # the "Open Anyway" button lives.
+    cat > "$STAGE/If blocked - Open Security Settings.webloc" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>URL</key>
+	<string>x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension</string>
+</dict>
+</plist>
+PLIST
     rm -f "$DMG"
     hdiutil create -volname "Vinyl 33⅓" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
     rm -rf "$(dirname "$STAGE")"
