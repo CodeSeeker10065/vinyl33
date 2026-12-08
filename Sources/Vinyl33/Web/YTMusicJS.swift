@@ -28,9 +28,30 @@ enum YTMusicJS {
           if (isFinite(now)) { position = now; }
         }
       }
+      const title = (md && md.title) || domTitle;
+      // The video behind this track (so the crate can replay it directly):
+      // the player's own data, else the watch page URL. Swift checks it
+      // belongs to this title before trusting it.
+      let videoId = '';
+      let videoTitle = '';
+      const mp = document.querySelector('#movie_player');
+      if (mp && typeof mp.getVideoData === 'function') {
+        try {
+          const vd = mp.getVideoData() || {};
+          videoId = vd.video_id || '';
+          videoTitle = vd.title || '';
+        } catch (e) {}
+      }
+      let urlVideoId = '';
+      if (location.pathname === '/watch') {
+        urlVideoId = new URLSearchParams(location.search).get('v') || '';
+      }
       return JSON.stringify({
         bridge: 'ok',
-        title: (md && md.title) || domTitle,
+        title: title,
+        videoId: videoId,
+        videoTitle: videoTitle,
+        urlVideoId: urlVideoId,
         artist: (md && md.artist) || domArtist,
         artworkURL: art,
         isPlaying: !!(v && !v.paused && !v.ended),
@@ -85,31 +106,121 @@ enum YTMusicJS {
         """
     }
 
+    /// Swift string → JS string literal (JSON-encoded, so any text is safe).
+    private static func jsString(_ text: String) -> String {
+        guard let data = try? JSONEncoder().encode(text),
+              let literal = String(data: data, encoding: .utf8) else { return "''" }
+        return literal
+    }
+
+    /// Full page load of a search (stops playback; last resort).
     static func navigateToSearch(query: String) -> String {
-        let escaped = query
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "'", with: "\\'")
-        return """
+        """
         (() => {
-          location.assign('https://music.youtube.com/search?q=' + encodeURIComponent('\(escaped)'));
+          location.assign('https://music.youtube.com/search?q=' + encodeURIComponent(\(jsString(query))));
           return '1';
         })();
         """
     }
 
-    static let clickTopSearchResult = """
+    /// In-app navigation through YTM's own router, so the music keeps
+    /// playing: the same `yt-navigate` event its links fire.
+    private static func navigate(endpoint: String) -> String {
+        """
+        (() => {
+          const from = document.querySelector('ytmusic-player-bar') || document.querySelector('ytmusic-app');
+          if (!from) { return '0'; }
+          from.dispatchEvent(new CustomEvent('yt-navigate', {
+            bubbles: true, composed: true,
+            detail: { endpoint: \(endpoint) }
+          }));
+          return '1';
+        })();
+        """
+    }
+
+    static func softSearch(query: String) -> String {
+        navigate(endpoint: "{ searchEndpoint: { query: \(jsString(query)) } }")
+    }
+
+    /// Fallback for soft search: type into YTM's own search box and submit.
+    static func searchBoxSearch(query: String) -> String {
+        """
+        (() => {
+          const box = document.querySelector('ytmusic-search-box');
+          const input = box && box.querySelector('input');
+          if (!input) { return '0'; }
+          input.focus();
+          input.value = \(jsString(query));
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true
+          }));
+          return '1';
+        })();
+        """
+    }
+
+    static let isOnSearchPage = """
+    (() => location.pathname === '/search' ? '1' : '0')();
+    """
+
+    /// `videoId` must already be validated (alphanumerics, - and _).
+    static func softPlay(videoId: String) -> String {
+        navigate(endpoint: "{ watchEndpoint: { videoId: '\(videoId)' } }")
+    }
+
+    static func hardPlay(videoId: String) -> String {
+        """
+        (() => {
+          location.assign('https://music.youtube.com/watch?v=\(videoId)');
+          return '1';
+        })();
+        """
+    }
+
+    static let currentVideoId = """
     (() => {
-      const item = document.querySelector('ytmusic-shelf-renderer ytmusic-responsive-list-item-renderer');
-      if (!item) { return '0'; }
-      const play = item.querySelector('ytmusic-play-button-renderer #button')
-        || item.querySelector('ytmusic-play-button-renderer button')
-        || item.querySelector('#play-button button');
-      if (play) { play.click(); return '1'; }
-      const link = item.querySelector('.title a') || item.querySelector('a.yt-simple-endpoint');
-      if (link) { link.click(); return '1'; }
-      return '0';
+      const mp = document.querySelector('#movie_player');
+      if (mp && typeof mp.getVideoData === 'function') {
+        const vd = mp.getVideoData();
+        if (vd && vd.video_id) { return vd.video_id; }
+      }
+      return '';
     })();
     """
+
+    /// On a search results page: the video ID of the result whose title
+    /// matches (from the result's own watch link), else the first song link.
+    /// JSON {id, matched}; id is '' while the results haven't rendered.
+    static func searchResultVideoId(title: String) -> String {
+        """
+        (() => {
+          const out = (id, matched) => JSON.stringify({ id: id, matched: matched });
+          if (location.pathname !== '/search') { return out('', false); }
+          const want = \(jsString(title)).trim().toLowerCase();
+          const root = document.querySelector('ytmusic-search-page') || document;
+          const links = Array.from(root.querySelectorAll('a[href*="watch?v="]'));
+          const idOf = a => {
+            try { return new URL(a.getAttribute('href'), location.origin).searchParams.get('v') || ''; }
+            catch (e) { return ''; }
+          };
+          let first = '';
+          let partial = '';
+          for (const a of links) {
+            const id = idOf(a);
+            if (!id) { continue; }
+            if (!first) { first = id; }
+            const text = (a.textContent || '').trim().toLowerCase();
+            if (!text || !want) { continue; }
+            if (text === want) { return out(id, true); }
+            if (!partial && (text.includes(want) || want.includes(text))) { partial = id; }
+          }
+          if (partial) { return out(partial, true); }
+          return out(first, false);
+        })();
+        """
+    }
 
     // MARK: Lyrics (from YTM's own Lyrics tab — invisible in deck mode)
 

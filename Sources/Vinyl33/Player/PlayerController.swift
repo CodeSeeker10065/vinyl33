@@ -79,21 +79,75 @@ final class PlayerController {
         dispatch { await $0.seek(to: seconds) }
     }
 
-    /// Deck search box + crate: search-and-play in the embedded player.
-    func playSearchText(_ query: String) {
+    /// Deck search box: open the search results in the web player (the
+    /// caller flips the window to browse so the user can pick one).
+    func showSearch(_ query: String) {
+        // No isReady check: searching must work with nothing playing yet
+        // (YTM has no player bar until something is queued).
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard state.isReady, !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return }
         commandTask?.cancel()
-        commandTask = Task { [bridge, weak self] in
-            await bridge.playSearch(query: trimmed)
-            try? await Task.sleep(for: .milliseconds(800))
+        commandTask = Task { [bridge] in
+            await bridge.showSearch(query: trimmed)
+        }
+    }
+
+    /// Crate click: play that exact song. Records saved without a video ID
+    /// get theirs looked up once (from YTM's search results) and remembered.
+    func playFromCrate(_ entry: HistoryEntry) {
+        // Works with nothing playing too — that's when the crate matters most.
+        commandTask?.cancel()
+        commandTask = Task { [bridge, history, weak self] in
+            var videoId = entry.videoId.flatMap { Self.isValidVideoId($0) ? $0 : nil }
+            if videoId == nil,
+               let found = await bridge.resolveVideoId(title: entry.title, artist: entry.artist),
+               Self.isValidVideoId(found) {
+                videoId = found
+                history.setVideoId(found, for: entry.id)
+            }
+            guard !Task.isCancelled else { return }
+            guard let videoId else {
+                NSLog("Vinyl33: crate — no video found for \(entry.title)")
+                return
+            }
+            await bridge.play(videoId: videoId)
+            try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             await self?.tick()
         }
     }
 
-    func playFromCrate(_ entry: HistoryEntry) {
-        playSearchText("\(entry.title) \(entry.artist)")
+    private var videoIdCandidate: (trackID: String, videoId: String, polls: Int)?
+
+    /// The player's video ID updates a moment apart from the track title on
+    /// a song change, so only trust it when it provably belongs to this
+    /// title: the player's own title agrees, or the pairing held steady for
+    /// a few polls (YTM doesn't always fill in the player's title).
+    private func trustedVideoId(_ snapshot: TrackSnapshot) -> String? {
+        let raw = [snapshot.videoId, snapshot.urlVideoId]
+            .compactMap { $0 }
+            .first { Self.isValidVideoId($0) }
+        guard let id = raw else { videoIdCandidate = nil; return nil }
+
+        let videoTitle = (snapshot.videoTitle ?? "").lowercased()
+            .trimmingCharacters(in: .whitespaces)
+        let title = snapshot.title.lowercased().trimmingCharacters(in: .whitespaces)
+        if !videoTitle.isEmpty, !title.isEmpty {
+            return videoTitle.contains(title) || title.contains(videoTitle) ? id : nil
+        }
+        let trackID = snapshot.title + "|" + snapshot.artist
+        if let candidate = videoIdCandidate, candidate.trackID == trackID,
+           candidate.videoId == id {
+            videoIdCandidate?.polls += 1
+        } else {
+            videoIdCandidate = (trackID, id, 1)
+        }
+        return (videoIdCandidate?.polls ?? 0) >= 3 ? id : nil
+    }
+
+    /// Video IDs are spliced into page scripts, so only accept the real shape.
+    static func isValidVideoId(_ id: String) -> Bool {
+        id.range(of: #"^[A-Za-z0-9_-]{6,20}$"#, options: .regularExpression) != nil
     }
 
     private func dispatch(_ command: @escaping @MainActor (WebBridge) async -> Void) {
@@ -226,6 +280,7 @@ final class PlayerController {
             nowPlaying.update(title: snapshot.title, artist: snapshot.artist, playing: snapshot.isPlaying)
             if !snapshot.title.isEmpty {
                 history.record(title: snapshot.title, artist: snapshot.artist,
+                               videoId: trustedVideoId(snapshot),
                                artworkURL: Self.upgradedArtworkURL(snapshot.artworkURL))
             }
             if lyricsEnabled, state.hasTrack,

@@ -31,7 +31,9 @@ struct RootView: View {
                     .transition(.opacity)
             }
 
-            if mode == .browse, state.hasTrack {
+            // Always offered, even with nothing playing (YTM hides its own
+            // player bar then) — the deck must never be out of reach.
+            if mode == .browse {
                 deckChip
             }
         }

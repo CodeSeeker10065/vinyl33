@@ -24,7 +24,7 @@ final class DisplayModeController {
     @ObservationIgnored private var fullScreenObserver: NSObjectProtocol?
     @ObservationIgnored private var notchIsland: NotchIslandController?
 
-    static let pillSize = NSSize(width: 460, height: 60)
+    static let pillSize = NSSize(width: 540, height: 60)
     static let miniWidth: CGFloat = 340
     static let miniCompactHeight: CGFloat = 164
     static let miniLyricsHeight: CGFloat = 300 // added below the compact part
@@ -36,7 +36,8 @@ final class DisplayModeController {
         self.mainWindow = mainWindow
         self.miniShowsLyrics = miniShowsLyrics ?? Settings.shared.miniShowsLyrics
         notchIsland = NotchIslandController(state: state, commands: commands,
-                                            onOpenDeck: { [weak self] in self?.switchTo(.full) })
+                                            onSwitch: { [weak self] in self?.switchTo($0) },
+                                            menu: { [weak self] in self?.contextMenu() ?? NSMenu() })
     }
 
     // MARK: Switching
@@ -97,7 +98,8 @@ final class DisplayModeController {
         guard mode == .mini, let panel else { return }
 
         // Grow/shrink downward from a fixed top edge, staying on screen.
-        let height = Self.size(for: .mini, lyrics: on).height
+        let height = Self.size(for: .mini, lyrics: on).height * Self.scale(for: .mini)
+        configureResizing(panel, for: .mini)
         var frame = panel.frame
         frame.origin.y = frame.maxY - height
         frame.size.height = height
@@ -133,18 +135,51 @@ final class DisplayModeController {
 
     // MARK: Panel
 
+    /// The SwiftUI content of the mini / pill panel, scaled to the panel.
+    func makePanelRoot(for target: DisplayMode) -> AnyView {
+        if target == .pill {
+            return AnyView(ScaledPanelRoot(state: state, modes: self,
+                                           baseWidth: Self.pillSize.width,
+                                           baseCornerRadius: Self.pillSize.height / 2) {
+                DockPillView(state: self.state, commands: self.commands, modes: self)
+            })
+        }
+        return AnyView(ScaledPanelRoot(state: state, modes: self,
+                                       baseWidth: Self.miniWidth,
+                                       baseCornerRadius: MiniPlayerView.cornerRadius) {
+            MiniPlayerView(state: self.state, commands: self.commands, modes: self)
+        })
+    }
+
     private func showPanel(for target: DisplayMode) {
         closePanel()
         let panel = FloatingPanel(contentRect: initialFrame(for: target))
-        let root: AnyView = target == .pill
-            ? AnyView(DockPillView(state: state, commands: commands, modes: self))
-            : AnyView(MiniPlayerView(state: state, commands: commands, modes: self))
-        let hosting = PanelHostingView(rootView: root)
+        let hosting = PanelHostingView(rootView: makePanelRoot(for: target))
         hosting.sizingOptions = [] // the controller owns the panel's size
         panel.contentView = hosting
+        configureResizing(panel, for: target)
         panel.orderFrontRegardless()
         self.panel = panel
         panelMode = target
+    }
+
+    /// An edge drag ended: remember the new size.
+    func panelDidResize() {
+        guard let panel, let panelMode else { return }
+        let base = Self.size(for: panelMode, lyrics: miniShowsLyrics)
+        Settings.shared.setPanelScale(panel.frame.width / base.width, for: panelMode)
+        panel.invalidateShadow()
+    }
+
+    /// Drag-resizing keeps the default proportions, within the size limits.
+    private func configureResizing(_ panel: NSPanel, for target: DisplayMode) {
+        let base = Self.size(for: target, lyrics: miniShowsLyrics)
+        let limits = Self.scaleLimits(for: target)
+        panel.contentAspectRatio = base
+        panel.contentMinSize = NSSize(width: base.width * limits.lowerBound,
+                                      height: base.height * limits.lowerBound)
+        panel.contentMaxSize = NSSize(width: base.width * limits.upperBound,
+                                      height: base.height * limits.upperBound)
     }
 
     private func closePanel() {
@@ -156,7 +191,49 @@ final class DisplayModeController {
         panelMode = nil
     }
 
-    private static func size(for mode: DisplayMode, lyrics: Bool) -> NSSize {
+    // MARK: Size
+
+    static let sizePresets: [(label: String, scale: CGFloat)] = [
+        ("Small", 0.8), ("Default", 1.0), ("Large", 1.25), ("Extra Large", 1.5),
+    ]
+
+    static func scaleLimits(for mode: DisplayMode) -> ClosedRange<CGFloat> {
+        mode == .notch ? 0.8...1.5 : 0.8...2.0
+    }
+
+    static func scale(for mode: DisplayMode) -> CGFloat {
+        let limits = scaleLimits(for: mode)
+        return min(max(Settings.shared.panelScale(for: mode), limits.lowerBound), limits.upperBound)
+    }
+
+    /// Size menu: resize the mini / pill in place (top-left corner fixed)
+    /// or rebuild the notch island at the new size.
+    func setScale(_ scale: CGFloat, for target: DisplayMode) {
+        let limits = Self.scaleLimits(for: target)
+        Settings.shared.setPanelScale(min(max(scale, limits.lowerBound), limits.upperBound),
+                                      for: target)
+        switch target {
+        case .mini, .pill:
+            guard let panel, panelMode == target else { return }
+            let size = Self.size(for: target, lyrics: miniShowsLyrics)
+            let s = Self.scale(for: target)
+            var frame = panel.frame
+            frame.origin.y = frame.maxY - size.height * s
+            frame.size = NSSize(width: size.width * s, height: size.height * s)
+            if let visible = (panel.screen ?? NSScreen.main)?.visibleFrame {
+                frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+                frame.origin.y = max(frame.minY, visible.minY)
+            }
+            panel.setFrame(frame, display: true, animate: true)
+            panel.invalidateShadow()
+        case .notch:
+            notchIsland?.refreshSize()
+        case .full:
+            break
+        }
+    }
+
+    static func size(for mode: DisplayMode, lyrics: Bool) -> NSSize {
         switch mode {
         case .pill: pillSize
         default: NSSize(width: miniWidth,
@@ -165,7 +242,9 @@ final class DisplayModeController {
     }
 
     private func initialFrame(for target: DisplayMode) -> NSRect {
-        let size = Self.size(for: target, lyrics: miniShowsLyrics)
+        let base = Self.size(for: target, lyrics: miniShowsLyrics)
+        let scale = Self.scale(for: target)
+        let size = NSSize(width: base.width * scale, height: base.height * scale)
         if let topLeft = Settings.shared.panelTopLeft(for: target) {
             let frame = NSRect(x: topLeft.x, y: topLeft.y - size.height,
                                width: size.width, height: size.height)
@@ -191,14 +270,12 @@ final class DisplayModeController {
 
     func contextMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(ActionMenuItem("Full Player") { [weak self] in self?.switchTo(.full) })
-        if mode != .mini {
-            menu.addItem(ActionMenuItem("Mini Player") { [weak self] in self?.switchTo(.mini) })
+        for option in ModeSwitcher.options {
+            menu.addItem(ActionMenuItem(option.label, checked: mode == option.mode) { [weak self] in
+                self?.switchTo(option.mode)
+            })
         }
-        if mode != .pill {
-            menu.addItem(ActionMenuItem("Dock Pill") { [weak self] in self?.switchTo(.pill) })
-        }
-        menu.addItem(ActionMenuItem("Notch Island") { [weak self] in self?.switchTo(.notch) })
+        menu.addItem(sizeMenuItem(for: mode))
         menu.addItem(.separator())
         if mode == .mini {
             menu.addItem(ActionMenuItem("Show Lyrics", checked: miniShowsLyrics) { [weak self] in
@@ -215,5 +292,25 @@ final class DisplayModeController {
         menu.addItem(withTitle: "Quit Vinyl 33⅓",
                      action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         return menu
+    }
+
+    private func sizeMenuItem(for target: DisplayMode) -> NSMenuItem {
+        let item = NSMenuItem(title: "Size", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        let current = Self.scale(for: target)
+        for preset in Self.sizePresets {
+            submenu.addItem(ActionMenuItem(preset.label,
+                                           checked: abs(current - preset.scale) < 0.02) { [weak self] in
+                self?.setScale(preset.scale, for: target)
+            })
+        }
+        if target == .mini || target == .pill {
+            submenu.addItem(.separator())
+            let tip = NSMenuItem(title: "Or drag an edge to resize", action: nil, keyEquivalent: "")
+            tip.isEnabled = false
+            submenu.addItem(tip)
+        }
+        item.submenu = submenu
+        return item
     }
 }

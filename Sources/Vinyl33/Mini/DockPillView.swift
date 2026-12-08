@@ -33,20 +33,12 @@ struct DockPillView: View {
                 IconButton(symbol: "forward.fill", size: 9, diameter: 24) { commands.next() }
                 Rectangle().fill(.white.opacity(0.12)).frame(width: 1, height: 22)
                     .padding(.horizontal, 2)
-                IconButton(symbol: "pip", size: 10, diameter: 24,
-                           help: "Mini player (double-click the pill for the full player)") {
-                    modes.switchTo(.mini)
-                }
+                ModeSwitcher(current: .pill, diameter: 22) { modes.switchTo($0) }
             }
         }
         .padding(.leading, 7)
         .padding(.trailing, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            PanelBackdrop(artwork: state.artwork,
-                          cornerRadius: DisplayModeController.pillSize.height / 2,
-                          modes: modes)
-        }
         .clipShape(Capsule())
     }
 

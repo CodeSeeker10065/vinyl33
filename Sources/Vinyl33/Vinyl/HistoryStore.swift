@@ -5,6 +5,9 @@ struct HistoryEntry: Codable, Equatable, Identifiable {
     var id: String { title + "|" + artist }
     let title: String
     let artist: String
+    /// The exact YouTube video, so the crate can replay it directly.
+    /// nil for entries saved before this was tracked.
+    var videoId: String?
     let artworkURL: String
     let playedAt: Date
 }
@@ -25,16 +28,31 @@ final class HistoryStore {
         }
     }
 
-    func record(title: String, artist: String, artworkURL: String) {
+    func record(title: String, artist: String, videoId: String?, artworkURL: String) {
         guard !title.isEmpty else { return }
-        let entry = HistoryEntry(title: title, artist: artist,
+        let videoId = videoId.flatMap { $0.isEmpty ? nil : $0 }
+        let entry = HistoryEntry(title: title, artist: artist, videoId: videoId,
                                  artworkURL: artworkURL, playedAt: .now)
-        guard entries.first?.id != entry.id else { return }
+        if let first = entries.first, first.id == entry.id {
+            // Same record still on top: just fill in its video ID once known.
+            if first.videoId == nil, videoId != nil {
+                entries[0].videoId = videoId
+                save()
+            }
+            return
+        }
         entries.removeAll { $0.id == entry.id }
         entries.insert(entry, at: 0)
         if entries.count > Self.capacity {
             entries.removeLast(entries.count - Self.capacity)
         }
+        save()
+    }
+
+    /// Remember the video found for an older record (saved without one).
+    func setVideoId(_ videoId: String, for entryID: String) {
+        guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return }
+        entries[index].videoId = videoId
         save()
     }
 

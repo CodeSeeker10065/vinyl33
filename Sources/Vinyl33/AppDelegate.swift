@@ -136,25 +136,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                               miniShowsLyrics: view == "mini-lyrics")
         let root: AnyView
         var size: CGSize
+        // VINYL33_SNAPSHOT_SCALE = size scale for mini / pill / notch (default 1)
+        let scale = CGFloat(Double(ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SCALE"] ?? "") ?? 1)
         switch view {
         case "pill":
-            root = AnyView(DockPillView(state: fakeState, commands: fakeController,
-                                        modes: fakeModes))
-            size = DisplayModeController.pillSize
+            root = fakeModes.makePanelRoot(for: .pill)
+            size = CGSize(width: DisplayModeController.pillSize.width * scale,
+                          height: DisplayModeController.pillSize.height * scale)
         case "notch", "notch-open":
-            let metrics = NotchMetrics(hasNotch: true, notchWidth: 185, notchHeight: 32)
+            let metrics = NotchMetrics(hasNotch: true, notchWidth: 185, notchHeight: 32,
+                                       scale: scale)
             let model = NotchIslandModel()
             model.isExpanded = view == "notch-open"
             root = AnyView(NotchView(state: fakeState, model: model, metrics: metrics,
-                                     commands: fakeController, onOpenDeck: {})
+                                     commands: fakeController, onSwitch: { _ in })
                 .background(Color(white: 0.85)))
             size = metrics.panelSize
         case "mini", "mini-lyrics":
-            root = AnyView(MiniPlayerView(state: fakeState, commands: fakeController,
-                                          modes: fakeModes))
-            size = CGSize(width: DisplayModeController.miniWidth,
-                          height: DisplayModeController.miniCompactHeight
-                              + (view == "mini" ? 0 : DisplayModeController.miniLyricsHeight))
+            root = fakeModes.makePanelRoot(for: .mini)
+            size = CGSize(width: DisplayModeController.miniWidth * scale,
+                          height: (DisplayModeController.miniCompactHeight
+                              + (view == "mini" ? 0 : DisplayModeController.miniLyricsHeight)) * scale)
         default:
             root = AnyView(VinylView(state: fakeState, history: history,
                                      commands: fakeController, onBrowse: {},

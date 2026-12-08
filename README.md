@@ -10,8 +10,8 @@ crate of recently spun records.
 
 **Two faces, one window.** The app opens on the real YouTube Music UI — sign
 in, browse, search, exactly like the website. The moment a song starts
-playing, the window flips to the turntable. A `BROWSE` button (or the
-floating `DECK` chip) flips between them anytime; the web player keeps
+playing, the window flips to the turntable. The deck's `‹ YouTube Music`
+button (top-left) and the floating `DECK` chip flip between them anytime; the web player keeps
 running underneath, so the music never stops.
 
 > Unofficial client. Not affiliated with or endorsed by Google/YouTube.
@@ -30,20 +30,26 @@ running underneath, so the music never stops.
   playback. Opt-in and off by default: it sends only title/artist/duration,
   one lookup per new song.
 - **The crate**: every track you play stacks a sleeve; click one to spin it
-  again. Plus a "play something…" box that searches and plays without
-  leaving the deck.
+  again — it replays that exact song directly. Plus a "search…" box that
+  flips to YouTube Music's search results so you can pick what to play.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and
   shows the line being sung when SYNC is on. Both stay on top across Spaces
   and full-screen apps, drag anywhere to move (position is remembered),
   double-click to go back to the full player, right-click for options.
-  View menu: **⌘1** full · **⌘2** mini · **⌘3** pill · **⌘4** notch. Only
+  **Resizable**: drag an edge of the mini player or pill (proportions stay
+  locked), or right-click → **Size** (Small · Default · Large · Extra Large)
+  for the mini, pill and notch; each mode remembers its own size.
+  Every mode carries the same **Deck · Mini · Pill · Notch** switcher
+  (labeled on the deck, icons in the small modes, current one highlighted),
+  so any mode jumps straight to any other; or use the View menu: **⌘1** full · **⌘2** mini · **⌘3** pill · **⌘4** notch. Only
   one is on screen at a time; the main window is only hidden, so the web
   player keeps playing underneath.
 - **Notch island** (from NotchTune, **⌘4**): the MacBook notch shows a tiny
-  spinning record + audio bars; hover it to expand into a player (seek,
-  transport, the synced lyric line, a button back to the deck). Falls back
+  spinning record + audio bars (and, with SYNC on, the line being sung in a
+  slim strip under the notch); hover it to expand into a player (seek,
+  transport, the synced lyric line, the mode switcher). Falls back
   to a top-centre pill on notchless screens.
 - **Gapless-aware timing**: position/duration come from the player bar (the
   raw `<video>` clock spans multiple tracks on YTM), so times always match
