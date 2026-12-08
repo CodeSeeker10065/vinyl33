@@ -15,7 +15,7 @@ final class ArtworkLoader {
             image = await fetch(url)
         }
         guard let image else { return nil }
-        if cache.count > 30 { cache.removeAll() }
+        if cache.count > 80 { cache.removeAll() } // deck + crate + queue
         cache[url] = image
         return image
     }

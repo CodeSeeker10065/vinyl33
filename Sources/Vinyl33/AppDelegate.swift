@@ -128,12 +128,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let fakeController = PlayerController(state: fakeState, bridge: fakeBridge,
                                               history: history)
         fakeState.syncedLyricsPreferred = true
+        let fakeQueue: [(String, String, String)] = [
+            ("Golden Hour", "JVKE", "3:29"), ("Less than a Lover", "JENNIE", "5:32"),
+            ("Midnight City", "M83", "4:03"), ("Electric Feel", "MGMT", "3:49"),
+            ("Dreams", "Fleetwood Mac", "4:14"), ("Redbone", "Childish Gambino", "5:26"),
+            ("Nights", "Frank Ocean", "5:07"), ("Kids", "MGMT", "5:02"),
+            ("Pink + White", "Frank Ocean", "3:04"), ("The Less I Know the Better", "Tame Impala", "3:36"),
+            ("Sunflower", "Rex Orange County", "4:12"),
+        ]
+        fakeState.queue = fakeQueue.enumerated().map { index, song in
+            QueueItem(key: "fakevideo\(index)#1", videoId: "fakevideo\(index)", title: song.0, artist: song.1,
+                      duration: song.2, artwork: "", current: index == 1, autoplay: index > 4)
+        }
+        fakeState.queueCurrentIndex = 1
+        fakeState.queueLoaded = true
 
-        // VINYL33_SNAPSHOT_VIEW = deck (default) | mini | mini-lyrics | pill | notch | notch-open
+        // VINYL33_SNAPSHOT_VIEW = deck (default) | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
         let view = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_VIEW"] ?? "deck"
         let fakeModes = DisplayModeController(state: fakeState, commands: fakeController,
                                               mainWindow: nil,
                                               miniShowsLyrics: view == "mini-lyrics")
+        // The bin is drawn with 3D projections, which the window capture
+        // below ignores: render those views with SwiftUI's own renderer.
+        if view.hasPrefix("queue") || view.hasPrefix("drop") {
+            renderProjectedSnapshot(view: view, state: fakeState, controller: fakeController,
+                                    to: path)
+            return
+        }
+
         let root: AnyView
         var size: CGSize
         // VINYL33_SNAPSHOT_SCALE = size scale for mini / pill / notch (default 1)
@@ -160,11 +182,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         default:
             root = AnyView(VinylView(state: fakeState, history: history,
                                      commands: fakeController, onBrowse: {},
-                                     onChangeMode: { _ in }))
+                                     onChangeMode: { _ in },
+                                     initialShowQueue: view.hasPrefix("queue"),
+                                     initialQueuePull: view == "queue-out" ? .out
+                                         : view == "queue-move" ? .holding : .none))
             size = CGSize(width: 1120, height: 700)
         }
         let hosting = NSHostingView(rootView: root)
-        if view == "deck", let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
+        if view == "deck" || view.hasPrefix("queue"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
             let parts = raw.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
         }
@@ -188,5 +213,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             NSApp.terminate(nil)
         }
+    }
+
+    /// queue | queue-out | queue-move: the deck with the queue bin over its
+    /// stage; drop: a record from the bin landed on the turntable.
+    private func renderProjectedSnapshot(view: String, state: PlayerState,
+                                         controller: PlayerController, to path: String) {
+        var size = CGSize(width: 1120, height: 700)
+        if let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
+            let parts = raw.split(separator: "x").compactMap { Double($0) }
+            if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
+        }
+        let dropped = state.queue.count > 3
+            ? RecordDrop(item: state.queue[3], origin: RecordDropOrigin(
+                vinylCenter: .zero, vinylDiameter: 0, sleeveCenter: .zero, sleeveSize: 0,
+                sleeveSpin: 0), previousTitle: state.title,
+                stage: view == "drop-placed" ? .placed : .pulled)
+            : nil
+        let pull: CrateModel.Pull = view == "queue-out" ? .out : view == "queue-move" ? .holding : .none
+        let content = ZStack(alignment: .top) {
+            VinylView(state: state, history: history, commands: controller, onBrowse: {},
+                      onChangeMode: { _ in }, initialDrop: view.hasPrefix("drop") ? dropped : nil)
+            if view.hasPrefix("queue") {
+                QueueCrateView(state: state, commands: controller, initialPull: pull,
+                               onClose: {}, onPlay: { _, _ in })
+                    .frame(width: size.width, height: size.height - 88) // above the bottom bar
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 2
+        if let cg = renderer.cgImage {
+            try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: path))
+        }
+        NSApp.terminate(nil)
     }
 }

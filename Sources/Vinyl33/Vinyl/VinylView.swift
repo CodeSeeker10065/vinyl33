@@ -14,10 +14,16 @@ struct VinylView: View {
     var onChangeMode: ((DisplayMode) -> Void)?
 
     var initialShowLyrics = false // snapshot/debug hook
+    var initialShowQueue = false  // snapshot/debug hook
+    var initialQueuePull: CrateModel.Pull = .none // snapshot/debug hook
+    var initialDrop: RecordDrop? // snapshot/debug hook
 
     @State private var spin = SpinModel()
     @State private var dragFraction: Double?
     @State private var showLyrics = false
+    @State private var showQueue = false
+    /// A record taken from the queue crate on its way onto the turntable.
+    @State private var drop: RecordDrop?
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
@@ -30,14 +36,165 @@ struct VinylView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             if initialShowLyrics { showLyrics = true }
+            if initialShowQueue { showQueue = true }
         }
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)
+        }
+        .onChange(of: state.title) { placeDropIfReady() }
+        .onChange(of: state.artwork) { placeDropIfReady() }
+    }
+
+    // MARK: Crate → turntable
+
+    /// "Play now" in the crate: YouTube Music is already loading the song.
+    /// Meanwhile the deck dims and the record comes up big in front of it;
+    /// the vinyl is slowly drawn out of its sleeve, and it waits there until
+    /// the song (title and cover) has loaded. Only then is it put on the
+    /// turntable — sleeve to the sleeve spot, vinyl onto the platter — as
+    /// the deck, already showing the new song, comes back up.
+    private func startDrop(_ item: QueueItem, from origin: RecordDropOrigin?) {
+        let origin = origin ?? RecordDropOrigin(vinylCenter: .zero, vinylDiameter: 0,
+                                                sleeveCenter: .zero, sleeveSize: 0, sleeveSpin: 0)
+        let drop = RecordDrop(item: item, origin: origin, previousTitle: state.title,
+                              previousArtwork: state.artwork)
+        self.drop = drop
+        withAnimation(.easeInOut(duration: 0.35)) { showQueue = false }
+        Task { @MainActor in
+            // One frame at the crate's spot first, then up in front of you.
+            try? await Task.sleep(for: .milliseconds(30))
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) {
+                self.drop?.stage = .presented
+            }
+            try? await Task.sleep(for: .milliseconds(550))
+            guard self.drop?.id == drop.id else { return }
+            // Slowly draw the vinyl out of the sleeve.
+            withAnimation(.easeInOut(duration: 1.4)) { self.drop?.stage = .pulled }
+            try? await Task.sleep(for: .milliseconds(1400))
+            placeDropIfReady()
+            // Never keep the deck covered for good: put it on anyway.
+            try? await Task.sleep(for: .seconds(12))
+            if self.drop?.id == drop.id, self.drop?.stage == .pulled { placeDrop() }
+        }
+    }
+
+    /// The song has loaded (its title, then its cover): put the record on.
+    private func placeDropIfReady(allowSameCover: Bool = false) {
+        guard let drop, drop.stage == .pulled else { return }
+        let title = state.title.lowercased()
+        let wanted = drop.item.title.lowercased()
+        let arrived = !title.isEmpty
+            && (title == wanted || title.contains(wanted) || wanted.contains(title)
+                || title != drop.previousTitle.lowercased())
+        guard arrived, state.artwork != nil else { return }
+        if state.artwork === drop.previousArtwork, !allowSameCover {
+            // Still the old cover: the new one is loading (or it is the
+            // same album). Give it a moment, then go ahead anyway.
+            let id = drop.id
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.5))
+                if self.drop?.id == id { placeDropIfReady(allowSameCover: true) }
+            }
+            return
+        }
+        placeDrop()
+    }
+
+    /// Sleeve and vinyl fly to their spots on the deck while the dimming
+    /// lifts. Then the deck's own record (drawn exactly like this one) is
+    /// switched on underneath and this one fades off the top, unnoticed.
+    private func placeDrop() {
+        guard let id = drop?.id else { return }
+        withAnimation(.spring(response: 0.9, dampingFraction: 0.86)) {
+            drop?.stage = .placed
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(950))
+            guard self.drop?.id == id else { return }
+            self.drop?.revealed = true
+            try? await Task.sleep(for: .milliseconds(150))
+            if self.drop?.id == id { clearDrop() }
+        }
+    }
+
+    private func clearDrop() {
+        withAnimation(.easeOut(duration: 0.35)) { drop = nil }
+    }
+
+    /// The record from the crate, over the deck, from "Play now" until the
+    /// deck has the song.
+    private func dropLayer(_ drop: RecordDrop, stage size: CGSize,
+                           sleeveSize: CGFloat, sleeveCenter: CGPoint,
+                           discDiameter: CGFloat, discCenter: CGPoint) -> some View {
+        let origin = drop.origin
+        // Presented: the sleeve big, left of centre, so the drawn-out vinyl
+        // and the sleeve together sit in the middle.
+        let big = min(size.height * 0.62, size.width * 0.36)
+        let bigCenter = CGPoint(x: size.width / 2 - big * 0.5, y: size.height * 0.45)
+        let sleeve: (center: CGPoint, size: CGFloat, spin: Double) = switch drop.stage {
+        case .inCrate: (origin.sleeveCenter, origin.sleeveSize, origin.sleeveSpin)
+        case .presented, .pulled: (bigCenter, big, 0)
+        case .placed: (sleeveCenter, sleeveSize, -3.5)
+        }
+        let vinyl: (center: CGPoint, diameter: CGFloat) = switch drop.stage {
+        case .inCrate: (origin.vinylCenter, origin.vinylDiameter)
+        case .presented: (CGPoint(x: bigCenter.x + big * RecordFace.vinylSlide, y: bigCenter.y),
+                          big * 0.96)
+        // All the way out, just clear of the sleeve's edge.
+        case .pulled: (CGPoint(x: bigCenter.x + big * 1.04, y: bigCenter.y - big * 0.02),
+                       big * 0.96)
+        case .placed: (discCenter, discDiameter)
+        }
+        let dimmed = drop.stage != .placed
+        // On its way out (and still in the sleeve) the vinyl is behind the
+        // sleeve; once clear of it, on top — as on the deck.
+        let vinylOnTop = drop.stage == .placed
+        return ZStack {
+            Color.black.opacity(dimmed ? 0.92 : 0)
+                .allowsHitTesting(dimmed)
+
+            VStack(spacing: 6) {
+                Text(drop.item.title)
+                    .font(.system(size: 22, weight: .bold, design: .serif))
+                    .foregroundStyle(.white)
+                Text(drop.item.artist)
+                    .font(.system(size: 14, design: .serif))
+                    .foregroundStyle(.white.opacity(0.6))
+                Text(drop.stage == .pulled ? "CUEING IT UP…" : "OUT OF THE SLEEVE…")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .kerning(2)
+                    .foregroundStyle(.white.opacity(0.35))
+                    .padding(.top, 6)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: big * 2)
+            .opacity(drop.stage == .presented || drop.stage == .pulled ? 1 : 0)
+            .position(x: size.width / 2, y: bigCenter.y + big / 2 + 52)
+
+            VinylDisc(item: drop.item, diameter: vinyl.diameter, angle: spin.angle)
+                // Still while it's handled; on the platter it catches up
+                // with the motor (and so with the deck's own record).
+                .rotationEffect(.degrees(drop.stage == .placed ? 0 : -spin.angle))
+                .shadow(color: .black.opacity(0.5), radius: 20, x: 4, y: 12)
+                .position(vinyl.center)
+                .zIndex(vinylOnTop ? 2 : 0)
+
+            SleeveFront(item: drop.item, size: sleeve.size, deckStyle: drop.stage == .placed)
+                .rotationEffect(.degrees(sleeve.spin))
+                .shadow(color: .black.opacity(0.55), radius: 26, x: -6, y: 14)
+                // The lyrics panel has the sleeve's spot: it fades there.
+                .opacity(drop.stage == .placed && showLyrics ? 0 : 1)
+                .position(sleeve.center)
+                .zIndex(1)
         }
     }
 
     private func content(now: Date) -> some View {
         GeometryReader { geo in
+            let drop = self.drop ?? initialDrop
+            // While a record from the crate is on its way, the old one is
+            // taken off the deck (its sleeve too) so the two never overlap.
+            let deckCleared = drop.map { !$0.revealed } ?? false
             // The bottom bar lives in a safeAreaInset below this stage, so
             // geo already excludes it — stage content can never cover it.
             let stageHeight = geo.size.height
@@ -61,11 +218,13 @@ struct VinylView: View {
                         .transition(.opacity)
                 } else {
                     AlbumSleeve(artwork: state.artwork, size: sleeveSize)
+                        .modifier(LiftedOff(lifted: deckCleared))
                         .position(sleeveCenter)
                         .transition(.opacity)
                 }
 
                 RecordView(state: state, angle: spin.angle, diameter: discDiameter)
+                    .modifier(LiftedOff(lifted: deckCleared))
                     .position(discCenter)
 
                 TonearmView(state: state, now: now,
@@ -83,6 +242,28 @@ struct VinylView: View {
                                     commands.playPause()
                                 }
                             })
+                    // Off while a record is being put on; back with it.
+                    .opacity(deckCleared ? 0 : 1)
+                    .animation(.easeOut(duration: 0.35), value: deckCleared)
+
+                if let drop {
+                    dropLayer(drop, stage: geo.size, sleeveSize: sleeveSize,
+                              sleeveCenter: sleeveCenter, discDiameter: discDiameter,
+                              discCenter: discCenter)
+                        .transition(.opacity)
+                }
+
+                // The "Up next" crate, over the turntable (the transport
+                // below and the top bar stay usable).
+                if showQueue {
+                    QueueCrateView(state: state, commands: commands,
+                                   initialPull: initialQueuePull,
+                                   onClose: {
+                                       withAnimation(.easeInOut(duration: 0.3)) { showQueue = false }
+                                   },
+                                   onPlay: { item, origin in startDrop(item, from: origin) })
+                        .transition(.opacity)
+                }
 
                 // Window-level controls, clear of the traffic lights and the
                 // tonearm pivot (top-right).
@@ -96,7 +277,8 @@ struct VinylView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             BottomBar(state: state, history: history, commands: commands,
                       now: now, dragFraction: dragFraction,
-                      showLyrics: $showLyrics, onBrowse: onBrowse)
+                      showLyrics: $showLyrics, showQueue: $showQueue,
+                      onBrowse: onBrowse)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 88)
                 .background(Color.black.opacity(0.35))
@@ -317,84 +499,11 @@ private struct RecordView: View {
     let angle: Double
     let diameter: CGFloat
 
-    private var labelColor: Color { Color(red: 0.14, green: 0.08, blue: 0.07) }
-    private var accent: Color { Color(red: 0.98, green: 0.72, blue: 0.55) }
-
     var body: some View {
-        ZStack {
-            // Spinning disc + label (the label text rotates with the record,
-            // like the real thing — readable when paused).
-            ZStack {
-                Circle()
-                    .fill(RadialGradient(colors: [Color(white: 0.15), Color(white: 0.045)],
-                                         center: .center,
-                                         startRadius: 0, endRadius: diameter / 2))
-                ForEach(0..<10, id: \.self) { i in
-                    Circle()
-                        .stroke(Color.white.opacity(i % 3 == 0 ? 0.065 : 0.035),
-                                lineWidth: 0.8)
-                        .frame(width: diameter * (0.40 + 0.058 * CGFloat(i)),
-                               height: diameter * (0.40 + 0.058 * CGFloat(i)))
-                }
-                label
-            }
-            .rotationEffect(.degrees(angle))
-
-            // Static sheen over the spinning surface
-            AngularGradient(
-                gradient: Gradient(stops: [
-                    .init(color: .clear, location: 0.00),
-                    .init(color: .white.opacity(0.09), location: 0.05),
-                    .init(color: .clear, location: 0.12),
-                    .init(color: .clear, location: 0.49),
-                    .init(color: .white.opacity(0.06), location: 0.55),
-                    .init(color: .clear, location: 0.62),
-                ]),
-                center: .center, angle: .degrees(-35))
-                .clipShape(Circle())
-                .allowsHitTesting(false)
-
-            // Spindle
-            Circle()
-                .fill(Color.black.opacity(0.9))
-                .frame(width: diameter * 0.035, height: diameter * 0.035)
-            Circle()
-                .fill(LinearGradient(colors: [Color(white: 0.85), Color(white: 0.5)],
-                                     startPoint: .top, endPoint: .bottom))
-                .frame(width: diameter * 0.016, height: diameter * 0.016)
-        }
-        .frame(width: diameter, height: diameter)
-        .shadow(color: .black.opacity(0.5), radius: 20, x: 4, y: 12)
-    }
-
-    private var label: some View {
-        ZStack {
-            Circle().fill(labelColor)
-            Circle()
-                .stroke(accent.opacity(0.5), lineWidth: 1)
-                .padding(diameter * 0.006)
-
-            VStack(spacing: diameter * 0.014) {
-                Text(state.hasTrack ? state.title : "VINYL 33⅓")
-                    .font(.system(size: diameter * 0.045, weight: .bold, design: .serif))
-                    .foregroundStyle(accent)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.5)
-                    .frame(maxWidth: diameter * 0.30)
-                Text(state.hasTrack ? state.artist : "drop a record")
-                    .font(.system(size: diameter * 0.028, design: .serif))
-                    .foregroundStyle(.white.opacity(0.65))
-                    .lineLimit(1)
-                    .frame(maxWidth: diameter * 0.28)
-                Text("· YOUTUBE MUSIC ·")
-                    .font(.system(size: diameter * 0.016, weight: .semibold))
-                    .kerning(1.5)
-                    .foregroundStyle(.white.opacity(0.30))
-                    .padding(.top, diameter * 0.012)
-            }
-        }
-        .frame(width: diameter * 0.40, height: diameter * 0.40)
+        RecordDiscFace(title: state.hasTrack ? state.title : "VINYL 33⅓",
+                       artist: state.hasTrack ? state.artist : "drop a record",
+                       diameter: diameter, angle: angle)
+            .shadow(color: .black.opacity(0.5), radius: 20, x: 4, y: 12)
     }
 }
 
@@ -553,6 +662,7 @@ private struct BottomBar: View {
     let now: Date
     let dragFraction: Double?
     @Binding var showLyrics: Bool
+    @Binding var showQueue: Bool
     /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
     @State private var searchText = ""
@@ -594,6 +704,12 @@ private struct BottomBar: View {
                 .fixedSize()
                 .help(showLyrics ? "Hide lyrics (show the album sleeve)"
                                  : "Show lyrics in place of the album sleeve")
+                pillToggle("Up next", symbol: "square.stack.3d.down.forward.fill",
+                           on: showQueue,
+                           help: showQueue ? "Close the crate of upcoming records"
+                                           : "Flip through what's playing next (autoplay included)") {
+                    withAnimation(.easeInOut(duration: 0.3)) { showQueue.toggle() }
+                }
             }
 
             if state.hasTrack {
@@ -680,6 +796,25 @@ private struct BottomBar: View {
         .padding(.top, 6)
     }
 
+    private func pillToggle(_ title: String, symbol: String, on: Bool, help: String,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10, weight: .bold))
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(on ? .black : .white.opacity(0.8))
+            .padding(.horizontal, 11)
+            .frame(height: 28)
+            .background(Capsule().fill(on ? .white.opacity(0.85) : .white.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(help)
+    }
+
     private func smallButton(_ symbol: String, size: CGFloat,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -739,5 +874,47 @@ private struct CrateSleeve: View {
                 image = await ArtworkLoader.shared.image(for: url)
             }
         }
+    }
+}
+
+/// A record on its way from the queue crate onto the turntable.
+struct RecordDrop: Equatable {
+    enum Stage {
+        /// Where it was held up in the crate.
+        case inCrate
+        /// Up big in front of the dimmed deck, vinyl half out.
+        case presented
+        /// The vinyl drawn all the way out: waiting for the song.
+        case pulled
+        /// On the turntable.
+        case placed
+    }
+
+    let id = UUID()
+    let item: QueueItem
+    let origin: RecordDropOrigin
+    /// The song on the deck when it was dropped (any change means the new
+    /// one has arrived, even if YouTube Music titles it differently).
+    let previousTitle: String
+    /// The deck's cover when it was dropped: the hand-over waits for the
+    /// new one, so the sleeve doesn't flick back to the old cover.
+    var previousArtwork: NSImage? = nil
+    let startedAt = Date()
+    var stage: Stage = .inCrate
+    /// The deck shows the new song: its own record is back, under this one.
+    var revealed = false
+}
+
+/// The deck's own record and sleeve while a crate record replaces them:
+/// lifted off (faded, a touch smaller) as the new one flies in, and back at
+/// once — under the identical landed record — when the song arrives.
+private struct LiftedOff: ViewModifier {
+    let lifted: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(lifted ? 0.94 : 1)
+            .opacity(lifted ? 0 : 1)
+            .animation(lifted ? .easeOut(duration: 0.3) : nil, value: lifted)
     }
 }

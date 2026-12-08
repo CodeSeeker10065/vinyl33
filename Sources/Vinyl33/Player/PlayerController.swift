@@ -117,6 +117,72 @@ final class PlayerController {
         }
     }
 
+    // MARK: Queue (the deck's crate of upcoming records)
+
+    private var queueTask: Task<Void, Never>?
+
+    /// Read the queue every couple of seconds while the crate is open, and
+    /// not at all while it's closed.
+    func setQueueVisible(_ visible: Bool) {
+        queueTask?.cancel()
+        queueTask = nil
+        guard visible else { return }
+        queueTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.refreshQueue()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    /// Edits in flight: polls are dropped meanwhile so a read taken before
+    /// the edit can't undo the crate's optimistic reorder.
+    private var queueEdits = 0
+
+    /// Move a queued song so it sits right before `beforeKey` (nil = the end
+    /// of the listener's queue). The crate has already reordered locally;
+    /// the next read confirms it (or puts it back if YTM refused).
+    func moveInQueue(key: String, before beforeKey: String?) async -> WebBridge.QueueEdit {
+        await editQueue { await $0.moveQueueItem(key: key, beforeKey: beforeKey ?? "") }
+    }
+
+    func removeFromQueue(key: String) async -> WebBridge.QueueEdit {
+        await editQueue { await $0.removeQueueItem(key: key) }
+    }
+
+    private func editQueue(_ edit: @MainActor (WebBridge) async -> WebBridge.QueueEdit)
+        async -> WebBridge.QueueEdit {
+        queueEdits += 1
+        let result = await edit(bridge)
+        // Give YTM's queue panel a moment to re-render before reading it.
+        try? await Task.sleep(for: .milliseconds(450))
+        queueEdits -= 1
+        await refreshQueue()
+        return result
+    }
+
+    private func refreshQueue() async {
+        guard queueEdits == 0 else { return }
+        guard let snapshot = await bridge.fetchQueue(), queueEdits == 0 else { return }
+        if state.queue != snapshot.items { state.queue = snapshot.items }
+        if state.queueCurrentIndex != snapshot.current { state.queueCurrentIndex = snapshot.current }
+        state.queueLoaded = true
+    }
+
+    /// Crate pick: jump to that song inside the queue (the rest stays).
+    func playFromQueue(_ item: QueueItem) {
+        guard state.isReady else { return }
+        commandTask?.cancel()
+        commandTask = Task { [bridge, weak self] in
+            await bridge.playQueueItem(key: item.key, videoId: item.videoId)
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+            await self?.refreshQueue()
+        }
+    }
+
     private var videoIdCandidate: (trackID: String, videoId: String, polls: Int)?
 
     /// The player's video ID updates a moment apart from the track title on

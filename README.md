@@ -32,6 +32,15 @@ running underneath, so the music never stops.
 - **The crate**: every track you play stacks a sleeve; click one to spin it
   again — it replays that exact song directly. Plus a "search…" box that
   flips to YouTube Music's search results so you can pick what to play.
+- **Up next crate**: the deck's **Up next** button opens YouTube Music's
+  queue (autoplay included) as a record bin seen from above. Scroll (or
+  ↑/↓) to flip through: flipped records tip toward you backs-up, the open
+  one shows its cover, the rest stand packed behind, and its title shows
+  big beside the bin. Click the open record to pull it out (the vinyl
+  slides half out of its sleeve), then **Play now**, **Play next**, **Move
+  in crate…** (flip to a new spot and slot it in) or **Remove**. Play now
+  dims the deck, draws the vinyl out of the sleeve while the song loads,
+  then puts the record on the turntable.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and
@@ -83,7 +92,7 @@ Render the deck headlessly (no window shown) with fake state:
 ```bash
 open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
-# other views: --env VINYL33_SNAPSHOT_VIEW=mini | mini-lyrics | pill | notch | notch-open
+# other views: --env VINYL33_SNAPSHOT_VIEW=queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
 ```
 
 ## Notes
