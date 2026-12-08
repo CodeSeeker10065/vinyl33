@@ -42,6 +42,24 @@ enum YTMusicJS {
           videoTitle = vd.title || '';
         } catch (e) {}
       }
+      // A music video's artwork is a video thumbnail. When it has a song
+      // version (YTM's Song/Video switch), the queue data holds that song's
+      // real album cover — use it instead.
+      let albumArt = '';
+      if (art.indexOf('ytimg.com') !== -1 && videoId) {
+        try {
+          const wrappers = document.querySelectorAll('ytmusic-playlist-panel-video-wrapper-renderer');
+          for (const w of wrappers) {
+            const d = w.data || (w.__data && w.__data.data)
+              || (w.polymerController && w.polymerController.data);
+            if (!d) { continue; }
+            const json = JSON.stringify(d);
+            if (json.indexOf('"' + videoId + '"') === -1) { continue; }
+            const start = json.indexOf('https://lh3.googleusercontent.com/');
+            if (start !== -1) { albumArt = json.substring(start, json.indexOf('"', start)); break; }
+          }
+        } catch (e) {}
+      }
       let urlVideoId = '';
       if (location.pathname === '/watch') {
         urlVideoId = new URLSearchParams(location.search).get('v') || '';
@@ -51,6 +69,7 @@ enum YTMusicJS {
         title: title,
         videoId: videoId,
         videoTitle: videoTitle,
+        albumArt: albumArt,
         urlVideoId: urlVideoId,
         artist: (md && md.artist) || domArtist,
         artworkURL: art,
