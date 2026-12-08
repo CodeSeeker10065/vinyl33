@@ -5,6 +5,7 @@ struct TrackSnapshot: Decodable, Sendable {
     var artist: String
     var videoId: String?
     var videoTitle: String?
+    var albumArt: String?
     var urlVideoId: String?
     var artworkURL: String
     var isPlaying: Bool

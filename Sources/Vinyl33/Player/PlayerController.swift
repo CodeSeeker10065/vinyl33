@@ -275,13 +275,14 @@ final class PlayerController {
             state.position = snapshot.position
             state.duration = snapshot.duration
             state.fetchedAt = .now
-            updateArtwork(with: snapshot.artworkURL)
+            let artwork = Self.preferredArtworkURL(snapshot)
+            updateArtwork(with: artwork)
             updateActivity(playing: snapshot.isPlaying)
             nowPlaying.update(title: snapshot.title, artist: snapshot.artist, playing: snapshot.isPlaying)
             if !snapshot.title.isEmpty {
                 history.record(title: snapshot.title, artist: snapshot.artist,
                                videoId: trustedVideoId(snapshot),
-                               artworkURL: Self.upgradedArtworkURL(snapshot.artworkURL))
+                               artworkURL: Self.upgradedArtworkURL(artwork))
             }
             if lyricsEnabled, state.hasTrack,
                !state.lyricsTrackID.hasPrefix(state.trackID + "|") {
@@ -333,6 +334,16 @@ final class PlayerController {
                 state.artwork = image
             }
         }
+    }
+
+    /// For a music video, its song version's album cover when YTM has one
+    /// (else the video thumbnail, which ArtworkLoader cleans up).
+    private static func preferredArtworkURL(_ snapshot: TrackSnapshot) -> String {
+        if ArtworkLoader.isVideoThumbnail(snapshot.artworkURL),
+           let album = snapshot.albumArt, !album.isEmpty {
+            return album
+        }
+        return snapshot.artworkURL
     }
 
     /// YTM artwork URLs carry a size token (`=w60-h60-...`); request a large
