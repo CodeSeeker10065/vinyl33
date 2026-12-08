@@ -3,6 +3,9 @@ import WebKit
 struct TrackSnapshot: Decodable, Sendable {
     var title: String
     var artist: String
+    var videoId: String?
+    var videoTitle: String?
+    var urlVideoId: String?
     var artworkURL: String
     var isPlaying: Bool
     var position: Double
@@ -50,14 +53,48 @@ final class WebBridge {
     func previous() async { _ = await eval(YTMusicJS.previous) }
     func seek(to seconds: Double) async { _ = await eval(YTMusicJS.seek(to: seconds)) }
 
-    /// Search-and-play: navigate to a search, then click the top result as
-    /// soon as the results render.
-    func playSearch(query: String) async {
-        _ = await eval(YTMusicJS.navigateToSearch(query: query))
-        for _ in 0..<5 {
-            try? await Task.sleep(for: .milliseconds(1000))
-            if await eval(YTMusicJS.clickTopSearchResult) == "1" { return }
+    /// Crate replay: play this exact video. Tries YTM's in-app router
+    /// first (no page reload); falls back to loading the watch page.
+    func play(videoId: String) async {
+        _ = await eval(YTMusicJS.softPlay(videoId: videoId))
+        for _ in 0..<4 {
+            try? await Task.sleep(for: .milliseconds(600))
+            if await eval(YTMusicJS.currentVideoId) == videoId { return }
         }
+        _ = await eval(YTMusicJS.hardPlay(videoId: videoId))
+    }
+
+    /// Find a song's exact video ID through YTM's search: open the results
+    /// (in-app when possible) and read the matching result's watch link.
+    /// Nothing is clicked, so a stale or odd page can't start the wrong song.
+    func resolveVideoId(title: String, artist: String) async -> String? {
+        await showSearch(query: "\(title) \(artist)")
+        struct Hit: Decodable { var id: String; var matched: Bool }
+        for attempt in 0..<12 {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let raw = await eval(YTMusicJS.searchResultVideoId(title: title)),
+                  let hit = try? JSONDecoder().decode(Hit.self, from: Data(raw.utf8)),
+                  !hit.id.isEmpty else { continue }
+            // A title match is taken at once; the plain first result only
+            // once the page has had time to render this search's results.
+            if hit.matched || attempt >= 3 { return hit.id }
+        }
+        return nil
+    }
+
+    /// Deck search box: open YTM's search results for the user to pick
+    /// from. In-app navigation keeps the current song playing; a full page
+    /// load is the last resort.
+    func showSearch(query: String) async {
+        for script in [YTMusicJS.softSearch(query: query),
+                       YTMusicJS.searchBoxSearch(query: query)] {
+            guard await eval(script) == "1" else { continue }
+            for _ in 0..<3 {
+                try? await Task.sleep(for: .milliseconds(500))
+                if await eval(YTMusicJS.isOnSearchPage) == "1" { return }
+            }
+        }
+        _ = await eval(YTMusicJS.navigateToSearch(query: query))
     }
 
     // MARK: Lyrics

@@ -108,7 +108,8 @@ struct PanelBackdrop: View {
         ZStack {
             PanelChrome(cornerRadius: cornerRadius,
                         onDoubleClick: { modes.switchTo(.full) },
-                        menu: { modes.contextMenu() })
+                        menu: { modes.contextMenu() },
+                        onResizeEnd: { modes.panelDidResize() })
             Group {
                 if let artwork {
                     GeometryReader { geo in
@@ -154,6 +155,75 @@ struct IconButton: View {
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+}
+
+/// The four ways to show the player, as one segmented control with the
+/// current one highlighted — the same control in every mode, so any mode can
+/// jump straight to any other. Labeled on the deck; icon-only (with
+/// tooltips) in the small modes.
+struct ModeSwitcher: View {
+    let current: DisplayMode
+    var labeled = false
+    var diameter: CGFloat = 22
+    let onSelect: (DisplayMode) -> Void
+
+    struct Option {
+        let mode: DisplayMode
+        let label: String
+        let symbol: String
+        let help: String
+    }
+
+    static let options = [
+        Option(mode: .full, label: "Deck", symbol: "opticaldisc",
+               help: "Deck — the full turntable window (⌘1)"),
+        Option(mode: .mini, label: "Mini", symbol: "pip",
+               help: "Mini — small floating player that stays on top (⌘2)"),
+        Option(mode: .pill, label: "Pill", symbol: "capsule",
+               help: "Pill — slim bar that floats over everything (⌘3)"),
+        Option(mode: .notch, label: "Notch", symbol: "laptopcomputer",
+               help: "Notch — tucks into the MacBook notch, hover to expand (⌘4)"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Self.options, id: \.label) { option in
+                segment(option, selected: option.mode == current)
+            }
+        }
+        .padding(2)
+        .fixedSize()
+        .background(Capsule().fill(.white.opacity(labeled ? 0 : 0.06)))
+        .background(Capsule().fill(.black.opacity(labeled ? 0.35 : 0)))
+    }
+
+    private func segment(_ option: Option, selected: Bool) -> some View {
+        Button {
+            if !selected { onSelect(option.mode) }
+        } label: {
+            Group {
+                if labeled {
+                    HStack(spacing: 5) {
+                        Image(systemName: option.symbol)
+                            .font(.system(size: 10, weight: .bold))
+                        Text(option.label)
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 11)
+                    .frame(height: 24)
+                } else {
+                    Image(systemName: option.symbol)
+                        .font(.system(size: diameter * 0.42, weight: .bold))
+                        .frame(width: diameter, height: diameter)
+                }
+            }
+            .foregroundStyle(selected ? .black : .white.opacity(0.75))
+            .background(Capsule().fill(selected ? .white.opacity(0.85) : .clear))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(selected ? option.help + " — showing now" : option.help)
     }
 }
 

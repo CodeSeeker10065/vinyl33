@@ -14,7 +14,8 @@ final class NotchIslandModel {
 final class NotchIslandController: NSObject {
     private let state: PlayerState
     private let commands: PlayerController
-    private let onOpenDeck: () -> Void
+    private let onSwitch: (DisplayMode) -> Void
+    private let menu: () -> NSMenu
     private let model = NotchIslandModel()
     private var panel: NotchPanel?
     private var hostingView: NotchHostingView?
@@ -23,10 +24,13 @@ final class NotchIslandController: NSObject {
     private var collapseTask: Task<Void, Never>?
     private var repositionTask: Task<Void, Never>?
 
-    init(state: PlayerState, commands: PlayerController, onOpenDeck: @escaping () -> Void) {
+    init(state: PlayerState, commands: PlayerController,
+         onSwitch: @escaping (DisplayMode) -> Void,
+         menu: @escaping () -> NSMenu) {
         self.state = state
         self.commands = commands
-        self.onOpenDeck = onOpenDeck
+        self.onSwitch = onSwitch
+        self.menu = menu
         super.init()
         NotificationCenter.default.addObserver(
             self, selector: #selector(screenParametersChanged),
@@ -41,6 +45,7 @@ final class NotchIslandController: NSObject {
         hosting.sizingOptions = []
         hosting.interactiveSize = { [weak self] in self?.interactiveSize ?? .zero }
         hosting.onHoverChanged = { [weak self] inside in self?.hoverChanged(inside: inside) }
+        hosting.menuProvider = { [weak self] in self?.menu() ?? NSMenu() }
         panel.contentView = hosting
         panel.setFrame(target.panelFrame, display: true)
         panel.orderFrontRegardless()
@@ -62,15 +67,16 @@ final class NotchIslandController: NSObject {
 
     private func makeView(metrics: NotchMetrics) -> NotchView {
         NotchView(state: state, model: model, metrics: metrics, commands: commands,
-                  onOpenDeck: { [weak self] in
+                  onSwitch: { [weak self] mode in
                       self?.model.isExpanded = false
-                      self?.onOpenDeck()
+                      self?.onSwitch(mode)
                   })
     }
 
     private var interactiveSize: CGSize {
         guard let metrics else { return .zero }
-        return metrics.islandSize(expanded: model.isExpanded, hasTrack: state.hasTrack)
+        return metrics.islandSize(expanded: model.isExpanded, hasTrack: state.hasTrack,
+                                  showsLyric: !state.currentSyncedLines.isEmpty)
     }
 
     // MARK: Hover → expand / collapse (debounced)
@@ -109,6 +115,9 @@ final class NotchIslandController: NSObject {
             self?.reposition()
         }
     }
+
+    /// Size changed (right-click → Size): rebuild at the new metrics.
+    func refreshSize() { reposition() }
 
     private func reposition() {
         guard let panel, let hostingView, let target = NotchPositioner.target() else { return }
@@ -149,9 +158,13 @@ final class NotchHostingView: NSHostingView<NotchView> {
     /// The island's current interactive size; .zero = fully click-through.
     var interactiveSize: () -> CGSize = { .zero }
     var onHoverChanged: (Bool) -> Void = { _ in }
+    /// Right-click: the same mode / size / lyrics menu as the floating panels.
+    var menuProvider: (() -> NSMenu)?
     private var trackingArea: NSTrackingArea?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
 
     private var interactiveRect: NSRect {
         let size = interactiveSize()

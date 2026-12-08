@@ -36,6 +36,17 @@ final class Settings {
         set { defaults.set(newValue, forKey: Self.miniShowsLyricsKey) }
     }
 
+    /// Size of the mini player / dock pill / notch island, as a scale of
+    /// its default size (1 = default).
+    func panelScale(for mode: DisplayMode) -> CGFloat {
+        let value = defaults.double(forKey: "panelScale." + mode.rawValue)
+        return value > 0 ? CGFloat(value) : 1
+    }
+
+    func setPanelScale(_ scale: CGFloat, for mode: DisplayMode) {
+        defaults.set(Double(scale), forKey: "panelScale." + mode.rawValue)
+    }
+
     /// Where the mini player / dock pill was left (top-left corner, screen coords).
     func panelTopLeft(for mode: DisplayMode) -> NSPoint? {
         guard let raw = defaults.string(forKey: "panelTopLeft." + mode.rawValue) else { return nil }

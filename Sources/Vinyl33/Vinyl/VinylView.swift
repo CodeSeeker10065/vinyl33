@@ -83,14 +83,20 @@ struct VinylView: View {
                                     commands.playPause()
                                 }
                             })
+
+                // Window-level controls, clear of the traffic lights and the
+                // tonearm pivot (top-right).
+                VStack {
+                    TopBar(onBrowse: onBrowse, onChangeMode: onChangeMode)
+                    Spacer()
+                }
             }
             .coordinateSpace(name: "stage")
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             BottomBar(state: state, history: history, commands: commands,
                       now: now, dragFraction: dragFraction,
-                      showLyrics: $showLyrics, onBrowse: onBrowse,
-                      onChangeMode: onChangeMode)
+                      showLyrics: $showLyrics, onBrowse: onBrowse)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 88)
                 .background(Color.black.opacity(0.35))
@@ -501,6 +507,43 @@ private struct TonearmView: View {
     }
 }
 
+// MARK: - Top bar (back to YouTube Music · player size)
+
+private struct TopBar: View {
+    let onBrowse: () -> Void
+    let onChangeMode: ((DisplayMode) -> Void)?
+
+    var body: some View {
+        ZStack {
+            HStack {
+                Button(action: onBrowse) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("YouTube Music")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(Capsule().fill(.black.opacity(0.35)))
+                }
+                .buttonStyle(.plain)
+                .help("Back to YouTube Music to browse and search — the music keeps playing")
+                Spacer()
+            }
+            .padding(.leading, 84) // clear of the traffic lights
+
+            if let onChangeMode {
+                // This view only lives in the full window: Deck is current.
+                ModeSwitcher(current: .full, labeled: true, onSelect: onChangeMode)
+            }
+        }
+        .padding(.top, 10)
+        .padding(.trailing, 20)
+    }
+}
+
 // MARK: - Bottom bar (transport · progress · crate, one analog row)
 
 private struct BottomBar: View {
@@ -510,8 +553,8 @@ private struct BottomBar: View {
     let now: Date
     let dragFraction: Double?
     @Binding var showLyrics: Bool
+    /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
-    let onChangeMode: ((DisplayMode) -> Void)?
     @State private var searchText = ""
 
     var body: some View {
@@ -535,32 +578,22 @@ private struct BottomBar: View {
                 Button {
                     withAnimation(.easeInOut(duration: 0.25)) { showLyrics.toggle() }
                 } label: {
-                    Image(systemName: "text.quote")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(showLyrics ? .black : .white.opacity(0.75))
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(showLyrics ? .white.opacity(0.85)
-                                                            : .white.opacity(0.08)))
+                    HStack(spacing: 5) {
+                        Image(systemName: "text.quote")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("Lyrics")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(showLyrics ? .black : .white.opacity(0.8))
+                    .padding(.horizontal, 11)
+                    .frame(height: 28)
+                    .background(Capsule().fill(showLyrics ? .white.opacity(0.85)
+                                                         : .white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
-                .help("Lyrics")
-                Button(action: onBrowse) {
-                    Image(systemName: "square.grid.2x2")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(.white.opacity(0.08)))
-                }
-                .buttonStyle(.plain)
-                .help("Browse YouTube Music")
-                if let onChangeMode {
-                    smallButton("pip", size: 11) { onChangeMode(.mini) }
-                        .help("Mini player (⌘2)")
-                    smallButton("capsule", size: 11) { onChangeMode(.pill) }
-                        .help("Dock pill (⌘3)")
-                    smallButton("laptopcomputer", size: 11) { onChangeMode(.notch) }
-                        .help("Notch island (⌘4)")
-                }
+                .fixedSize()
+                .help(showLyrics ? "Hide lyrics (show the album sleeve)"
+                                 : "Show lyrics in place of the album sleeve")
             }
 
             if state.hasTrack {
@@ -596,18 +629,21 @@ private struct BottomBar: View {
                 .fill(.white.opacity(0.10))
                 .frame(width: 1, height: 40)
 
-            // Search-and-play without leaving the deck
+            // Search: leaves the deck and shows YTM's results to pick from
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.white.opacity(0.35))
-                TextField("play something…", text: $searchText)
+                TextField("search…", text: $searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.9))
                     .onSubmit {
-                        commands.playSearchText(searchText)
+                        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !query.isEmpty else { return }
+                        commands.showSearch(query)
                         searchText = ""
+                        onBrowse()
                     }
             }
             .padding(.horizontal, 10)

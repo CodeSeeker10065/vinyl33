@@ -8,6 +8,9 @@ struct NotchMetrics: Equatable {
     /// Physical notch width, or a synthetic pill width on notchless screens.
     let notchWidth: CGFloat
     let notchHeight: CGFloat
+    /// User-picked size (right-click → Size). The part in the menu bar stays
+    /// the notch's height; only what hangs below it scales.
+    var scale: CGFloat = 1
 
     /// Idle: exactly covers the notch (small anti-aliasing bleed).
     var collapsedSize: CGSize {
@@ -19,9 +22,28 @@ struct NotchMetrics: Equatable {
         CGSize(width: collapsedSize.width + 84, height: notchHeight)
     }
 
+    /// Height of the lyric strip hung under the collapsed island.
+    var lyricStripHeight: CGFloat { 30 * scale }
+
+    /// Playing with synced lyrics: a one-line lyric strip under the notch
+    /// (karaoke, like the dock pill). Only a little wider than playing, as
+    /// the top row still sits in the menu bar over its status icons.
+    var collapsedLyricSize: CGSize {
+        CGSize(width: collapsedPlayingSize.width + 100 * scale,
+               height: notchHeight + lyricStripHeight)
+    }
+
+    /// Expanded content is laid out at this size, then scaled.
+    var expandedContentBaseSize: CGSize {
+        CGSize(width: notchWidth + 360, height: hasNotch ? 92 : 102)
+    }
+
     /// Content sits below the physical notch (camera housing).
+    var expandedTopInset: CGFloat { hasNotch ? notchHeight : 0 }
+
     var expandedSize: CGSize {
-        CGSize(width: notchWidth + 280, height: (hasNotch ? notchHeight : 10) + 92)
+        let base = expandedContentBaseSize
+        return CGSize(width: base.width * scale, height: expandedTopInset + base.height * scale)
     }
 
     /// Max footprint; the panel is framed once and never resized.
@@ -29,9 +51,10 @@ struct NotchMetrics: Equatable {
         CGSize(width: expandedSize.width + 40, height: expandedSize.height + 40)
     }
 
-    func islandSize(expanded: Bool, hasTrack: Bool) -> CGSize {
+    func islandSize(expanded: Bool, hasTrack: Bool, showsLyric: Bool = false) -> CGSize {
         if expanded { return expandedSize }
-        return hasTrack ? collapsedPlayingSize : collapsedSize
+        guard hasTrack else { return collapsedSize }
+        return showsLyric ? collapsedLyricSize : collapsedPlayingSize
     }
 }
 
@@ -64,10 +87,12 @@ enum NotchPositioner {
         let anchorX: CGFloat
         if let notch = screen.notchRect {
             metrics = NotchMetrics(hasNotch: true, notchWidth: notch.width,
-                                   notchHeight: notch.height)
+                                   notchHeight: notch.height,
+                                   scale: DisplayModeController.scale(for: .notch))
             anchorX = notch.midX
         } else {
-            metrics = NotchMetrics(hasNotch: false, notchWidth: 190, notchHeight: 30)
+            metrics = NotchMetrics(hasNotch: false, notchWidth: 190, notchHeight: 30,
+                                   scale: DisplayModeController.scale(for: .notch))
             anchorX = screen.frame.midX
         }
 

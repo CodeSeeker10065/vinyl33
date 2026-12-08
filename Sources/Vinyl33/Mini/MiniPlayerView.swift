@@ -10,7 +10,7 @@ struct MiniPlayerView: View {
 
     @State private var spin = SpinModel()
 
-    private static let cornerRadius: CGFloat = 18
+    static let cornerRadius: CGFloat = 18
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
@@ -35,9 +35,6 @@ struct MiniPlayerView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background {
-            PanelBackdrop(artwork: state.artwork, cornerRadius: Self.cornerRadius, modes: modes)
-        }
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
     }
 
@@ -83,21 +80,13 @@ struct MiniPlayerView: View {
                 IconButton(symbol: state.isPlaying ? "pause.fill" : "play.fill",
                            size: 13, diameter: 34, prominent: true) { commands.playPause() }
                 IconButton(symbol: "forward.fill", size: 10, diameter: 28) { commands.next() }
-                Spacer()
+                Spacer(minLength: 4)
                 IconButton(symbol: "text.quote", size: 10, diameter: 26,
-                           active: modes.miniShowsLyrics, help: "Lyrics") {
+                           active: modes.miniShowsLyrics,
+                           help: modes.miniShowsLyrics ? "Hide lyrics" : "Show lyrics") {
                     modes.setMiniLyrics(!modes.miniShowsLyrics)
                 }
-                IconButton(symbol: "capsule", size: 10, diameter: 26, help: "Dock pill") {
-                    modes.switchTo(.pill)
-                }
-                IconButton(symbol: "laptopcomputer", size: 10, diameter: 26, help: "Notch island") {
-                    modes.switchTo(.notch)
-                }
-                IconButton(symbol: "arrow.up.left.and.arrow.down.right", size: 10, diameter: 26,
-                           help: "Full player") {
-                    modes.switchTo(.full)
-                }
+                ModeSwitcher(current: .mini, diameter: 24) { modes.switchTo($0) }
             }
         }
         .padding(.horizontal, 16)
