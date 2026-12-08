@@ -30,6 +30,14 @@ final class PlayerState {
     /// Cache key (trackID + mode) the lyrics belong to; stale results dropped.
     var lyricsTrackID = ""
 
+    /// YouTube Music's "Up next" queue (autoplay included), read only while
+    /// the deck's queue crate is open.
+    var queue: [QueueItem] = []
+    /// Index of the song playing now in `queue` (-1 = not in it).
+    var queueCurrentIndex = -1
+    /// False until the queue has been read once (shows "digging…").
+    var queueLoaded = false
+
     var hasTrack: Bool { !title.isEmpty }
 
     var trackID: String { title + "|" + artist }
@@ -54,4 +62,25 @@ final class PlayerState {
         let extrapolated = position + date.timeIntervalSince(fetchedAt)
         return duration > 0 ? min(extrapolated, duration) : extrapolated
     }
+}
+
+/// One song in YouTube Music's queue.
+struct QueueItem: Decodable, Equatable, Identifiable, Sendable {
+    /// Stable across reads: the video plus which occurrence of it.
+    var key: String
+    var videoId: String
+    var title: String
+    var artist: String
+    var duration: String
+    var artwork: String
+    var current: Bool
+    /// Added by autoplay ("Automix"), not by the listener.
+    var autoplay: Bool
+
+    var id: String { key }
+}
+
+struct QueueSnapshot: Decodable, Sendable {
+    var current: Int
+    var items: [QueueItem]
 }

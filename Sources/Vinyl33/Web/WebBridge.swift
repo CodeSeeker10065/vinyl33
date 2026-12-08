@@ -98,6 +98,51 @@ final class WebBridge {
         _ = await eval(YTMusicJS.navigateToSearch(query: query))
     }
 
+    // MARK: Queue
+
+    /// The "Up next" queue, or nil when it couldn't be read (keep the last).
+    func fetchQueue() async -> QueueSnapshot? {
+        guard let raw = await eval(YTMusicJS.queue) else { return nil }
+        return try? JSONDecoder().decode(QueueSnapshot.self, from: Data(raw.utf8))
+    }
+
+    /// Play a song from the queue without disturbing the rest of it: click
+    /// it in YTM's queue, else navigate with its own endpoint; a fresh play
+    /// of the video is the last resort.
+    func playQueueItem(key: String, videoId: String) async {
+        for script in [YTMusicJS.clickQueueItem(key: key),
+                       YTMusicJS.navigateToQueueItem(key: key)] {
+            guard await eval(script) == "1" else { continue }
+            if videoId.isEmpty { return } // nothing to confirm against
+            for _ in 0..<4 {
+                try? await Task.sleep(for: .milliseconds(500))
+                if await eval(YTMusicJS.currentVideoId) == videoId { return }
+            }
+        }
+        if PlayerController.isValidVideoId(videoId) {
+            await play(videoId: videoId)
+        }
+    }
+
+    enum QueueEdit { case done, failed, unsupported }
+
+    /// Move a queued song to sit right before another ('' = end of queue).
+    func moveQueueItem(key: String, beforeKey: String) async -> QueueEdit {
+        Self.queueEdit(await eval(YTMusicJS.moveQueueItem(key: key, beforeKey: beforeKey)))
+    }
+
+    func removeQueueItem(key: String) async -> QueueEdit {
+        Self.queueEdit(await eval(YTMusicJS.removeQueueItem(key: key)))
+    }
+
+    private static func queueEdit(_ raw: String?) -> QueueEdit {
+        switch raw {
+        case "1": .done
+        case "nostore": .unsupported
+        default: .failed
+        }
+    }
+
     // MARK: Lyrics
 
     struct LyricsResult: Decodable, Sendable {

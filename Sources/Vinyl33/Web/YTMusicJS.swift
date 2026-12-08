@@ -241,6 +241,235 @@ enum YTMusicJS {
         """
     }
 
+    // MARK: Queue (the "Up next" list, autoplay included)
+
+    /// Shared by the queue reader and the queue player: YTM's queue items in
+    /// order, one per song. The queue lives in the player page's side panel,
+    /// which stays in the page even while hidden behind the deck. A song with
+    /// a Song/Video switch sits in a wrapper holding both versions — only the
+    /// one showing counts. Each item gets a stable key (videoId + which
+    /// occurrence of it) so the crate can find it again to play it.
+    private static let queueItemsFunction = """
+    const vinylQueueItems = () => {
+      const root = document.querySelector('ytmusic-player-queue') || document.querySelector('#queue');
+      if (!root) { return []; }
+      const itemSel = 'ytmusic-player-queue-item, ytmusic-playlist-panel-video-renderer';
+      const dataOf = el => el ? (el.data || (el.__data && el.__data.data)
+        || (el.polymerController && el.polymerController.data) || null) : null;
+      const hiddenWithin = (el, stop) => {
+        for (let n = el; n && n !== stop; n = n.parentElement) {
+          if (n.hidden || n.hasAttribute('hidden')) { return true; }
+          if (getComputedStyle(n).display === 'none') { return true; }
+        }
+        return false;
+      };
+      const picked = [];
+      const wrappers = new Map();
+      for (const el of root.querySelectorAll(itemSel)) {
+        if (el.parentElement && el.parentElement.closest(itemSel)) { continue; }
+        const wrapper = el.closest('ytmusic-playlist-panel-video-wrapper-renderer');
+        if (!wrapper) { picked.push({ el: el, wrapper: null }); continue; }
+        const hidden = hiddenWithin(el, wrapper);
+        const seen = wrappers.get(wrapper);
+        if (!seen) {
+          wrappers.set(wrapper, { index: picked.length, hidden: hidden });
+          picked.push({ el: el, wrapper: wrapper });
+        } else if (seen.hidden && !hidden) {
+          picked[seen.index] = { el: el, wrapper: wrapper };
+          seen.hidden = false;
+        }
+      }
+      const counts = {};
+      return picked.map((p, i) => {
+        const d = dataOf(p.el);
+        let videoId = (d && (d.videoId || (d.navigationEndpoint && d.navigationEndpoint.watchEndpoint
+          && d.navigationEndpoint.watchEndpoint.videoId))) || '';
+        if (!videoId) {
+          const a = p.el.querySelector('a[href*="watch?v="]');
+          if (a) { try { videoId = new URL(a.getAttribute('href'), location.origin).searchParams.get('v') || ''; } catch (e) {} }
+        }
+        counts[videoId] = (counts[videoId] || 0) + 1;
+        const key = videoId ? videoId + '#' + counts[videoId] : 'i' + i;
+        return { el: p.el, wrapper: p.wrapper, data: d, wrapperData: dataOf(p.wrapper), videoId: videoId, key: key };
+      });
+    };
+    """
+
+    /// JSON {ok, current, items:[{key, videoId, title, artist, duration,
+    /// artwork, current, autoplay}]}: up to 15 played songs before the one
+    /// playing and 60 after it. `current` indexes `items` (-1 = none).
+    static let queue = """
+    (() => {
+      \(queueItemsFunction)
+      const text = t => !t ? '' : (t.simpleText || (t.runs || []).map(r => r.text).join(''));
+      const items = vinylQueueItems();
+      const mp = document.querySelector('#movie_player');
+      let playingId = '';
+      if (mp && typeof mp.getVideoData === 'function') {
+        try { playingId = (mp.getVideoData() || {}).video_id || ''; } catch (e) {}
+      }
+      const out = [];
+      let current = -1;
+      for (const it of items) {
+        const el = it.el, d = it.data;
+        const pick = sel => { const n = el.querySelector(sel); return n ? (n.getAttribute('title') || n.textContent || '').trim() : ''; };
+        const title = pick('.song-title') || (d ? text(d.title) : '');
+        let artist = pick('.byline') || (d ? text(d.shortBylineText || d.longBylineText) : '');
+        artist = artist.split('\\u2022')[0].trim();
+        const duration = pick('.duration') || (d ? text(d.lengthText) : '');
+        let artwork = '';
+        if (d && d.thumbnail && d.thumbnail.thumbnails && d.thumbnail.thumbnails.length) {
+          artwork = d.thumbnail.thumbnails[d.thumbnail.thumbnails.length - 1].url || '';
+        }
+        if (!artwork) {
+          const img = el.querySelector('img');
+          if (img && img.src && img.src.indexOf('data:') !== 0) { artwork = img.src; }
+        }
+        // A music video's thumbnail: its song version's album cover, when
+        // the wrapper holds one (same trick as the deck's artwork).
+        if (artwork.indexOf('ytimg.com') !== -1 && it.wrapperData) {
+          try {
+            const json = JSON.stringify(it.wrapperData);
+            const start = json.indexOf('https://lh3.googleusercontent.com/');
+            if (start !== -1) { artwork = json.substring(start, json.indexOf('"', start)); }
+          } catch (e) {}
+        }
+        const selected = el.hasAttribute('selected') || !!(d && d.selected);
+        if (selected && current === -1) { current = out.length; }
+        out.push({
+          key: it.key, videoId: it.videoId, title: title, artist: artist,
+          duration: duration, artwork: artwork, current: false,
+          autoplay: !!el.closest('#automix-contents')
+        });
+      }
+      if (current === -1 && playingId) { current = out.findIndex(i => i.videoId === playingId); }
+      if (current !== -1) { out[current].current = true; }
+      const from = current === -1 ? 0 : Math.max(0, current - 15);
+      const to = Math.min(out.length, (current === -1 ? 0 : current) + 61);
+      return JSON.stringify({ ok: true, current: current === -1 ? -1 : current - from, items: out.slice(from, to) });
+    })();
+    """
+
+    /// Play a queue item the way a click in YTM's queue panel does, so the
+    /// rest of the queue stays as it is.
+    static func clickQueueItem(key: String) -> String {
+        """
+        (() => {
+          \(queueItemsFunction)
+          const it = vinylQueueItems().find(i => i.key === \(jsString(key)));
+          if (!it) { return '0'; }
+          const target = it.el.querySelector('.song-title') || it.el.querySelector('.song-info') || it.el;
+          target.click();
+          return '1';
+        })();
+        """
+    }
+
+    /// Fallback: navigate with the queue item's own watch endpoint (it
+    /// carries the playlist and position, so the queue survives).
+    static func navigateToQueueItem(key: String) -> String {
+        """
+        (() => {
+          \(queueItemsFunction)
+          const it = vinylQueueItems().find(i => i.key === \(jsString(key)));
+          const endpoint = it && it.data && it.data.navigationEndpoint;
+          if (!endpoint) { return '0'; }
+          const from = document.querySelector('ytmusic-player-bar') || document.querySelector('ytmusic-app');
+          if (!from) { return '0'; }
+          from.dispatchEvent(new CustomEvent('yt-navigate', {
+            bubbles: true, composed: true, detail: { endpoint: endpoint }
+          }));
+          return '1';
+        })();
+        """
+    }
+
+    // MARK: Queue editing (YTM's own queue store — what its drag-to-reorder
+    // and "Remove from queue" use)
+
+    /// The queue element's store (a Redux-style store: dispatch/getState)
+    /// and helpers to find an item in its list by our key (videoId#n: the
+    /// nth item holding that video). Autoplay picks aren't in this list.
+    private static let queueStoreFunctions = """
+    const vinylQueueStore = () => {
+      const els = [document.querySelector('ytmusic-player-queue#queue'),
+                   document.querySelector('#queue'), document.querySelector('ytmusic-player-queue')];
+      for (const q of els) {
+        if (!q) { continue; }
+        const cands = [q.queue && q.queue.store && q.queue.store.store, q.queue && q.queue.store,
+                       q.store && q.store.store, q.store];
+        for (const s of cands) {
+          if (s && typeof s.dispatch === 'function' && typeof s.getState === 'function') { return s; }
+        }
+      }
+      return null;
+    };
+    const vinylStoreItems = s => {
+      try { const st = s.getState(); return (st && st.queue && st.queue.items) || null; }
+      catch (e) { return null; }
+    };
+    const vinylStoreIndex = (items, key) => {
+      const m = /^(.*)#(\\d+)$/.exec(key || '');
+      if (!m || !items) { return -1; }
+      const needle = '"' + m[1] + '"';
+      let n = parseInt(m[2], 10);
+      for (let i = 0; i < items.length; i++) {
+        let json = '';
+        try { json = JSON.stringify(items[i]); } catch (e) {}
+        if (json.indexOf(needle) !== -1) { n -= 1; if (n === 0) { return i; } }
+      }
+      return -1;
+    };
+    """
+
+    /// Move a queued song so it sits right before `beforeKey` ('' = the end
+    /// of the listener's queue, before autoplay). Checks the result in the
+    /// store and corrects once if the move landed one off. '1' moved,
+    /// '0' failed, 'nostore' when YTM's store can't be found.
+    static func moveQueueItem(key: String, beforeKey: String) -> String {
+        """
+        (() => {
+          \(queueStoreFunctions)
+          const key = \(jsString(key)), before = \(jsString(beforeKey));
+          const s = vinylQueueStore();
+          const items = s && vinylStoreItems(s);
+          if (!items) { return 'nostore'; }
+          const where = () => {
+            const its = vinylStoreItems(s) || [];
+            return { held: vinylStoreIndex(its, key),
+                     target: before ? vinylStoreIndex(its, before) : its.length };
+          };
+          let w = where();
+          if (w.held < 0 || w.target < 0) { return '0'; }
+          if (w.held === w.target - 1) { return '1'; }
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const to = w.held < w.target ? w.target - 1 : w.target;
+            s.dispatch({ type: 'MOVE_ITEM', payload: { fromIndex: w.held, toIndex: to } });
+            w = where();
+            if (w.held >= 0 && w.held === w.target - 1) { return '1'; }
+          }
+          return '0';
+        })();
+        """
+    }
+
+    /// Take a song out of the queue. '1' removed, '0' failed, 'nostore'.
+    static func removeQueueItem(key: String) -> String {
+        """
+        (() => {
+          \(queueStoreFunctions)
+          const s = vinylQueueStore();
+          const items = s && vinylStoreItems(s);
+          if (!items) { return 'nostore'; }
+          const index = vinylStoreIndex(items, \(jsString(key)));
+          if (index < 0) { return '0'; }
+          const count = items.length;
+          s.dispatch({ type: 'REMOVE_ITEM', payload: index });
+          return ((vinylStoreItems(s) || []).length === count - 1) ? '1' : '0';
+        })();
+        """
+    }
+
     // MARK: Lyrics (from YTM's own Lyrics tab — invisible in deck mode)
 
     static let openLyricsTab = """
