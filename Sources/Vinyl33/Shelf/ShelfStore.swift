@@ -2,29 +2,28 @@ import AppKit
 import ImageIO
 import Observation
 
-/// One saved album from the YouTube Music library.
-struct ShelfAlbum: Decodable, Equatable, Identifiable, Sendable {
+/// One song the listener put on their shelf.
+struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     var title: String
     var artist: String
-    var year: String
-    var thumbnail: String
-    /// The album page (MPREb_…).
-    var browseId: String
-    /// The album's own playlist (OLAK5uy_…), what Play album plays.
-    var playlistId: String
+    /// The exact YouTube video; nil when it wasn't known yet (playing it
+    /// looks it up through search once, like old crate records).
+    var videoId: String?
+    /// Large cover art (already upgraded, like the crate's).
+    var artworkURL: String
+    var addedAt: Date
 
-    var id: String { browseId.isEmpty ? playlistId + "|" + title : browseId }
+    var id: String { videoId ?? Self.key(title: title, artist: artist) }
 
-    /// IDs are spliced into page scripts, so only accept the real shapes.
-    static func isValidPlaylistId(_ id: String) -> Bool {
-        id.range(of: #"^[A-Za-z0-9_-]{10,80}$"#, options: .regularExpression) != nil
+    static func key(title: String, artist: String) -> String {
+        (title + "|" + artist).lowercased()
     }
 
-    static func isValidBrowseId(_ id: String) -> Bool {
-        id.range(of: #"^MPRE[A-Za-z0-9_-]{4,80}$"#, options: .regularExpression) != nil
+    /// The same song, whether or not both sides know its video.
+    func matches(title: String, artist: String, videoId: String?) -> Bool {
+        if let videoId, let mine = self.videoId, videoId == mine { return true }
+        return Self.key(title: self.title, artist: self.artist) == Self.key(title: title, artist: artist)
     }
-
-    var canPlay: Bool { Self.isValidPlaylistId(playlistId) || Self.isValidBrowseId(browseId) }
 
     /// Filed the record-store way: by artist, "The" left off.
     var sortKey: String {
@@ -44,104 +43,143 @@ struct ShelfAlbum: Decodable, Equatable, Identifiable, Sendable {
 
     /// The same record as the queue crate's pieces draw it (sleeve, vinyl).
     var record: QueueItem {
-        QueueItem(key: id, videoId: "", title: title, artist: artist, duration: "",
-                  artwork: thumbnail, current: false, autoplay: false)
+        QueueItem(key: id, videoId: videoId ?? "", title: title, artist: artist, duration: "",
+                  artwork: artworkURL, current: false, autoplay: false)
     }
 
-    /// Stable per album (hashValue changes per launch): spine thickness etc.
+    /// A small copy of the cover, enough to pick the spine's colour from.
+    var paletteURL: String {
+        artworkURL.replacingOccurrences(of: #"w\d+-h\d+"#, with: "w120-h120",
+                                        options: .regularExpression)
+    }
+
+    /// Stable per song (hashValue changes per launch): spine thickness etc.
     var seed: Int {
-        id.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 100_003 }
+        Self.key(title: title, artist: artist).unicodeScalars
+            .reduce(7) { ($0 &* 31 &+ Int($1.value)) % 100_003 }
     }
 }
 
-/// The listener's saved albums, kept for the session. Read only while the
-/// shelf is open: on first open, then again in the background when it's
-/// reopened after a while. Never polled.
+/// The listener's own shelf, kept by the app (not their YouTube Music
+/// library): songs put on it from the deck or the crate. Saved as JSON in
+/// Application Support/Vinyl33/shelf.json. No cap.
 @MainActor
 @Observable
 final class ShelfStore {
     static let shared = ShelfStore()
 
-    enum Status: Equatable {
-        case idle, loading, loaded, signedOut
-        case failed(String)
+    enum SortOrder: String { case artist, recent }
+
+    /// In the order they were put on (oldest first).
+    private(set) var records: [ShelfRecord] = []
+    /// The last one put on, so an open shelf can show it sliding in.
+    private(set) var lastAdded: String?
+
+    var sortOrder: SortOrder {
+        didSet { if persistent { UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortKey) } }
     }
 
-    /// Sorted A–Z by artist (then year, then title).
-    private(set) var albums: [ShelfAlbum] = []
-    private(set) var status: Status = .idle
-    /// Re-reading in the background with the records already up.
-    private(set) var refreshing = false
-    /// Play album in flight (that record's ID).
-    var cueing: String?
+    @ObservationIgnored private var persistent = true
+    private static let sortKey = "shelfSortOrder"
 
-    private var loadedAt: Date?
-    /// Snapshot records: never read the page over them.
-    private var staged = false
-    private var task: Task<Void, Never>?
-    private static let staleAfter: TimeInterval = 5 * 60
-
-    /// The shelf opened: read the library if there's nothing yet, or
-    /// refresh quietly if what's up is more than a few minutes old.
-    func open(bridge: WebBridge) {
-        guard !staged else { return }
-        if status == .loaded, let loadedAt, Date.now.timeIntervalSince(loadedAt) < Self.staleAfter {
-            return
-        }
-        load(bridge: bridge)
+    init() {
+        sortOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(SortOrder.init) ?? .artist
+        load()
     }
 
-    /// The shelf closed: stop waiting on a read (the page finishes it, the
-    /// answer is dropped).
-    func close() {
-        task?.cancel()
-        task = nil
-        refreshing = false
-        if status == .loading { status = .idle }
-    }
-
-    func load(bridge: WebBridge) {
-        task?.cancel()
-        let quiet = status == .loaded && !albums.isEmpty
-        if quiet { refreshing = true } else { status = .loading }
-        task = Task { [weak self] in
-            let result = await bridge.fetchLibraryAlbums()
-            guard let self, !Task.isCancelled else { return }
-            self.refreshing = false
-            switch result {
-            case .albums(let list):
-                self.albums = Self.filed(list)
-                self.status = .loaded
-                self.loadedAt = .now
-            case .signedOut:
-                self.albums = []
-                self.status = .signedOut
-            case .failure(let message):
-                // A failed background refresh keeps the records up.
-                if !quiet { self.status = .failed(message) }
-            }
-        }
-    }
-
-    /// Deduped and filed A–Z by artist.
-    static func filed(_ list: [ShelfAlbum]) -> [ShelfAlbum] {
-        var seen = Set<String>()
-        return list
-            .filter { seen.insert($0.id).inserted }
-            .sorted {
+    /// A–Z by artist (then title), or newest first.
+    var sorted: [ShelfRecord] {
+        switch sortOrder {
+        case .recent:
+            return records.sorted { $0.addedAt > $1.addedAt }
+        case .artist:
+            return records.sorted {
                 let byArtist = $0.sortKey.localizedStandardCompare($1.sortKey)
                 if byArtist != .orderedSame { return byArtist == .orderedAscending }
-                if $0.year != $1.year { return $0.year < $1.year }
                 return $0.title.localizedStandardCompare($1.title) == .orderedAscending
             }
+        }
     }
 
-    /// Snapshot/debug hook: records without touching the page.
-    func stage(albums: [ShelfAlbum], status: Status) {
-        self.albums = Self.filed(albums)
-        self.status = status
-        loadedAt = .now
-        staged = true
+    func record(title: String, artist: String, videoId: String?) -> ShelfRecord? {
+        guard !title.isEmpty else { return nil }
+        return records.first { $0.matches(title: title, artist: artist, videoId: videoId) }
+    }
+
+    func contains(_ record: ShelfRecord) -> Bool {
+        self.record(title: record.title, artist: record.artist, videoId: record.videoId) != nil
+    }
+
+    func add(_ record: ShelfRecord) {
+        guard !record.title.isEmpty, !contains(record) else { return }
+        var record = record
+        record.videoId = record.videoId.flatMap { $0.isEmpty ? nil : $0 }
+        records.append(record)
+        lastAdded = record.id
+        save()
+    }
+
+    func remove(_ record: ShelfRecord) {
+        records.removeAll { $0.matches(title: record.title, artist: record.artist, videoId: record.videoId) }
+        save()
+    }
+
+    /// Remember the video found (or later seen playing) for a record saved without one.
+    func setVideoId(_ videoId: String, for record: ShelfRecord) {
+        guard let index = records.firstIndex(where: {
+            $0.matches(title: record.title, artist: record.artist, videoId: record.videoId)
+        }), records[index].videoId == nil else { return }
+        records[index].videoId = videoId
+        save()
+    }
+
+    // MARK: Disk
+
+    /// The app isn't sandboxed, but if it were, Application Support would
+    /// resolve inside its container all the same.
+    private static var fileURL: URL? {
+        guard let support = try? FileManager.default.url(for: .applicationSupportDirectory,
+                                                         in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+        else { return nil }
+        return support.appendingPathComponent("Vinyl33", isDirectory: true)
+            .appendingPathComponent("shelf.json")
+    }
+
+    private static func coder() -> (JSONEncoder, JSONDecoder) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (encoder, decoder)
+    }
+
+    private func load() {
+        guard let url = Self.fileURL, FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            records = try Self.coder().1.decode([ShelfRecord].self, from: Data(contentsOf: url))
+        } catch {
+            NSLog("Vinyl33: shelf — couldn't read \(url.path): \(error)")
+        }
+    }
+
+    private func save() {
+        guard persistent, let url = Self.fileURL else { return }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try Self.coder().0.encode(records).write(to: url, options: .atomic)
+        } catch {
+            NSLog("Vinyl33: shelf — couldn't save \(url.path): \(error)")
+        }
+    }
+
+    /// Snapshot/debug hook: these records, in memory only (never saved).
+    func stage(_ records: [ShelfRecord], order: SortOrder) {
+        persistent = false
+        self.records = records
+        sortOrder = order
     }
 }
 

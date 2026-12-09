@@ -1,25 +1,22 @@
 import AppKit
 import SwiftUI
 
-/// The listener's saved albums as a record collection on a shelf: spines
-/// out, filed A–Z by artist behind little letter dividers, in a dark
-/// walnut cabinet over the deck. Hover a spine and it slides out a touch;
-/// click it and the record comes off the shelf, turning to show its cover
-/// (the vinyl peeking out), with Play album and Put back.
+/// The listener's own shelf: the songs they put on it from the deck or the
+/// crate, spines out in a dark walnut cabinet over the deck — filed A–Z by
+/// artist behind little letter dividers, or newest first. Hover a spine and
+/// it slides out a touch; click it and the record comes off the shelf,
+/// turning to show its cover (the vinyl peeking out), with Play, Take off
+/// shelf and Put back.
 struct ShelfView: View {
     let commands: PlayerController
     let onClose: () -> Void
-    /// Flip to the YouTube Music face (to sign in).
-    let onBrowse: () -> Void
 
     @State private var model: ShelfModel
     private var store: ShelfStore { ShelfStore.shared }
 
-    init(commands: PlayerController, initialPull: String? = nil,
-         onClose: @escaping () -> Void, onBrowse: @escaping () -> Void) {
+    init(commands: PlayerController, initialPull: String? = nil, onClose: @escaping () -> Void) {
         self.commands = commands
         self.onClose = onClose
-        self.onBrowse = onBrowse
         _model = State(initialValue: ShelfModel(commands: commands, initialPull: initialPull,
                                                 onClose: onClose))
     }
@@ -34,13 +31,14 @@ struct ShelfView: View {
 
                 CabinetView(cabinet: cabinet)
 
-                if !store.albums.isEmpty {
+                if !store.records.isEmpty {
                     spines(cabinet)
                 } else {
-                    stateMessage
-                        .frame(width: min(cabinet.interior.width - 80, 440))
+                    emptyMessage
+                        .frame(width: min(cabinet.interior.width - 80, 460))
                         .position(x: cabinet.interior.midX,
                                   y: cabinet.spineBase - cabinet.spineHeight / 2)
+                        .allowsHitTesting(false)
                 }
 
                 caption
@@ -48,8 +46,8 @@ struct ShelfView: View {
                     .position(x: cabinet.interior.midX, y: cabinet.captionY)
                     .allowsHitTesting(false)
 
-                if let album = model.pulled {
-                    pulledOut(album, size: geo.size)
+                if let record = model.pulled {
+                    pulledOut(record, size: geo.size)
                 }
 
                 header
@@ -64,11 +62,17 @@ struct ShelfView: View {
         }
         .onAppear {
             model.installMonitor()
-            commands.openShelf()
+            ShelfFlight.shared.shelfOpen = true
         }
         .onDisappear {
             model.removeMonitor()
-            commands.closeShelf()
+            ShelfFlight.shared.shelfOpen = false
+        }
+        // Put on while the shelf is open: it slides into its place; bring
+        // it into view.
+        .onChange(of: store.lastAdded) { _, id in
+            guard let id else { return }
+            withAnimation(.easeInOut(duration: 0.4)) { model.scroll.scrollTo(id: id, anchor: .center) }
         }
     }
 
@@ -78,12 +82,14 @@ struct ShelfView: View {
         let headroom = ShelfCabinet.headroom
         return ScrollView(.horizontal, showsIndicators: false) {
             Group {
-                // A big library only builds the spines in view (and only
+                // A big shelf only builds the spines in view (and only
                 // they fetch their cover colours).
-                if store.albums.count > 60 {
+                if store.records.count > 60 {
                     LazyHStack(alignment: .bottom, spacing: 1) { row(cabinet) }
+                        .scrollTargetLayout()
                 } else {
                     HStack(alignment: .bottom, spacing: 1) { row(cabinet) }
+                        .scrollTargetLayout()
                 }
             }
             .padding(.horizontal, 16)
@@ -111,8 +117,12 @@ struct ShelfView: View {
                 LetterDivider(letter: letter, height: cabinet.spineHeight)
                     .padding(.horizontal, 1)
                     .zIndex(2)
-            case .album(let album):
-                spine(album, height: cabinet.spineHeight)
+                    .transition(.opacity)
+            case .record(let record):
+                spine(record, height: cabinet.spineHeight)
+                    // A new one drops into its slot from above.
+                    .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                            removal: .opacity))
             case .bookend:
                 Bookend(height: cabinet.spineHeight)
                     .padding(.leading, 1)
@@ -120,10 +130,10 @@ struct ShelfView: View {
         }
     }
 
-    private func spine(_ album: ShelfAlbum, height: CGFloat) -> some View {
-        let hovered = model.hovered == album.id && model.pulled == nil
-        let pulled = model.pulled?.id == album.id
-        return SpineView(album: album, height: height, pulled: pulled)
+    private func spine(_ record: ShelfRecord, height: CGFloat) -> some View {
+        let hovered = model.hovered == record.id && model.pulled == nil
+        let pulled = model.pulled?.id == record.id
+        return SpineView(record: record, height: height, pulled: pulled)
             // Hovered: slid a little out toward you, catching more light.
             .scaleEffect(hovered ? 1.035 : 1, anchor: .bottom)
             .offset(y: hovered ? -9 : 0)
@@ -133,37 +143,39 @@ struct ShelfView: View {
             .animation(.spring(response: 0.28, dampingFraction: 0.72), value: hovered)
             .contentShape(Rectangle())
             .onHover { inside in
-                if inside { model.hovered = album.id }
-                else if model.hovered == album.id { model.hovered = nil }
+                if inside { model.hovered = record.id }
+                else if model.hovered == record.id { model.hovered = nil }
             }
-            .onTapGesture { model.pull(album) }
-            .help("\(album.title) — \(album.artist)")
+            .onTapGesture { model.pull(record) }
+            .help("\(record.title) — \(record.artist)")
     }
 
     private enum Slot: Identifiable {
         case divider(String)
-        case album(ShelfAlbum)
+        case record(ShelfRecord)
         case bookend
 
         var id: String {
             switch self {
             case .divider(let letter): "divider|" + letter
-            case .album(let album): album.id
+            case .record(let record): record.id
             case .bookend: "bookend"
             }
         }
     }
 
-    /// The albums with a divider card in front of each letter.
+    /// The records in shelf order; A–Z gets a divider card in front of
+    /// each letter.
     private var slots: [Slot] {
         var out: [Slot] = []
         var letter: String?
-        for album in store.albums {
-            if album.letter != letter {
-                letter = album.letter
-                out.append(.divider(album.letter))
+        let byArtist = store.sortOrder == .artist
+        for record in store.sorted {
+            if byArtist, record.letter != letter {
+                letter = record.letter
+                out.append(.divider(record.letter))
             }
-            out.append(.album(album))
+            out.append(.record(record))
         }
         out.append(.bookend)
         return out
@@ -174,12 +186,12 @@ struct ShelfView: View {
     /// Three layers straight into the stage's ZStack, so each comes and
     /// goes with its own transition.
     @ViewBuilder
-    private func pulledOut(_ album: ShelfAlbum, size: CGSize) -> some View {
-        let record = min(size.height * 0.6, size.width * 0.34, 420)
+    private func pulledOut(_ record: ShelfRecord, size: CGSize) -> some View {
+        let side = min(size.height * 0.6, size.width * 0.34, 420)
         let detailsWidth: CGFloat = 300
-        let total = record * (1 + RecordFace.vinylSlide) + 44 + detailsWidth
+        let total = side * (1 + RecordFace.vinylSlide) + 44 + detailsWidth
         let left = max((size.width - total) / 2, 30)
-        let center = CGPoint(x: left + record / 2, y: size.height * 0.5)
+        let center = CGPoint(x: left + side / 2, y: size.height * 0.5)
         // Over the shelf, between it and the record in your hands;
         // click it to put the record back.
         Color.black.opacity(0.86)
@@ -187,55 +199,52 @@ struct ShelfView: View {
             .onTapGesture { model.putBack() }
             .transition(.opacity)
 
-        PulledRecord(album: album, size: record, vinylOut: model.vinylOut,
-                     cueing: model.cueing == album.id)
+        PulledRecord(record: record, size: side, vinylOut: model.vinylOut)
             .position(center)
             .transition(.modifier(active: TakenOff(progress: 0), identity: TakenOff(progress: 1)))
 
-        details(album)
+        details(record)
             .frame(width: detailsWidth, alignment: .leading)
-            .position(x: left + record * (1 + RecordFace.vinylSlide) + 44 + detailsWidth / 2,
+            .position(x: left + side * (1 + RecordFace.vinylSlide) + 44 + detailsWidth / 2,
                       y: center.y)
             .transition(.opacity.combined(with: .offset(x: 24)))
     }
 
-    private func details(_ album: ShelfAlbum) -> some View {
-        let cueing = model.cueing == album.id
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("FROM THE SHELF · \(album.letter)")
+    private func details(_ record: ShelfRecord) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(store.sortOrder == .artist ? "FROM THE SHELF · \(record.letter)" : "FROM THE SHELF")
                 .font(.system(size: 10, weight: .heavy, design: .monospaced))
                 .kerning(2)
                 .foregroundStyle(.white.opacity(0.4))
-            Text(album.title)
+            Text(record.title)
                 .font(.system(size: 28, weight: .bold, design: .serif))
                 .foregroundStyle(.white)
                 .lineLimit(3)
                 .minimumScaleFactor(0.6)
-            if !album.artist.isEmpty {
-                Text(album.artist)
+            if !record.artist.isEmpty {
+                Text(record.artist)
                     .font(.system(size: 16, design: .serif))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(2)
             }
-            Text((album.year.isEmpty ? "ALBUM" : "ALBUM · \(album.year)"))
+            Text("ADDED " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year()).uppercased())
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .kerning(1.5)
                 .foregroundStyle(.white.opacity(0.45))
             HStack(spacing: 10) {
-                ShelfPill(title: cueing ? "Cueing it up…" : "Play album",
-                          symbol: cueing ? "opticaldisc.fill" : "play.fill", primary: true) {
-                    model.play()
-                }
-                .disabled(!album.canPlay || model.cueing != nil)
-                .opacity(album.canPlay ? 1 : 0.4)
+                ShelfPill(title: "Play", symbol: "play.fill", primary: true) { model.play() }
                 ShelfPill(title: "Put back", symbol: nil, primary: false) { model.putBack() }
             }
             .padding(.top, 8)
-            if !album.canPlay {
-                Text("YouTube Music didn't say how to play this one.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.4))
+            Button { model.takeOff() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "minus.circle").font(.system(size: 10, weight: .semibold))
+                    Text("Take off shelf").font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(.white.opacity(0.6))
             }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
         }
     }
 
@@ -247,16 +256,12 @@ struct ShelfView: View {
                 .font(.system(size: 12, weight: .heavy, design: .monospaced))
                 .kerning(2.5)
                 .foregroundStyle(.white.opacity(0.75))
-            if !store.albums.isEmpty {
-                let count = store.albums.count
-                Text("\(count) record\(count == 1 ? "" : "s") · A–Z by artist")
+            if !store.records.isEmpty {
+                let count = store.records.count
+                Text("\(count) record\(count == 1 ? "" : "s")")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.4))
-            }
-            if store.refreshing {
-                Text("dusting off…")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.3))
+                sortToggle
             }
             Spacer()
             Button(action: onClose) {
@@ -275,14 +280,36 @@ struct ShelfView: View {
         }
     }
 
+    /// "A–Z · Recently added": how the records are filed (remembered).
+    private var sortToggle: some View {
+        HStack(spacing: 6) {
+            sortOption("A–Z", .artist)
+            Text("·").foregroundStyle(.white.opacity(0.25))
+            sortOption("Recently added", .recent)
+        }
+        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+        .padding(.leading, 6)
+    }
+
+    private func sortOption(_ title: String, _ order: ShelfStore.SortOrder) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { store.sortOrder = order }
+        } label: {
+            Text(title)
+                .foregroundStyle(store.sortOrder == order ? .white.opacity(0.9) : .white.opacity(0.35))
+                .underline(store.sortOrder == order, color: .white.opacity(0.4))
+        }
+        .buttonStyle(.plain)
+    }
+
     /// Under the shelf: the hovered record in full (spines cut titles short).
     private var caption: some View {
-        let album = store.albums.first { $0.id == model.hovered }
+        let record = store.records.first { $0.id == model.hovered }
         return Group {
-            if let album, model.pulled == nil {
-                (Text(album.title).font(.system(size: 17, weight: .bold, design: .serif))
+            if let record, model.pulled == nil {
+                (Text(record.title).font(.system(size: 17, weight: .bold, design: .serif))
                     .foregroundColor(.white.opacity(0.92))
-                 + Text("  ·  " + [album.artist, album.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                 + Text(record.artist.isEmpty ? "" : "  ·  " + record.artist)
                     .font(.system(size: 13, design: .serif))
                     .foregroundColor(.white.opacity(0.55)))
                     .lineLimit(1)
@@ -293,57 +320,25 @@ struct ShelfView: View {
     }
 
     private var footer: some View {
-        Group {
-            if let notice = model.notice {
-                Text(notice)
-                    .foregroundStyle(Color(red: 1.0, green: 0.62, blue: 0.42))
-            } else {
-                Text(model.pulled != nil ? "⏎ to play · esc or click outside to put it back"
-                     : store.albums.isEmpty ? "esc to close"
-                     : "hover to read a spine · click to pull it out · scroll for more · esc to close")
-                    .foregroundStyle(.white.opacity(0.32))
-            }
-        }
-        .font(.system(size: 10, weight: .medium))
-        .kerning(0.4)
+        Text(model.pulled != nil ? "⏎ to play · esc or click outside to put it back"
+             : store.records.isEmpty ? "esc to close"
+             : "hover to read a spine · click to pull it out · scroll for more · esc to close")
+            .foregroundStyle(.white.opacity(0.32))
+            .font(.system(size: 10, weight: .medium))
+            .kerning(0.4)
     }
 
-    /// Loading / empty / signed out / failed, on the bare shelf.
-    @ViewBuilder
-    private var stateMessage: some View {
-        switch store.status {
-        case .idle, .loading:
-            VStack(spacing: 12) {
-                ProgressView().controlSize(.small)
-                message("pulling records off the shelf…")
-            }
-        case .loaded:
-            message("Save albums in YouTube Music and they'll line up here.")
-        case .signedOut:
-            VStack(spacing: 14) {
-                message("Sign in to YouTube Music to see the albums you've saved.")
-                ShelfPill(title: "Open YouTube Music", symbol: "chevron.left", primary: false,
-                          action: onBrowse)
-            }
-        case .failed(let reason):
-            VStack(spacing: 14) {
-                message("Couldn't get to your records.")
-                Text(reason)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.3))
-                    .lineLimit(2)
-                ShelfPill(title: "Try again", symbol: "arrow.clockwise", primary: false) {
-                    commands.reloadShelf()
-                }
-            }
+    private var emptyMessage: some View {
+        VStack(spacing: 10) {
+            Text("Your shelf is empty.")
+                .font(.system(size: 17, weight: .semibold, design: .serif))
+                .foregroundStyle(.white.opacity(0.6))
+            (Text("Hit ") + Text(Image(systemName: "plus")) + Text(Image(systemName: "books.vertical"))
+             + Text(" in the bar below while a song plays, or right-click a record in the crate, to keep it here."))
+                .font(.system(size: 14, design: .serif))
+                .foregroundStyle(.white.opacity(0.42))
+                .multilineTextAlignment(.center)
         }
-    }
-
-    private func message(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 15, design: .serif))
-            .foregroundStyle(.white.opacity(0.5))
-            .multilineTextAlignment(.center)
     }
 }
 
@@ -358,12 +353,9 @@ final class ShelfModel {
     }
 
     var hovered: String?
-    var pulled: ShelfAlbum?
+    var pulled: ShelfRecord?
     /// The vinyl slides out once the record has come off the shelf.
     var vinylOut = false
-    /// Play album in flight (that record's ID).
-    var cueing: String?
-    var notice: String?
     var scroll = ScrollPosition(edge: .leading)
     @ObservationIgnored var scrollMetrics = ScrollMetrics()
 
@@ -371,21 +363,20 @@ final class ShelfModel {
     @ObservationIgnored private let onClose: () -> Void
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var pullTask: Task<Void, Never>?
-    @ObservationIgnored private var noticeTask: Task<Void, Never>?
 
     init(commands: PlayerController, initialPull: String?, onClose: @escaping () -> Void) {
         self.commands = commands
         self.onClose = onClose
-        if let initialPull, let album = ShelfStore.shared.albums.first(where: { $0.id == initialPull }) {
-            pulled = album
+        if let initialPull, let record = ShelfStore.shared.records.first(where: { $0.id == initialPull }) {
+            pulled = record
             vinylOut = true
         }
     }
 
-    func pull(_ album: ShelfAlbum) {
+    func pull(_ record: ShelfRecord) {
         guard pulled == nil else { return }
         hovered = nil
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.84)) { pulled = album }
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.84)) { pulled = record }
         pullTask?.cancel()
         pullTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(320))
@@ -395,34 +386,28 @@ final class ShelfModel {
     }
 
     func putBack() {
-        guard pulled != nil, cueing == nil else { return }
+        guard pulled != nil else { return }
         pullTask?.cancel()
         vinylOut = false
         withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { pulled = nil }
     }
 
+    /// Play it (straight from its video, or found through search), and back
+    /// to the deck.
     func play() {
-        guard let album = pulled, album.canPlay, cueing == nil else { return }
-        cueing = album.id
-        Task { [weak self, commands] in
-            let playing = await commands.playAlbum(album)
-            guard let self else { return }
-            self.cueing = nil
-            if playing {
-                self.onClose()
-            } else {
-                self.show(notice: "Couldn't put that album on — try again, or play it in YouTube Music.")
-            }
-        }
+        guard let record = pulled else { return }
+        commands.playFromShelf(record)
+        onClose()
     }
 
-    private func show(notice text: String) {
-        notice = text
-        noticeTask?.cancel()
-        noticeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            self?.notice = nil
+    /// Off the shelf for good: it goes, and its slot closes up.
+    func takeOff() {
+        guard let record = pulled else { return }
+        pullTask?.cancel()
+        vinylOut = false
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
+            pulled = nil
+            ShelfStore.shared.remove(record)
         }
     }
 
@@ -445,7 +430,6 @@ final class ShelfModel {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         pullTask?.cancel()
-        noticeTask?.cancel()
     }
 
     /// True when the shelf used the event.
@@ -629,9 +613,9 @@ private struct WoodGrain: View {
 // MARK: - Spines and dividers
 
 /// A record seen spine-out: a strip of printed cardboard in a colour from
-/// its cover, title and artist running down it, the year at the foot.
+/// its cover, title and artist running down it.
 private struct SpineView: View {
-    let album: ShelfAlbum
+    let record: ShelfRecord
     let height: CGFloat
     /// Taken off the shelf: an empty slot where it stood.
     let pulled: Bool
@@ -639,14 +623,14 @@ private struct SpineView: View {
     @State private var rgb: SpinePalette.RGB?
 
     /// Singles, doubles, gatefolds: not every spine is as thick.
-    static func thickness(_ album: ShelfAlbum, height: CGFloat) -> CGFloat {
+    static func thickness(_ record: ShelfRecord, height: CGFloat) -> CGFloat {
         let widths: [CGFloat] = [17, 19, 19, 21, 18, 25, 20]
-        return (widths[album.seed % widths.count] * max(min(height / 340, 1.15), 0.8)).rounded()
+        return (widths[record.seed % widths.count] * max(min(height / 340, 1.15), 0.8)).rounded()
     }
 
     var body: some View {
-        let width = Self.thickness(album, height: height)
-        let tall = height - CGFloat(album.seed % 4) // a little uneven, like real sleeves
+        let width = Self.thickness(record, height: height)
+        let tall = height - CGFloat(record.seed % 4) // a little uneven, like real sleeves
         return ZStack {
             if pulled {
                 // Where it stood: a dark gap into the back of the cabinet.
@@ -659,9 +643,9 @@ private struct SpineView: View {
             }
         }
         .frame(width: width, height: tall)
-        .task(id: album.thumbnail) {
-            if let hit = SpinePalette.shared.cached(album.thumbnail) { rgb = hit; return }
-            let found = await SpinePalette.shared.color(for: album.thumbnail)
+        .task(id: record.paletteURL) {
+            if let hit = SpinePalette.shared.cached(record.paletteURL) { rgb = hit; return }
+            let found = await SpinePalette.shared.color(for: record.paletteURL)
             withAnimation(.easeOut(duration: 0.4)) { rgb = found }
         }
     }
@@ -695,16 +679,16 @@ private struct SpineView: View {
     /// Reads top to bottom, as spines do.
     private func lettering(ink: Color, fontSize: CGFloat, width: CGFloat, height: CGFloat) -> some View {
         HStack(spacing: fontSize * 0.8) {
-            Text(album.title)
+            Text(record.title)
                 .font(.system(size: fontSize, weight: .bold, design: .serif))
                 .lineLimit(1)
                 // Short spines leave the artist a little more room.
                 .frame(maxWidth: height * (height < 280 ? 0.5 : 0.58), alignment: .leading)
                 .layoutPriority(1)
-            if !album.artist.isEmpty {
+            if !record.artist.isEmpty {
                 // In full, cut short with room to read, or not at all (the
                 // caption under the shelf has it on hover).
-                let artist = Text(album.artist.uppercased())
+                let artist = Text(record.artist.uppercased())
                     .font(.system(size: max(fontSize * 0.66, 6.5), weight: .semibold, design: .monospaced))
                     .kerning(1.1)
                 ViewThatFits(in: .horizontal) {
@@ -717,13 +701,6 @@ private struct SpineView: View {
                 .opacity(0.72)
             }
             Spacer(minLength: 0)
-            if !album.year.isEmpty {
-                Text(album.year)
-                    .font(.system(size: max(fontSize * 0.6, 6), weight: .medium, design: .monospaced))
-                    .kerning(0.6)
-                    .opacity(0.5)
-                    .fixedSize()
-            }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 12)
@@ -735,7 +712,7 @@ private struct SpineView: View {
     private var spineColor: SpineColor {
         guard let rgb else {
             // Not loaded yet (or no cover): a muted colour of its own.
-            return SpineColor(nsColor: NSColor(hue: album.record.hue, saturation: 0.38,
+            return SpineColor(nsColor: NSColor(hue: record.record.hue, saturation: 0.38,
                                                brightness: 0.40, alpha: 1))
         }
         return SpineColor(rgb: rgb)
@@ -824,26 +801,20 @@ private struct Bookend: View {
 
 // MARK: - The record off the shelf
 
-/// Out of the shelf: the sleeve facing you, the vinyl slid half out (it
-/// spins up while the album is being put on).
+/// Out of the shelf: the sleeve facing you, the vinyl slid half out.
 private struct PulledRecord: View {
-    let album: ShelfAlbum
+    let record: ShelfRecord
     let size: CGFloat
     let vinylOut: Bool
-    let cueing: Bool
 
     var body: some View {
-        let record = album.record
+        let item = record.record
         return ZStack {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !cueing)) { context in
-                VinylDisc(item: record, diameter: size * 0.96,
-                          angle: cueing ? context.date.timeIntervalSinceReferenceDate
-                              .truncatingRemainder(dividingBy: 1.8) / 1.8 * 360 : 0)
-            }
+            VinylDisc(item: item, diameter: size * 0.96)
             .shadow(color: .black.opacity(0.5), radius: 10, x: 4, y: 6)
             .offset(x: vinylOut ? size * RecordFace.vinylSlide : 0)
             .animation(.spring(response: 0.6, dampingFraction: 0.8), value: vinylOut)
-            SleeveFront(item: record, size: size)
+            SleeveFront(item: item, size: size)
                 .shadow(color: .black.opacity(0.55), radius: 22, x: -4, y: 14)
         }
         .frame(width: size, height: size)

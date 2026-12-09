@@ -225,11 +225,13 @@ struct VinylView: View {
 
                 if showLyrics {
                     LyricsPanel(state: state, commands: commands, size: sleeveSize, now: now)
+                        .shelfAnchor("sleeve")
                         .position(sleeveCenter)
                         .transition(.opacity)
                 } else {
                     AlbumSleeve(artwork: state.artwork, size: sleeveSize)
                         .modifier(LiftedOff(lifted: deckCleared))
+                        .shelfAnchor("sleeve") // where "put on shelf" lifts off
                         .position(sleeveCenter)
                         .transition(.opacity)
                 }
@@ -276,13 +278,12 @@ struct VinylView: View {
                         .transition(.opacity)
                 }
 
-                // The shelf of saved albums, over the turntable too.
+                // The listener's shelf, over the turntable too.
                 if showShelf {
                     ShelfView(commands: commands, initialPull: initialShelfPull,
                               onClose: {
                                   withAnimation(.easeInOut(duration: 0.3)) { showShelf = false }
-                              },
-                              onBrowse: onBrowse)
+                              })
                         .transition(.opacity)
                 }
 
@@ -303,6 +304,11 @@ struct VinylView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 88)
                 .background(Color.black.opacity(0.35))
+        }
+        // A record on its way to the shelf flies over the stage and the
+        // bottom bar alike.
+        .overlayPreferenceValue(ShelfAnchorKey.self) { anchors in
+            ShelfFlightLayer(anchors: anchors)
         }
     }
 }
@@ -732,11 +738,7 @@ private struct BottomBar: View {
                                            : "Flip through what's playing next (autoplay included)") {
                     withAnimation(.easeInOut(duration: 0.3)) { showQueue.toggle() }
                 }
-                pillToggle("Shelf", symbol: "books.vertical.fill", on: showShelf,
-                           help: showShelf ? "Put the shelf away"
-                                           : "Your saved albums, spines out, A–Z by artist") {
-                    withAnimation(.easeInOut(duration: 0.3)) { showShelf.toggle() }
-                }
+                ShelfControls(state: state, showShelf: $showShelf)
             }
 
             if state.hasTrack {
@@ -896,6 +898,8 @@ private struct CrateSleeve: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("\(entry.title) — \(entry.artist)")
+        .shelfAnchor("crate|" + entry.id)
+        .contextMenu { ShelfCrateMenuItem(entry: entry, artwork: image) }
         .task(id: entry.artworkURL) {
             if let url = URL(string: entry.artworkURL), !entry.artworkURL.isEmpty {
                 image = await ArtworkLoader.shared.image(for: url)

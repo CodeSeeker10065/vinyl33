@@ -144,15 +144,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fakeState.queueLoaded = true
 
         // VINYL33_SNAPSHOT_VIEW = deck (default) | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
-        //   | shelf | shelf-out | shelf-loading | shelf-empty | shelf-signedout | shelf-error
+        //   | shelf | shelf-out | shelf-recent | shelf-empty | deck-shelved | deck-shelf-flight
+        //   (deck-shelf-flight: VINYL33_SNAPSHOT_SHELF_FLIGHT = 0…1, the flight held at that point)
         let view = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_VIEW"] ?? "deck"
-        let shelfPull = view.hasPrefix("shelf") ? ShelfStore.stageSnapshot(view) : nil
+        // Every view gets a made-up shelf (the real one is never touched).
+        let shelfPull = ShelfStore.stageSnapshot(view, title: fakeState.title, artist: fakeState.artist)
         let fakeModes = DisplayModeController(state: fakeState, commands: fakeController,
                                               mainWindow: nil,
                                               miniShowsLyrics: view == "mini-lyrics")
         // The bin is drawn with 3D projections, which the window capture
         // below ignores: render those views with SwiftUI's own renderer.
-        if view.hasPrefix("queue") || view.hasPrefix("drop") {
+        if view.hasPrefix("queue") || view.hasPrefix("drop") || view == "deck-shelf-flight" {
             renderProjectedSnapshot(view: view, state: fakeState, controller: fakeController,
                                     to: path)
             return
@@ -193,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             size = CGSize(width: 1120, height: 700)
         }
         let hosting = NSHostingView(rootView: root)
-        if view == "deck" || view.hasPrefix("queue") || view.hasPrefix("shelf"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
+        if view.hasPrefix("deck") || view.hasPrefix("queue") || view.hasPrefix("shelf"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
             let parts = raw.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
         }
@@ -236,6 +238,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 stage: view == "drop-placed" ? .placed : .pulled)
             : nil
         let pull: CrateModel.Pull = view == "queue-out" ? .out : view == "queue-move" ? .holding : .none
+        if view == "deck-shelf-flight" {
+            let progress = Double(ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SHELF_FLIGHT"] ?? "") ?? 0.5
+            ShelfFlight.shared.freeze(ShelfRecord(title: state.title, artist: state.artist, videoId: nil,
+                                                  artworkURL: "", addedAt: .now),
+                                      artwork: state.artwork, at: progress)
+        }
         let content = ZStack(alignment: .top) {
             VinylView(state: state, history: history, commands: controller, onBrowse: {},
                       onChangeMode: { _ in }, initialDrop: view.hasPrefix("drop") ? dropped : nil)

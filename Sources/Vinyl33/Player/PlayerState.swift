@@ -9,6 +9,8 @@ final class PlayerState {
 
     var title = ""
     var artist = ""
+    /// The playing song's video, once it provably belongs to this title.
+    var videoId: String?
     var artworkURL: URL?
     var artwork: NSImage?
     var isPlaying = false

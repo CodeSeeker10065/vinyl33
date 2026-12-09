@@ -1,13 +1,11 @@
 import Foundation
 
-/// The shelf's commands. The library is read only while the shelf is open.
 extension PlayerController {
-    func openShelf() { ShelfStore.shared.open(bridge: bridge) }
-    func closeShelf() { ShelfStore.shared.close() }
-    func reloadShelf() { ShelfStore.shared.load(bridge: bridge) }
-
-    /// Put an album on. True once YouTube Music is playing it (or loading it).
-    func playAlbum(_ album: ShelfAlbum) async -> Bool {
-        await bridge.playAlbum(album)
+    /// Play a record from the shelf: its exact video, or (saved without
+    /// one) the search result, which the shelf then keeps.
+    func playFromShelf(_ record: ShelfRecord) {
+        playSong(title: record.title, artist: record.artist, videoId: record.videoId) { found in
+            ShelfStore.shared.setVideoId(found, for: record)
+        }
     }
 }

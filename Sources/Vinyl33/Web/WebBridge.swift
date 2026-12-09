@@ -23,13 +23,13 @@ enum BridgeResult: Sendable {
 /// same page scripts, executed directly in the embedded web view.
 @MainActor
 final class WebBridge {
-    private(set) weak var webView: WKWebView?
+    private weak var webView: WKWebView?
 
     init(webView: WKWebView) {
         self.webView = webView
     }
 
-    func eval(_ js: String) async -> String? {
+    private func eval(_ js: String) async -> String? {
         guard let webView, !webView.isLoading || webView.url != nil else { return nil }
         return (try? await webView.evaluateJavaScript(js)) as? String
     }
