@@ -554,4 +554,57 @@ enum YTMusicJS {
       return '0';
     })();
     """
+
+    /// The albums saved in the signed-in listener's YouTube Music library,
+    /// through YTM's own request helper (it signs the requests; nothing of
+    /// the session leaves the page). An async function body, for
+    /// callAsyncJavaScript. {signedIn, items:[{title,kind,artist,browseId,
+    /// thumb}]} — or {error}.
+    static let libraryAlbums = """
+      const app = document.querySelector('ytmusic-app');
+      const nm = app && (app.networkManager || app.networkManager_);
+      const signedIn = !!(window.ytcfg && ytcfg.get('LOGGED_IN'));
+      if (!signedIn) return JSON.stringify({signedIn: false, items: []});
+      if (!nm || typeof nm.fetch !== 'function') return JSON.stringify({error: 'no request helper'});
+      const text = n => ((n && n.runs) || []).map(r => r.text).join('');
+      const items = [], seen = new Set();
+      let token = null;
+      const take = (node) => {
+        let next = null;
+        (function walk(n) {
+          if (!n || typeof n !== 'object') return;
+          const t = n.musicTwoRowItemRenderer;
+          if (t) {
+            const id = t.navigationEndpoint && t.navigationEndpoint.browseEndpoint
+              && t.navigationEndpoint.browseEndpoint.browseId;
+            if (id && id.startsWith('MPREb_') && !seen.has(id)) {
+              seen.add(id);
+              const runs = (t.subtitle && t.subtitle.runs) || [];
+              const linked = runs.filter(r => r.navigationEndpoint && r.navigationEndpoint.browseEndpoint)
+                                 .map(r => r.text);
+              const parts = text(t.subtitle).split('•').map(x => x.trim()).filter(Boolean);
+              const thumbs = (((t.thumbnailRenderer || {}).musicThumbnailRenderer || {}).thumbnail || {}).thumbnails || [];
+              items.push({title: text(t.title), kind: parts[0] || '',
+                          artist: linked.length ? linked.join(', ') : (parts[1] || ''),
+                          browseId: id, thumb: thumbs.length ? thumbs[thumbs.length - 1].url : ''});
+            }
+          }
+          if (n.nextContinuationData && n.nextContinuationData.continuation) next = n.nextContinuationData.continuation;
+          if (n.continuationCommand && n.continuationCommand.token) next = n.continuationCommand.token;
+          for (const k in n) walk(n[k]);
+        })(node);
+        return next;
+      };
+      try {
+        token = take(await nm.fetch('/browse', {browseId: 'FEmusic_liked_albums'}));
+        for (let page = 0; token && page < 40; page++) {
+          const before = items.length, used = token;
+          token = take(await nm.fetch('/browse', {continuation: used}));
+          if (items.length === before || token === used) break;
+        }
+      } catch (e) {
+        if (!items.length) return JSON.stringify({error: String(e)});
+      }
+      return JSON.stringify({signedIn: true, items});
+    """
 }

@@ -38,7 +38,7 @@ struct ShelfView: View {
 
                 CabinetView(cabinet: cabinet)
 
-                if !store.records.isEmpty {
+                if !store.shown.isEmpty {
                     spines(cabinet)
                 } else {
                     emptyMessage
@@ -73,6 +73,7 @@ struct ShelfView: View {
             .coordinateSpace(.named(Self.stage))
         }
         .onAppear {
+            if store.source == .library { commands.syncLibrary() }
             model.installMonitor()
             ShelfFlight.shared.shelfOpen = true
         }
@@ -96,7 +97,7 @@ struct ShelfView: View {
             Group {
                 // A big shelf only builds the spines in view (and only
                 // they fetch their cover colours).
-                if store.records.count > 60 {
+                if store.shown.count > 60 {
                     LazyHStack(alignment: .bottom, spacing: 1) { row(cabinet) }
                         .scrollTargetLayout()
                 } else {
@@ -242,8 +243,10 @@ struct ShelfView: View {
     }
 
     private func details(_ record: ShelfRecord) -> some View {
+        let library = record.fromLibrary == true
         return VStack(alignment: .leading, spacing: 8) {
-            Text("ON YOUR SHELF" + (store.sortOrder == .artist ? " · \(record.letter)" : ""))
+            Text((library ? "IN YOUR YOUTUBE MUSIC LIBRARY" : "ON YOUR SHELF")
+                 + (store.sortOrder == .artist ? " · \(record.letter)" : ""))
                 .font(.system(size: 10, weight: .bold))
                 .kerning(1.2)
                 .foregroundStyle(.white.opacity(0.45))
@@ -258,8 +261,8 @@ struct ShelfView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(2)
             }
-            Text(([record.countLabel ?? "Song"]
-                  + ["added " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year())])
+            Text(([record.tracks == nil && library ? "Album" : record.countLabel ?? "Song"]
+                  + (library ? [] : ["added " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year())]))
                     .joined(separator: " · "))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -267,6 +270,19 @@ struct ShelfView: View {
                 .foregroundStyle(.white.opacity(0.45))
             if let tracks = record.tracks, !tracks.isEmpty {
                 tracklist(tracks)
+            } else if library {
+                HStack(spacing: 8) {
+                    if model.tracksFailed {
+                        Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
+                        Text("Couldn't load its songs.")
+                    } else {
+                        ProgressView().controlSize(.small)
+                        Text("Getting its songs…")
+                    }
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.5))
+                .frame(height: 40)
             }
             HStack(spacing: 10) {
                 ShelfPill(title: record.isSong ? "Play" : "Play from the top", symbol: "play.fill",
@@ -274,15 +290,33 @@ struct ShelfView: View {
                 ShelfPill(title: "Put back", symbol: nil, primary: false) { model.putBack() }
             }
             .padding(.top, 8)
-            Button { model.takeOff() } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "minus.circle").font(.system(size: 10, weight: .semibold))
-                    Text("Take off shelf").font(.system(size: 11.5, weight: .semibold))
+            if library {
+                // Your YouTube Music library is only read, never changed:
+                // the one thing to do here is keep a copy on this Mac.
+                let kept = store.contains(record)
+                Button { store.keep(record) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: kept ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(kept ? "On my shelf too" : "Keep on my shelf")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(kept ? 0.45 : 0.75))
                 }
-                .foregroundStyle(.white.opacity(0.6))
+                .buttonStyle(.plain)
+                .disabled(kept || record.tracks == nil)
+                .padding(.top, 2)
+            } else {
+                Button { model.takeOff() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "minus.circle").font(.system(size: 10, weight: .semibold))
+                        Text("Take off shelf").font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.6))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
             }
-            .buttonStyle(.plain)
-            .padding(.top, 2)
         }
     }
 
@@ -309,8 +343,13 @@ struct ShelfView: View {
             Text("Shelf")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white.opacity(0.92))
-            if !store.records.isEmpty {
-                let count = store.records.count
+            sourceToggle
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            if store.source == .library {
+                libraryStatus
+            }
+            if !store.shown.isEmpty {
+                let count = store.shown.count
                 Text("\(count) record\(count == 1 ? "" : "s")")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.45))
@@ -331,6 +370,54 @@ struct ShelfView: View {
                 .background(Capsule().fill(.white.opacity(0.10)))
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    /// My shelf | YouTube Music library: the records kept here, or the
+    /// albums saved in YTM (remembered).
+    private var sourceToggle: some View {
+        HStack(spacing: 2) {
+            sourceOption("My shelf", symbol: "books.vertical", .mine)
+            sourceOption("YouTube Music library", symbol: "music.note.house", .library)
+        }
+        .padding(3)
+        .background(Capsule().fill(.black.opacity(0.3)))
+        .padding(.leading, 6)
+    }
+
+    private func sourceOption(_ title: String, symbol: String, _ source: ShelfStore.Source) -> some View {
+        let on = store.source == source
+        return Button { model.show(source) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+                Text(title).font(.system(size: 11.5, weight: .semibold))
+            }
+            .foregroundStyle(on ? .black : .white.opacity(0.75))
+            .padding(.horizontal, 11)
+            .frame(height: 24)
+            .background(Capsule().fill(on ? .white.opacity(0.85) : .clear))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Syncing… / a refresh button.
+    @ViewBuilder
+    private var libraryStatus: some View {
+        if store.libraryStatus == .syncing {
+            ProgressView().controlSize(.mini)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+        } else {
+            Button { commands.syncLibrary(force: true) } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .help("Sync with your YouTube Music library")
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
         }
     }
 
@@ -369,7 +456,7 @@ struct ShelfView: View {
     @ViewBuilder
     private func tippedRecord(_ cabinet: ShelfCabinet) -> some View {
         if model.pulled == nil, let id = model.tipped,
-           let record = store.records.first(where: { $0.id == id }),
+           let record = store.shown.first(where: { $0.id == id }),
            let slot = model.tippedSlot {
             let side = slot.height
             let reach = side * TippedOut.reach + 8
@@ -388,7 +475,7 @@ struct ShelfView: View {
 
     /// Under the shelf: the hovered record in full (spines cut titles short).
     private var caption: some View {
-        let record = store.records.first { $0.id == model.hovered }
+        let record = store.shown.first { $0.id == model.hovered }
         return Group {
             if let record, model.pulled == nil {
                 (Text(record.title).font(.system(size: 16, weight: .semibold))
@@ -408,14 +495,43 @@ struct ShelfView: View {
 
     private var footer: some View {
         Text(model.pulled != nil ? "⏎ to play · esc or click outside to put it back"
-             : store.records.isEmpty ? "esc to close"
+             : store.shown.isEmpty ? "esc to close"
              : "rest on a spine to see its cover · click to pull it out · scroll for more · esc to close")
             .foregroundStyle(.white.opacity(0.32))
             .font(.system(size: 10, weight: .medium))
             .kerning(0.4)
     }
 
+    @ViewBuilder
     private var emptyMessage: some View {
+        if store.source == .library {
+            libraryEmptyMessage
+        } else {
+            mineEmptyMessage
+        }
+    }
+
+    private var libraryEmptyMessage: some View {
+        let (title, detail): (String, String) = switch store.libraryStatus {
+        case .syncing: ("Bringing in your library…", "Reading the albums saved in your YouTube Music library.")
+        case .signedOut: ("Not signed in to YouTube Music.",
+                          "Sign in (‹ YouTube Music, top left) and the albums saved in your library show up here.")
+        case .failed: ("Couldn't read your YouTube Music library.", "Try ↻ again in a moment.")
+        case .idle: ("No saved albums yet.",
+                     "Albums you save to your library in YouTube Music show up here.")
+        }
+        return VStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Text(detail)
+                .font(.system(size: 13.5))
+                .foregroundStyle(.white.opacity(0.42))
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var mineEmptyMessage: some View {
         VStack(spacing: 10) {
             Text("Your shelf is empty.")
                 .font(.system(size: 17, weight: .semibold))
@@ -491,13 +607,13 @@ final class ShelfModel {
     init(commands: PlayerController, initialPull: String?, onClose: @escaping () -> Void) {
         self.commands = commands
         self.onClose = onClose
-        if let initialPull, let record = ShelfStore.shared.records.first(where: { $0.id == initialPull }) {
+        if let initialPull, let record = ShelfStore.shared.shown.first(where: { $0.id == initialPull }) {
             pulled = record
             vinylOut = true
         }
         // Debug snapshots: a spine hovered, by title.
         if let title = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SHELF_HOVER"],
-           let id = ShelfStore.shared.records.first(where: { $0.title == title })?.id {
+           let id = ShelfStore.shared.shown.first(where: { $0.title == title })?.id {
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1)) // once the row is laid out
                 self?.hover(id)
@@ -510,8 +626,39 @@ final class ShelfModel {
     /// Back down into the slot.
     static let putBackDuration = 0.75
 
+    /// Its songs couldn't be fetched (a library album pulled out).
+    var tracksFailed = false
+    @ObservationIgnored private var tracksTask: Task<Void, Never>?
+
+    /// Show the other shelf (the record in your hands goes back first).
+    func show(_ source: ShelfStore.Source) {
+        let store = ShelfStore.shared
+        guard store.source != source else { return }
+        if pulled != nil { pulled = nil; vinylOut = false }
+        tipTask?.cancel()
+        hovered = nil
+        tipped = nil
+        withAnimation(.easeInOut(duration: 0.3)) { store.source = source }
+        scroll.scrollTo(edge: .leading)
+        if source == .library { commands.syncLibrary() }
+    }
+
+    /// A library album's songs, the first time it comes out.
+    private func loadTracks(_ record: ShelfRecord, then play: Int? = nil) {
+        tracksFailed = false
+        tracksTask?.cancel()
+        tracksTask = Task { [weak self] in
+            let full = await ShelfStore.shared.withTracks(record)
+            guard let self, !Task.isCancelled, self.pulled?.id == record.id else { return }
+            guard let full else { self.tracksFailed = true; return }
+            self.pulled = full
+            if let play { self.play(track: play) }
+        }
+    }
+
     func pull(_ record: ShelfRecord) {
         guard pulled == nil else { return }
+        if record.fromLibrary == true, record.tracks == nil || !record.songsCurrent { loadTracks(record) }
         tipTask?.cancel()
         hovered = nil
         tipped = nil
@@ -539,6 +686,10 @@ final class ShelfModel {
     /// to the deck.
     func play(track: Int = 0) {
         guard let record = pulled else { return }
+        if record.fromLibrary == true, record.tracks == nil {
+            loadTracks(record, then: track) // plays once its songs are in
+            return
+        }
         commands.playFromShelf(record, track: track)
         onClose()
     }

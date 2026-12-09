@@ -47,9 +47,19 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     /// An album YTM lists by its music videos had them swapped for the
     /// songs (see `ownOrder`).
     var songsChecked: Bool? = nil
+    /// Which version of that check ran (a better one re-checks the tracks
+    /// still listed by their music videos).
+    var songsCheck: Int? = nil
+
+    /// 2: search's "Top result" card is read too (often the song itself).
+    static let songsCheckVersion = 2
+    var songsCurrent: Bool { (songsCheck ?? (songsChecked == true ? 1 : 0)) >= Self.songsCheckVersion }
     /// Played song by song in its own order: YTM's album list would play
     /// the music videos.
     var ownOrder: Bool? = nil
+    /// Saved in the listener's YouTube Music library (shown on the shelf's
+    /// library side), not kept on this Mac.
+    var fromLibrary: Bool? = nil
 
     var isSong: Bool { (kind ?? .song) == .song }
 
@@ -168,12 +178,32 @@ final class ShelfStore {
         didSet { if persistent { UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortKey) } }
     }
 
+    /// Which shelf is showing: the records kept here, or the albums saved
+    /// in the listener's YouTube Music library (remembered).
+    enum Source: String { case mine, library }
+    var source: Source {
+        didSet { if persistent { UserDefaults.standard.set(source.rawValue, forKey: Self.sourceKey) } }
+    }
+    private static let sourceKey = "shelfSource"
+
+    enum LibraryStatus: Equatable { case idle, syncing, signedOut, failed }
+    /// The library's saved albums, as last synced (cached on disk, so the
+    /// shelf shows them at once; a sync refreshes them).
+    private(set) var library: [ShelfRecord] = []
+    private(set) var libraryStatus: LibraryStatus = .idle
+    @ObservationIgnored private(set) var librarySynced: Date?
+
+    /// The records on the showing shelf.
+    var shown: [ShelfRecord] { source == .mine ? records : library }
+
     @ObservationIgnored private var persistent = true
     private static let sortKey = "shelfSortOrder"
 
     init() {
         sortOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(SortOrder.init) ?? .artist
+        source = UserDefaults.standard.string(forKey: Self.sourceKey).flatMap(Source.init) ?? .mine
         load()
+        library = Self.read(Self.libraryURL) ?? []
         if ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT"] == nil {
             Task { await checkAlbums() }
         }
@@ -190,10 +220,10 @@ final class ShelfStore {
         checking = true
         defer { checking = false }
         while let record = records.first(where: {
-            $0.kind == .album && ($0.coverChecked != true || $0.songsChecked != true)
+            $0.kind == .album && ($0.coverChecked != true || !$0.songsCurrent)
         }) {
             guard let id = record.collectionId, var tracks = record.tracks else {
-                mark(record) { $0.coverChecked = true; $0.songsChecked = true } // nothing to check
+                mark(record) { $0.coverChecked = true; $0.songsCheck = ShelfRecord.songsCheckVersion } // nothing to check
                 continue
             }
             // Offline (or YTM refused): try again next launch.
@@ -203,9 +233,9 @@ final class ShelfStore {
             mark(record) {
                 if let cover = album.cover { $0.artworkURL = PlayerController.upgradedArtworkURL(cover) }
                 $0.tracks = tracks
-                if swapped { $0.ownOrder = true }
+                if swapped || tracks.contains(where: { $0.musicVideoId != nil }) { $0.ownOrder = true }
                 $0.coverChecked = true
-                $0.songsChecked = true
+                $0.songsCheck = ShelfRecord.songsCheckVersion
             }
         }
     }
@@ -243,13 +273,13 @@ final class ShelfStore {
         save()
     }
 
-    /// A–Z by artist (then title), or newest first.
+    /// The showing shelf A–Z by artist (then title), or newest first.
     var sorted: [ShelfRecord] {
         switch sortOrder {
         case .recent:
-            return records.sorted { $0.addedAt > $1.addedAt }
+            return shown.sorted { $0.addedAt > $1.addedAt }
         case .artist:
-            return records.sorted {
+            return shown.sorted {
                 let byArtist = $0.sortKey.localizedStandardCompare($1.sortKey)
                 if byArtist != .orderedSame { return byArtist == .orderedAscending }
                 return $0.title.localizedStandardCompare($1.title) == .orderedAscending
@@ -316,6 +346,85 @@ final class ShelfStore {
         save()
     }
 
+    // MARK: The YouTube Music library
+
+    func librarySyncStarted() { libraryStatus = .syncing }
+
+    /// A fresh read of the library's albums (nil: couldn't ask the page).
+    /// Saved in YTM's order, newest first; tracks already looked up for
+    /// an album are kept.
+    func libraryFetched(_ result: WebBridge.Library?) {
+        guard let result, result.error == nil else { libraryStatus = .failed; return }
+        guard result.signedIn == true else { libraryStatus = .signedOut; return }
+        let now = Date.now
+        let known = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        library = (result.items ?? []).enumerated().compactMap { index, item in
+            guard item.browseId.range(of: #"^MPREb_[A-Za-z0-9_-]{4,60}$"#, options: .regularExpression) != nil,
+                  !item.title.isEmpty else { return nil }
+            var record = ShelfRecord(
+                title: item.title, artist: item.artist, videoId: nil,
+                artworkURL: item.thumb.isEmpty ? "" : PlayerController.upgradedArtworkURL(item.thumb),
+                // YTM lists the most recently saved first.
+                addedAt: now.addingTimeInterval(-Double(index)),
+                kind: .album, collectionId: item.browseId, fromLibrary: true)
+            if let old = known[record.id] {
+                record.tracks = old.tracks
+                record.playlistId = old.playlistId
+                record.ownOrder = old.ownOrder
+                record.songsChecked = old.songsChecked
+                record.songsCheck = old.songsCheck
+                record.coverChecked = old.coverChecked
+                if old.coverChecked == true { record.artworkURL = old.artworkURL }
+            }
+            return record
+        }
+        libraryStatus = .idle
+        librarySynced = now
+        saveLibrary()
+    }
+
+    /// A library album with its tracks (looked up the first time it's
+    /// pulled out, songs swapped in for music videos as for kept albums).
+    func withTracks(_ record: ShelfRecord) async -> ShelfRecord? {
+        if record.tracks != nil, record.songsCurrent { return record }
+        guard let id = record.collectionId,
+              let album = try? await AlbumLookup.album(browseId: id) else { return record.tracks == nil ? nil : record }
+        let listed = record.tracks ?? album.tracks.map {
+            ShelfTrack(title: $0.title, artist: album.artist, videoId: $0.videoId,
+                       duration: $0.duration, videoType: $0.videoType)
+        }
+        let (tracks, _) = await Self.songTracks(listed, album: album, artist: album.artist)
+        var full = record
+        full.tracks = tracks
+        full.playlistId = album.playlistId
+        full.ownOrder = tracks.contains { $0.musicVideoId != nil } ? true : nil
+        full.songsCheck = ShelfRecord.songsCheckVersion
+        full.coverChecked = true
+        if let cover = album.cover { full.artworkURL = PlayerController.upgradedArtworkURL(cover) }
+        if let index = library.firstIndex(where: { $0.id == record.id }) {
+            library[index] = full
+            saveLibrary()
+        }
+        return full
+    }
+
+    /// A library album copied onto this Mac's shelf.
+    func keep(_ libraryRecord: ShelfRecord) {
+        var record = libraryRecord
+        record.fromLibrary = nil
+        record.addedAt = .now
+        add(record)
+    }
+
+    private static var libraryURL: URL? {
+        fileURL?.deletingLastPathComponent().appendingPathComponent("library.json")
+    }
+
+    private func saveLibrary() {
+        guard persistent else { return }
+        write(library, to: Self.libraryURL)
+    }
+
     // MARK: Disk
 
     /// The app isn't sandboxed, but if it were, Application Support would
@@ -339,16 +448,26 @@ final class ShelfStore {
     }
 
     private func load() {
-        guard let url = Self.fileURL, FileManager.default.fileExists(atPath: url.path) else { return }
-        do {
-            records = try Self.coder().1.decode([ShelfRecord].self, from: Data(contentsOf: url))
-        } catch {
-            NSLog("Vinyl33: shelf — couldn't read \(url.path): \(error)")
-        }
+        records = Self.read(Self.fileURL) ?? []
     }
 
     private func save() {
-        guard persistent, let url = Self.fileURL else { return }
+        guard persistent else { return }
+        write(records, to: Self.fileURL)
+    }
+
+    private static func read(_ url: URL?) -> [ShelfRecord]? {
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
+        do {
+            return try coder().1.decode([ShelfRecord].self, from: Data(contentsOf: url))
+        } catch {
+            NSLog("Vinyl33: shelf — couldn't read \(url.path): \(error)")
+            return nil
+        }
+    }
+
+    private func write(_ records: [ShelfRecord], to url: URL?) {
+        guard let url else { return }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
@@ -363,6 +482,7 @@ final class ShelfStore {
         persistent = false
         self.records = records
         sortOrder = order
+        source = .mine
     }
 }
 

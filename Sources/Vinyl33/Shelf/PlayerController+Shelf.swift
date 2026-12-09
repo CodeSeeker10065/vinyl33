@@ -45,6 +45,19 @@ extension PlayerController {
         }
     }
 
+    /// Bring in the albums saved in the listener's YouTube Music library
+    /// (read through the signed-in page). At most once a minute, unless
+    /// asked to.
+    func syncLibrary(force: Bool = false) {
+        let store = ShelfStore.shared
+        guard store.libraryStatus != .syncing else { return }
+        if !force, let synced = store.librarySynced, Date.now.timeIntervalSince(synced) < 60 { return }
+        store.librarySyncStarted()
+        Task { [bridge] in
+            store.libraryFetched(await bridge.fetchLibraryAlbums())
+        }
+    }
+
     private func startMixtape(_ record: ShelfRecord, at index: Int) {
         guard let tracks = record.tracks, tracks.indices.contains(index) else { return }
         mixtape = MixtapeRun(recordId: record.id, tracks: tracks, index: index)

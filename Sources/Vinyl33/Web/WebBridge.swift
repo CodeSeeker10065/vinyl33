@@ -114,6 +114,30 @@ final class WebBridge {
         var items: [QueueItem]
     }
 
+    struct LibraryAlbum: Decodable, Sendable {
+        var title: String
+        var kind: String
+        var artist: String
+        var browseId: String
+        var thumb: String
+    }
+
+    struct Library: Decodable, Sendable {
+        var signedIn: Bool?
+        var items: [LibraryAlbum]?
+        var error: String?
+    }
+
+    /// The albums saved in the listener's YouTube Music library; nil when
+    /// the page couldn't be asked.
+    func fetchLibraryAlbums() async -> Library? {
+        guard let webView, webView.url != nil else { return nil }
+        guard let raw = try? await webView.callAsyncJavaScript(
+            YTMusicJS.libraryAlbums, arguments: [:], in: nil, contentWorld: .page) as? String
+        else { return nil }
+        return try? JSONDecoder().decode(Library.self, from: Data(raw.utf8))
+    }
+
     /// Everything in Up next but autoplay's, for a mixtape.
     func fetchQueueCopy() async -> QueueCopy? {
         guard let raw = await eval(YTMusicJS.queueCopy) else { return nil }

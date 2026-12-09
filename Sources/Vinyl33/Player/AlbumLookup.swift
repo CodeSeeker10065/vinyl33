@@ -180,6 +180,28 @@ enum AlbumLookup {
     // MARK: Parsing (YTM's nesting drifts, so search rather than walk paths)
 
     static func parseSearch(_ json: Any) -> [SearchHit] {
+        topResult(json).map { [$0] + rows(json) } ?? rows(json)
+    }
+
+    /// The "Top result" card: often the song itself ("Song • ITZY • 3:12").
+    private static func topResult(_ json: Any) -> SearchHit? {
+        guard let card = collect("musicCardShelfRenderer", in: json).first,
+              let run = ((card["title"] as? [String: Any])?["runs"] as? [Any])?.first as? [String: Any]
+        else { return nil }
+        let title = run["text"] as? String ?? ""
+        guard !title.isEmpty else { return nil }
+        let endpoint = run["navigationEndpoint"] as? [String: Any] ?? [:]
+        let watch = endpoint["watchEndpoint"] as? [String: Any]
+        let browse = endpoint["browseEndpoint"] as? [String: Any]
+        let subtitle = card["subtitle"]
+        let kind = (((subtitle as? [String: Any])?["runs"] as? [Any])?.first as? [String: Any])?["text"] as? String
+        return SearchHit(kind: kind ?? "", title: title, byline: runsText(subtitle),
+                         videoId: watch?["videoId"] as? String,
+                         videoType: watch.flatMap { firstString(in: $0) { $0.hasPrefix("MUSIC_VIDEO_TYPE_") } },
+                         browseId: (browse?["browseId"] as? String).flatMap { $0.hasPrefix("MPREb_") ? $0 : nil })
+    }
+
+    private static func rows(_ json: Any) -> [SearchHit] {
         collect("musicResponsiveListItemRenderer", in: json).compactMap { item in
             let columns = (item["flexColumns"] as? [Any] ?? []).compactMap {
                 (($0 as? [String: Any])?["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])?["text"]

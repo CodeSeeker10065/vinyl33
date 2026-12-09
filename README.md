@@ -63,6 +63,11 @@ running underneath, so the music never stops.
   mixtapes a hand-written card), A–Z by artist behind letter dividers or most
   recently added first. Rest the pointer on a spine and its record tips out of the row to show its cover, click to pull it out,
   then **Play** it (or any song on an album or mixtape) or **Take off shelf**.
+  The **My shelf | YouTube Music library** switch shows instead the albums
+  saved in your YouTube Music library (read through the signed-in page, synced
+  each time you open it, ↻ to sync now; never changed), with **Keep on my
+  shelf** to copy one here. Albums YouTube Music lists by their music videos
+  play their songs instead.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and
