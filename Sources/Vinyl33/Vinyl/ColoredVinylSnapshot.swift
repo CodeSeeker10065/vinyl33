@@ -85,8 +85,7 @@ enum ColoredVinylDebug {
         let palette = VinylPalette.shared
         if let artwork = state.artwork {
             let colors = palette.analyze(artwork)
-            if let pressing = VinylPressing.make(colors: colors, title: state.title, forced: nil,
-                                                 picture: artwork) {
+            if let pressing = VinylPressing.make(colors: colors, title: state.title, picture: artwork) {
                 palette.prepareTextureNow(for: pressing)
             }
         }
@@ -98,7 +97,7 @@ enum ColoredVinylDebug {
             palette.seed(artwork: key, image: image)
             if let colors = palette.colors(forArtwork: key),
                let pressing = VinylPressing.make(colors: colors, title: state.queue[index].title,
-                                                 forced: nil, picture: image) {
+                                                 picture: image) {
                 palette.prepareTextureNow(for: pressing)
             }
         }
@@ -110,7 +109,7 @@ enum ColoredVinylDebug {
         let cells = sheet.map { entry -> Gallery.Cell in
             let image = cover(named: entry.cover)
             let colors = VinylPalette.shared.analyze(image)
-            let pressing = VinylPressing.make(colors: colors, title: entry.title, forced: entry.look,
+            let pressing = VinylPressing.make(colors: colors, title: entry.title, mix: [entry.look],
                                               picture: image)
             if let pressing { VinylPalette.shared.prepareTextureNow(for: pressing) }
             return Gallery.Cell(name: entry.name, note: entry.cover, pressing: pressing)
@@ -127,7 +126,7 @@ enum ColoredVinylDebug {
 
     /// The sheet: every look on a cover that suits it. `title` seeds the
     /// variant (which base, which ink), as a song's title would.
-    private static let sheet: [(name: String, look: VinylLook, cover: String, title: String)] = [
+    static let sheet: [(name: String, look: VinylLook, cover: String, title: String)] = [
         ("Classic Black", .black, "grey", "a"),
         ("Clear", .clear, "grey", "a"),
         ("Translucent", .translucent, "red", "a"),
