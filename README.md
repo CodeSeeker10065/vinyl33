@@ -53,6 +53,13 @@ running underneath, so the music never stops.
   tri-colour, iridescent, glitter, glow in the dark, picture disc, halo…),
   the same in the crate, in flight and on the platter. View → **Vinyl
   Style** forces one look; View → **Colored Vinyl** switches back to black.
+- **The shelf**: your own collection, kept by the app on your Mac. Hit **＋**
+  next to the **Shelf** button while a song plays (or right-click a record in
+  the Up next crate) and its cover flies down onto the shelf. Songs stand as
+  record spines in a walnut cabinet, each in a colour from its cover, A–Z by
+  artist behind letter dividers or most recently added first. Hover to slide
+  one out, click to pull the record off the shelf, then **Play** it or **Take
+  off shelf**.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and

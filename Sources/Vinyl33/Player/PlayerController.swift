@@ -95,19 +95,28 @@ final class PlayerController {
     /// Crate click: play that exact song. Records saved without a video ID
     /// get theirs looked up once (from YTM's search results) and remembered.
     func playFromCrate(_ entry: HistoryEntry) {
+        playSong(title: entry.title, artist: entry.artist, videoId: entry.videoId) { [history] found in
+            history.setVideoId(found, for: entry.id)
+        }
+    }
+
+    /// Play this exact song (the crate, the shelf). Without a video ID it's
+    /// looked up once from YTM's search results; `resolved` gets to keep it.
+    func playSong(title: String, artist: String, videoId knownId: String?,
+                  resolved: @escaping @MainActor (String) -> Void = { _ in }) {
         // Works with nothing playing too — that's when the crate matters most.
         commandTask?.cancel()
-        commandTask = Task { [bridge, history, weak self] in
-            var videoId = entry.videoId.flatMap { Self.isValidVideoId($0) ? $0 : nil }
+        commandTask = Task { [bridge, weak self] in
+            var videoId = knownId.flatMap { Self.isValidVideoId($0) ? $0 : nil }
             if videoId == nil,
-               let found = await bridge.resolveVideoId(title: entry.title, artist: entry.artist),
+               let found = await bridge.resolveVideoId(title: title, artist: artist),
                Self.isValidVideoId(found) {
                 videoId = found
-                history.setVideoId(found, for: entry.id)
+                resolved(found)
             }
             guard !Task.isCancelled else { return }
             guard let videoId else {
-                NSLog("Vinyl33: crate — no video found for \(entry.title)")
+                NSLog("Vinyl33: crate — no video found for \(title)")
                 return
             }
             await bridge.play(videoId: videoId)

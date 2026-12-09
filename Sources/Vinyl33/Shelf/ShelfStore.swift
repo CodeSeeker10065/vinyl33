@@ -1,0 +1,280 @@
+import AppKit
+import ImageIO
+import Observation
+
+/// One song the listener put on their shelf.
+struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
+    var title: String
+    var artist: String
+    /// The exact YouTube video; nil when it wasn't known yet (playing it
+    /// looks it up through search once, like old crate records).
+    var videoId: String?
+    /// Large cover art (already upgraded, like the crate's).
+    var artworkURL: String
+    var addedAt: Date
+
+    var id: String { videoId ?? Self.key(title: title, artist: artist) }
+
+    static func key(title: String, artist: String) -> String {
+        (title + "|" + artist).lowercased()
+    }
+
+    /// The same song, whether or not both sides know its video.
+    func matches(title: String, artist: String, videoId: String?) -> Bool {
+        if let videoId, let mine = self.videoId, videoId == mine { return true }
+        return Self.key(title: self.title, artist: self.artist) == Self.key(title: title, artist: artist)
+    }
+
+    /// Filed the record-store way: by artist, "The" left off.
+    var sortKey: String {
+        var key = (artist.isEmpty ? title : artist)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .trimmingCharacters(in: .whitespaces)
+        if key.hasPrefix("the ") { key.removeFirst(4) }
+        return key
+    }
+
+    /// The divider it's filed behind: A–Z, or # for everything else.
+    var letter: String {
+        guard let first = sortKey.unicodeScalars.first,
+              ("a"..."z").contains(Character(first)) else { return "#" }
+        return String(first).uppercased()
+    }
+
+    /// The same record as the queue crate's pieces draw it (sleeve, vinyl).
+    var record: QueueItem {
+        QueueItem(key: id, videoId: videoId ?? "", title: title, artist: artist, duration: "",
+                  artwork: artworkURL, current: false, autoplay: false)
+    }
+
+    /// A small copy of the cover, enough to pick the spine's colour from.
+    var paletteURL: String {
+        artworkURL.replacingOccurrences(of: #"w\d+-h\d+"#, with: "w120-h120",
+                                        options: .regularExpression)
+    }
+
+    /// Stable per song (hashValue changes per launch): spine thickness etc.
+    var seed: Int {
+        Self.key(title: title, artist: artist).unicodeScalars
+            .reduce(7) { ($0 &* 31 &+ Int($1.value)) % 100_003 }
+    }
+}
+
+/// The listener's own shelf, kept by the app (not their YouTube Music
+/// library): songs put on it from the deck or the crate. Saved as JSON in
+/// Application Support/Vinyl33/shelf.json. No cap.
+@MainActor
+@Observable
+final class ShelfStore {
+    static let shared = ShelfStore()
+
+    enum SortOrder: String { case artist, recent }
+
+    /// In the order they were put on (oldest first).
+    private(set) var records: [ShelfRecord] = []
+    /// The last one put on, so an open shelf can show it sliding in.
+    private(set) var lastAdded: String?
+
+    var sortOrder: SortOrder {
+        didSet { if persistent { UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortKey) } }
+    }
+
+    @ObservationIgnored private var persistent = true
+    private static let sortKey = "shelfSortOrder"
+
+    init() {
+        sortOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(SortOrder.init) ?? .artist
+        load()
+    }
+
+    /// A–Z by artist (then title), or newest first.
+    var sorted: [ShelfRecord] {
+        switch sortOrder {
+        case .recent:
+            return records.sorted { $0.addedAt > $1.addedAt }
+        case .artist:
+            return records.sorted {
+                let byArtist = $0.sortKey.localizedStandardCompare($1.sortKey)
+                if byArtist != .orderedSame { return byArtist == .orderedAscending }
+                return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+        }
+    }
+
+    func record(title: String, artist: String, videoId: String?) -> ShelfRecord? {
+        guard !title.isEmpty else { return nil }
+        return records.first { $0.matches(title: title, artist: artist, videoId: videoId) }
+    }
+
+    func contains(_ record: ShelfRecord) -> Bool {
+        self.record(title: record.title, artist: record.artist, videoId: record.videoId) != nil
+    }
+
+    func add(_ record: ShelfRecord) {
+        guard !record.title.isEmpty, !contains(record) else { return }
+        var record = record
+        record.videoId = record.videoId.flatMap { $0.isEmpty ? nil : $0 }
+        records.append(record)
+        lastAdded = record.id
+        save()
+    }
+
+    func remove(_ record: ShelfRecord) {
+        records.removeAll { $0.matches(title: record.title, artist: record.artist, videoId: record.videoId) }
+        save()
+    }
+
+    /// Remember the video found (or later seen playing) for a record saved without one.
+    func setVideoId(_ videoId: String, for record: ShelfRecord) {
+        guard let index = records.firstIndex(where: {
+            $0.matches(title: record.title, artist: record.artist, videoId: record.videoId)
+        }), records[index].videoId == nil else { return }
+        records[index].videoId = videoId
+        save()
+    }
+
+    // MARK: Disk
+
+    /// The app isn't sandboxed, but if it were, Application Support would
+    /// resolve inside its container all the same.
+    private static var fileURL: URL? {
+        guard let support = try? FileManager.default.url(for: .applicationSupportDirectory,
+                                                         in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+        else { return nil }
+        return support.appendingPathComponent("Vinyl33", isDirectory: true)
+            .appendingPathComponent("shelf.json")
+    }
+
+    private static func coder() -> (JSONEncoder, JSONDecoder) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (encoder, decoder)
+    }
+
+    private func load() {
+        guard let url = Self.fileURL, FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            records = try Self.coder().1.decode([ShelfRecord].self, from: Data(contentsOf: url))
+        } catch {
+            NSLog("Vinyl33: shelf — couldn't read \(url.path): \(error)")
+        }
+    }
+
+    private func save() {
+        guard persistent, let url = Self.fileURL else { return }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try Self.coder().0.encode(records).write(to: url, options: .atomic)
+        } catch {
+            NSLog("Vinyl33: shelf — couldn't save \(url.path): \(error)")
+        }
+    }
+
+    /// Snapshot/debug hook: these records, in memory only (never saved).
+    func stage(_ records: [ShelfRecord], order: SortOrder) {
+        persistent = false
+        self.records = records
+        sortOrder = order
+    }
+}
+
+// MARK: - Spine colours
+
+/// A colour from each cover for its spine: the dominant vivid hue of a tiny
+/// downsample (or the plain average for black-and-white covers), worked
+/// out off the main thread and cached for the session.
+@MainActor
+final class SpinePalette {
+    static let shared = SpinePalette()
+
+    struct RGB: Sendable, Equatable {
+        var r: Double, g: Double, b: Double
+    }
+
+    private var cache: [String: RGB] = [:]
+    private var misses: Set<String> = []
+
+    func cached(_ urlString: String) -> RGB? { cache[urlString] }
+
+    /// Snapshot/debug hook: work out a local cover's colour right away.
+    func prime(fileURL urlString: String) {
+        guard let url = URL(string: urlString), url.isFileURL,
+              let data = try? Data(contentsOf: url) else { return }
+        cache[urlString] = Self.dominant(in: data)
+    }
+
+    func color(for urlString: String) async -> RGB? {
+        if let hit = cache[urlString] { return hit }
+        guard !urlString.isEmpty, !misses.contains(urlString),
+              let url = URL(string: urlString) else { return nil }
+        let data: Data
+        do {
+            let (body, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode ?? 200 == 200 else {
+                misses.insert(urlString)
+                return nil
+            }
+            data = body
+        } catch {
+            return nil // offline / cancelled: try again next time
+        }
+        let rgb = await Task.detached(priority: .utility) { Self.dominant(in: data) }.value
+        if let rgb { cache[urlString] = rgb } else { misses.insert(urlString) }
+        return rgb
+    }
+
+    nonisolated static func dominant(in data: Data) -> RGB? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 48,
+              ] as CFDictionary) else { return nil }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side,
+                                          bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.interpolationQuality = .medium
+            context.draw(thumb, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+
+        // Twelve hue buckets weighted by vividness; the plain mean too.
+        var buckets = [(w: Double, r: Double, g: Double, b: Double)](repeating: (0, 0, 0, 0), count: 12)
+        var mean = (r: 0.0, g: 0.0, b: 0.0)
+        let count = Double(side * side)
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let r = Double(pixels[i]) / 255, g = Double(pixels[i + 1]) / 255, b = Double(pixels[i + 2]) / 255
+            mean.r += r; mean.g += g; mean.b += b
+            let maxC = max(r, g, b), minC = min(r, g, b)
+            let saturation = maxC > 0 ? (maxC - minC) / maxC : 0
+            guard saturation > 0.25, maxC > 0.2 else { continue }
+            var hue: Double
+            if maxC == r { hue = (g - b) / (maxC - minC) }
+            else if maxC == g { hue = 2 + (b - r) / (maxC - minC) }
+            else { hue = 4 + (r - g) / (maxC - minC) }
+            hue = (hue / 6).truncatingRemainder(dividingBy: 1)
+            if hue < 0 { hue += 1 }
+            let weight = saturation * maxC
+            let index = min(Int(hue * 12), 11)
+            buckets[index].w += weight
+            buckets[index].r += r * weight
+            buckets[index].g += g * weight
+            buckets[index].b += b * weight
+        }
+        let vivid = buckets.reduce(0) { $0 + $1.w }
+        if vivid > count * 0.06, let top = buckets.max(by: { $0.w < $1.w }), top.w > 0 {
+            return RGB(r: top.r / top.w, g: top.g / top.w, b: top.b / top.w)
+        }
+        return RGB(r: mean.r / count, g: mean.g / count, b: mean.b / count)
+    }
+}

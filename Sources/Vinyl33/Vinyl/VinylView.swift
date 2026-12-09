@@ -19,11 +19,14 @@ struct VinylView: View {
     var initialDrop: RecordDrop? // snapshot/debug hook
     var initialSleeveFlipped = false // snapshot/debug hook
     var initialAlbumBack: AlbumBackModel? // snapshot/debug hook
+    var initialShowShelf = false  // snapshot/debug hook
+    var initialShelfPull: String? // snapshot/debug hook
 
     @State private var spin = SpinModel()
     @State private var dragFraction: Double?
     @State private var showLyrics = false
     @State private var showQueue = false
+    @State private var showShelf = false
     /// A record taken from the queue crate on its way onto the turntable.
     @State private var drop: RecordDrop?
     /// The sleeve shows its back (kept across songs).
@@ -43,6 +46,14 @@ struct VinylView: View {
             if initialShowLyrics { showLyrics = true }
             if initialShowQueue { showQueue = true }
             if initialSleeveFlipped { sleeveFlipped = true }
+            if initialShowShelf { showShelf = true }
+        }
+        // The shelf and the Up next crate share the stage: one at a time.
+        .onChange(of: showShelf) { _, on in
+            if on, showQueue { withAnimation(.easeInOut(duration: 0.3)) { showQueue = false } }
+        }
+        .onChange(of: showQueue) { _, on in
+            if on, showShelf { withAnimation(.easeInOut(duration: 0.3)) { showShelf = false } }
         }
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)
@@ -222,6 +233,7 @@ struct VinylView: View {
 
                 if showLyrics {
                     LyricsPanel(state: state, commands: commands, size: sleeveSize, now: now)
+                        .shelfAnchor("sleeve")
                         .position(sleeveCenter)
                         .transition(.opacity)
                 } else {
@@ -233,6 +245,7 @@ struct VinylView: View {
                                        shown: sleeveFlipped)
                     }
                         .modifier(LiftedOff(lifted: deckCleared))
+                        .shelfAnchor("sleeve") // where "put on shelf" lifts off
                         .position(sleeveCenter)
                         .transition(.opacity)
                 }
@@ -279,6 +292,15 @@ struct VinylView: View {
                         .transition(.opacity)
                 }
 
+                // The listener's shelf, over the turntable too.
+                if showShelf {
+                    ShelfView(commands: commands, initialPull: initialShelfPull,
+                              onClose: {
+                                  withAnimation(.easeInOut(duration: 0.3)) { showShelf = false }
+                              })
+                        .transition(.opacity)
+                }
+
                 // Window-level controls, clear of the traffic lights and the
                 // tonearm pivot (top-right).
                 VStack {
@@ -291,11 +313,16 @@ struct VinylView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             BottomBar(state: state, history: history, commands: commands,
                       now: now, dragFraction: dragFraction,
-                      showLyrics: $showLyrics, showQueue: $showQueue,
+                      showLyrics: $showLyrics, showQueue: $showQueue, showShelf: $showShelf,
                       onBrowse: onBrowse)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 88)
                 .background(Color.black.opacity(0.35))
+        }
+        // A record on its way to the shelf flies over the stage and the
+        // bottom bar alike.
+        .overlayPreferenceValue(ShelfAnchorKey.self) { anchors in
+            ShelfFlightLayer(anchors: anchors)
         }
     }
 }
@@ -679,6 +706,7 @@ private struct BottomBar: View {
     let dragFraction: Double?
     @Binding var showLyrics: Bool
     @Binding var showQueue: Bool
+    @Binding var showShelf: Bool
     /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
     @State private var searchText = ""
@@ -726,6 +754,7 @@ private struct BottomBar: View {
                                            : "Flip through what's playing next (autoplay included)") {
                     withAnimation(.easeInOut(duration: 0.3)) { showQueue.toggle() }
                 }
+                ShelfControls(state: state, showShelf: $showShelf)
             }
 
             if state.hasTrack {
@@ -885,6 +914,8 @@ private struct CrateSleeve: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("\(entry.title) — \(entry.artist)")
+        .shelfAnchor("crate|" + entry.id)
+        .contextMenu { ShelfCrateMenuItem(entry: entry, artwork: image) }
         .task(id: entry.artworkURL) {
             if let url = URL(string: entry.artworkURL), !entry.artworkURL.isEmpty {
                 image = await ArtworkLoader.shared.image(for: url)
