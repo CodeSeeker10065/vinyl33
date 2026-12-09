@@ -47,7 +47,7 @@ final class ShelfFlight {
     /// Records in the air (not on the shelf yet): a second click waits.
     private var inFlight: Set<String> = []
 
-    static let duration = 0.85
+    static let duration = 1.35
 
     /// The deck's toggle and the crate's menu: on the shelf, or off it.
     func toggle(_ record: ShelfRecord, from source: String, artwork: NSImage?) {
@@ -72,8 +72,9 @@ final class ShelfFlight {
         Task { @MainActor in
             // One frame where it sits on the sleeve, then off it goes.
             try? await Task.sleep(for: .milliseconds(20))
+            // Linear on purpose: the path eases each of its beats itself.
             withAnimation(flight.crossfade ? .easeOut(duration: duration)
-                          : .timingCurve(0.4, 0, 0.2, 1, duration: duration)) {
+                          : .linear(duration: duration)) {
                 self.flight?.progress = 1
             }
             try? await Task.sleep(for: .seconds(duration))
@@ -136,9 +137,11 @@ private struct FlyingCover: View {
     }
 }
 
-/// Where the cover is at `progress`: lifted off the sleeve (the first
-/// 18%), then along an arc to the pill, shrinking to pill height and
-/// turning edge-on so it lands as a spine.
+/// Where the cover is at `progress`, in three overlapping beats so it
+/// never stops dead between them: it lifts off the sleeve, glides over in
+/// an arc to just above the Shelf pill (shrinking as it goes, still facing
+/// you), then turns edge-on and drops down into the pill like a record
+/// being filed.
 private struct FlightPath: ViewModifier, @preconcurrency Animatable {
     var progress: Double
     let from: CGRect
@@ -152,14 +155,17 @@ private struct FlightPath: ViewModifier, @preconcurrency Animatable {
         set { progress = newValue }
     }
 
-    private static let lift = 0.18
+    /// 0 before `start`, 1 after `end`, eased in between.
+    private static func beat(_ p: Double, _ start: Double, _ end: Double) -> Double {
+        let t = min(max((p - start) / (end - start), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
 
     func body(content: Content) -> some View {
         let p = progress
         let start = CGPoint(x: from.midX, y: from.midY)
         let end = CGPoint(x: to.midX, y: to.midY)
         let startSize = max(min(from.width, from.height), 1)
-        let endSize = to.height * 0.95
 
         if crossfade {
             return AnyView(content
@@ -169,34 +175,42 @@ private struct FlightPath: ViewModifier, @preconcurrency Animatable {
                 .position(start))
         }
 
-        let lifted = min(p / Self.lift, 1)
-        let t = max((p - Self.lift) / (1 - Self.lift), 0) // along the arc
-        // The arc bows away from the straight line, up rather than down.
-        let dx = end.x - start.x, dy = end.y - start.y
+        let lift = Self.beat(p, 0, 0.2)
+        let glide = Self.beat(p, 0.1, 0.78)
+        let drop = Self.beat(p, 0.68, 1)
+
+        // Hangs over the pill before it's filed, big enough to still see.
+        let hoverSize = max(to.height * 2.2, 52)
+        let endSize = to.height * 0.9
+        let above = CGPoint(x: end.x, y: to.minY - hoverSize * 0.55)
+
+        // The arc bows up and away from the straight line.
+        let dx = above.x - start.x, dy = above.y - start.y
         let length = max(hypot(dx, dy), 1)
         var normal = CGPoint(x: dy / length, y: -dx / length)
         if normal.y > 0 { normal = CGPoint(x: -normal.x, y: -normal.y) }
-        let control = CGPoint(x: (start.x + end.x) / 2 + normal.x * length * 0.35,
-                              y: (start.y + end.y) / 2 + normal.y * length * 0.35)
-        let u = 1 - t
-        let point = CGPoint(x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
-                            y: u * u * start.y + 2 * u * t * control.y + t * t * end.y)
-        // Shrinks fast once it's away (geometrically, so a big sleeve
-        // doesn't lumber across the deck), then settles to pill height.
-        let shrink = 1 - (1 - t) * (1 - t)
-        let size = startSize * pow(endSize / startSize, shrink) * (1 + 0.06 * lifted * (1 - t))
-        // Edge-on over the middle of the flight.
-        let turn = min(max((t - 0.2) / 0.6, 0), 1)
-        let eased = turn * turn * (3 - 2 * turn)
+        let control = CGPoint(x: (start.x + above.x) / 2 + normal.x * length * 0.28,
+                              y: (start.y + above.y) / 2 + normal.y * length * 0.28)
+        let u = 1 - glide
+        var point = CGPoint(x: u * u * start.x + 2 * u * glide * control.x + glide * glide * above.x,
+                            y: u * u * start.y + 2 * u * glide * control.y + glide * glide * above.y)
+        point.y -= 18 * lift * (1 - glide)     // up off the sleeve
+        point.y += (end.y - above.y) * drop    // down into the pill
+
+        // Shrinks evenly (geometrically) over the glide, then to pill size.
+        var size = startSize * pow(hoverSize / startSize, glide) * (1 + 0.05 * lift * (1 - glide))
+        size *= pow(endSize / hoverSize, drop)
+
+        let airborne = lift * (1 - drop)
         return AnyView(content
             .scaleEffect(size / 100)
-            .rotationEffect(.degrees(tilt * (1 - t)))
-            .rotation3DEffect(.degrees(80 * eased), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
-            .brightness(-0.25 * eased)
-            .shadow(color: .black.opacity(0.55 * lifted * (1 - t * 0.7)),
-                    radius: 18 * lifted * (1 - t), x: 0, y: 12 * lifted * (1 - t))
-            // Slots into the pill.
-            .opacity(t > 0.92 ? (1 - t) / 0.08 : 1)
+            .rotationEffect(.degrees(tilt * (1 - glide)))
+            .rotation3DEffect(.degrees(78 * drop), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+            .brightness(-0.3 * drop)
+            .shadow(color: .black.opacity(0.5 * airborne),
+                    radius: 16 * airborne * (1 - glide * 0.6), x: 0, y: 10 * airborne * (1 - glide * 0.6))
+            // Slips into the pill.
+            .opacity(drop > 0.75 ? (1 - drop) / 0.25 : 1)
             .position(point))
     }
 }

@@ -4,10 +4,14 @@ import SwiftUI
 /// The listener's own shelf: the songs they put on it from the deck or the
 /// crate, spines out in a dark walnut cabinet over the deck — filed A–Z by
 /// artist behind little letter dividers, or newest first. Hover a spine and
-/// it slides out a touch; click it and the record comes off the shelf,
-/// turning to show its cover (the vinyl peeking out), with Play, Take off
-/// shelf and Put back.
+/// it slides up a touch while its cover pops out beside it; click it and the
+/// record rises out of its slot, turning to show its cover (the vinyl
+/// peeking out), with Play, Take off shelf and Put back.
 struct ShelfView: View {
+    /// The stage's coordinate space: where a spine's slot is, for the
+    /// record coming out of it and going back in.
+    nonisolated static let stage = "shelfStage"
+
     let commands: PlayerController
     let onClose: () -> Void
 
@@ -41,9 +45,7 @@ struct ShelfView: View {
                         .allowsHitTesting(false)
                 }
 
-                caption
-                    .frame(width: cabinet.interior.width - 40)
-                    .position(x: cabinet.interior.midX, y: cabinet.captionY)
+                hoverTile(cabinet)
                     .allowsHitTesting(false)
 
                 if let record = model.pulled {
@@ -59,6 +61,7 @@ struct ShelfView: View {
                     .position(x: geo.size.width / 2, y: geo.size.height - 14)
                     .allowsHitTesting(false)
             }
+            .coordinateSpace(.named(Self.stage))
         }
         .onAppear {
             model.installMonitor()
@@ -134,16 +137,24 @@ struct ShelfView: View {
         let hovered = model.hovered == record.id && model.pulled == nil
         let pulled = model.pulled?.id == record.id
         return SpineView(record: record, height: height, pulled: pulled)
-            // Hovered: slid a little out toward you, catching more light.
-            .scaleEffect(hovered ? 1.035 : 1, anchor: .bottom)
-            .offset(y: hovered ? -9 : 0)
+            // Where its slot is, for the record coming out and going back.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stage)) } action: {
+                model.slotFrames[record.id] = $0
+                if model.hovered == record.id, model.hoveredSlot != $0 { model.hoveredSlot = $0 }
+            }
+            // Hovered: pulled up out of the row a little, catching more light.
+            .scaleEffect(hovered ? 1.03 : 1, anchor: .bottom)
+            .offset(y: hovered ? -max(height * 0.06, 14) : 0)
             .brightness(hovered ? 0.06 : 0)
             .shadow(color: .black.opacity(hovered ? 0.55 : 0), radius: 8, x: 0, y: 6)
             .zIndex(hovered ? 1 : 0)
             .animation(.spring(response: 0.28, dampingFraction: 0.72), value: hovered)
             .contentShape(Rectangle())
             .onHover { inside in
-                if inside { model.hovered = record.id }
+                if inside {
+                    model.hoveredSlot = model.slotFrames[record.id]
+                    model.hovered = record.id
+                }
                 else if model.hovered == record.id { model.hovered = nil }
             }
             .onTapGesture { model.pull(record) }
@@ -199,9 +210,13 @@ struct ShelfView: View {
             .onTapGesture { model.putBack() }
             .transition(.opacity)
 
+        // Rises out of its slot and turns to face you; put back, it turns
+        // edge-on and drops back down into the slot.
         PulledRecord(record: record, size: side, vinylOut: model.vinylOut)
-            .position(center)
-            .transition(.modifier(active: TakenOff(progress: 0), identity: TakenOff(progress: 1)))
+            .modifier(Discarded(gone: model.discarding))
+            .transition(.modifier(
+                active: TakenOff(progress: 0, slot: model.pullSlot, center: center, side: side),
+                identity: TakenOff(progress: 1, slot: model.pullSlot, center: center, side: side)))
 
         details(record)
             .frame(width: detailsWidth, alignment: .leading)
@@ -302,27 +317,36 @@ struct ShelfView: View {
         .buttonStyle(.plain)
     }
 
-    /// Under the shelf: the hovered record in full (spines cut titles short).
-    private var caption: some View {
-        let record = store.records.first { $0.id == model.hovered }
-        return Group {
-            if let record, model.pulled == nil {
-                (Text(record.title).font(.system(size: 17, weight: .bold, design: .serif))
-                    .foregroundColor(.white.opacity(0.92))
-                 + Text(record.artist.isEmpty ? "" : "  ·  " + record.artist)
-                    .font(.system(size: 13, design: .serif))
-                    .foregroundColor(.white.opacity(0.55)))
-                    .lineLimit(1)
-            } else {
-                Text(" ").font(.system(size: 17))
-            }
+    /// The hovered record's cover, popped out beside its spine (on the
+    /// side with room), with the title and artist in full.
+    @ViewBuilder
+    private func hoverTile(_ cabinet: ShelfCabinet) -> some View {
+        if model.pulled == nil, let id = model.hovered,
+           let record = store.records.first(where: { $0.id == id }),
+           let slot = model.hoveredSlot {
+            let side = min(max(cabinet.spineHeight * 0.42, 116), 160)
+            let width = side + 16
+            let inner = cabinet.interior
+            let right = slot.maxX + 12 + width <= inner.maxX - 6
+            let x = right ? slot.maxX + 12 + width / 2 : slot.minX - 12 - width / 2
+            let y = min(max(slot.minY + slot.height * 0.42, inner.minY + 70 + side / 2),
+                        cabinet.spineBase - side / 2 - 30)
+            HoverTile(record: record, side: side, fromLeft: right)
+                .frame(width: width)
+                .position(x: min(max(x, inner.minX + width / 2 + 4), inner.maxX - width / 2 - 4), y: y)
+                .animation(.spring(response: 0.3, dampingFraction: 0.85), value: id)
+                .transition(.asymmetric(
+                    insertion: .modifier(active: TileTurn(progress: 0, fromLeft: right),
+                                         identity: TileTurn(progress: 1, fromLeft: right))
+                        .animation(.spring(response: 0.32, dampingFraction: 0.8)),
+                    removal: .opacity.animation(.easeOut(duration: 0.12))))
         }
     }
 
     private var footer: some View {
         Text(model.pulled != nil ? "⏎ to play · esc or click outside to put it back"
              : store.records.isEmpty ? "esc to close"
-             : "hover to read a spine · click to pull it out · scroll for more · esc to close")
+             : "hover a spine to see the record · click to pull it out · scroll for more · esc to close")
             .foregroundStyle(.white.opacity(0.32))
             .font(.system(size: 10, weight: .medium))
             .kerning(0.4)
@@ -356,6 +380,16 @@ final class ShelfModel {
     var pulled: ShelfRecord?
     /// The vinyl slides out once the record has come off the shelf.
     var vinylOut = false
+    /// Where the pulled record's slot is on the stage (nil: no slot to go
+    /// back to, it just fades).
+    var pullSlot: CGRect?
+    /// Taken off the shelf for good: it sinks away instead of going back.
+    var discarding = false
+    /// Every spine's slot, kept up to date as the row lays out and scrolls.
+    /// Not observed: only read when a spine is hovered or pulled.
+    @ObservationIgnored var slotFrames: [String: CGRect] = [:]
+    /// The hovered spine's slot (where its cover tile pops out).
+    var hoveredSlot: CGRect?
     var scroll = ScrollPosition(edge: .leading)
     @ObservationIgnored var scrollMetrics = ScrollMetrics()
 
@@ -371,25 +405,38 @@ final class ShelfModel {
             pulled = record
             vinylOut = true
         }
+        // Debug snapshots: a spine hovered, by title.
+        if let title = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SHELF_HOVER"] {
+            hovered = ShelfStore.shared.records.first { $0.title == title }?.id
+        }
     }
+
+    /// Out of the slot and into your hands.
+    static let pullDuration = 0.8
+    /// Back down into the slot.
+    static let putBackDuration = 0.75
 
     func pull(_ record: ShelfRecord) {
         guard pulled == nil else { return }
         hovered = nil
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.84)) { pulled = record }
+        pullSlot = slotFrames[record.id]
+        discarding = false
+        withAnimation(.timingCurve(0.3, 0, 0.2, 1, duration: Self.pullDuration)) { pulled = record }
         pullTask?.cancel()
         pullTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(320))
+            try? await Task.sleep(for: .milliseconds(560))
             guard !Task.isCancelled else { return }
             self?.vinylOut = true
         }
     }
 
     func putBack() {
-        guard pulled != nil else { return }
+        guard let record = pulled else { return }
         pullTask?.cancel()
         vinylOut = false
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { pulled = nil }
+        // The slot may have moved (the window resized meanwhile).
+        if let slot = slotFrames[record.id] { pullSlot = slot }
+        withAnimation(.timingCurve(0.45, 0, 0.35, 1, duration: Self.putBackDuration)) { pulled = nil }
     }
 
     /// Play it (straight from its video, or found through search), and back
@@ -402,12 +449,19 @@ final class ShelfModel {
 
     /// Off the shelf for good: it goes, and its slot closes up.
     func takeOff() {
-        guard let record = pulled else { return }
+        guard let record = pulled, !discarding else { return }
         pullTask?.cancel()
         vinylOut = false
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
-            pulled = nil
-            ShelfStore.shared.remove(record)
+        // It sinks away where it is; then the slot closes up.
+        withAnimation(.easeIn(duration: 0.3)) { discarding = true }
+        pullTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
+                self.pulled = nil
+                ShelfStore.shared.remove(record)
+            }
+            self.discarding = false
         }
     }
 
@@ -467,6 +521,7 @@ final class ShelfModel {
         let dy = event.scrollingDeltaY
         guard abs(dy) > abs(event.scrollingDeltaX), scrollMetrics.maxX > 0 else { return false }
         let step = event.hasPreciseScrollingDeltas ? dy : dy * 14
+        hovered = nil // the row slides out from under the pointer
         let x = min(max(scrollMetrics.x - step, 0), scrollMetrics.maxX)
         scrollMetrics.x = x
         scroll.scrollTo(x: x)
@@ -504,7 +559,6 @@ struct ShelfCabinet {
         interior = CGRect(x: x0, y: ceiling, width: size.width - 2 * x0, height: spineBase - ceiling)
     }
 
-    var captionY: CGFloat { spineBase + Self.board + 30 }
 }
 
 /// Walnut: back panel, the plank above, the board the records stand on,
@@ -624,7 +678,7 @@ private struct SpineView: View {
 
     /// Singles, doubles, gatefolds: not every spine is as thick.
     static func thickness(_ record: ShelfRecord, height: CGFloat) -> CGFloat {
-        let widths: [CGFloat] = [17, 19, 19, 21, 18, 25, 20]
+        let widths: [CGFloat] = [24, 26, 26, 28, 25, 32, 27]
         return (widths[record.seed % widths.count] * max(min(height / 340, 1.15), 0.8)).rounded()
     }
 
@@ -636,10 +690,18 @@ private struct SpineView: View {
                 // Where it stood: a dark gap into the back of the cabinet.
                 LinearGradient(colors: [.black.opacity(0.75), .black.opacity(0.45)],
                                startPoint: .leading, endPoint: .trailing)
-                    .transition(.opacity)
+                    // Stays dark until the record is back down in it.
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeOut(duration: 0.1)),
+                        removal: .opacity.animation(.linear(duration: 0.08)
+                            .delay(ShelfModel.putBackDuration * 0.86))))
             } else {
+                // Leaves as the record rises out; back when it has landed.
                 card(width: width, height: tall)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeOut(duration: 0.1)
+                            .delay(ShelfModel.putBackDuration * 0.86)),
+                        removal: .opacity.animation(.easeOut(duration: 0.1))))
             }
         }
         .frame(width: width, height: tall)
@@ -653,7 +715,7 @@ private struct SpineView: View {
     private func card(width: CGFloat, height: CGFloat) -> some View {
         let color = spineColor
         let ink = color.isLight ? Color(white: 0.07).opacity(0.85) : Color.white.opacity(0.9)
-        let fontSize = min(width * 0.5, 11.5)
+        let fontSize = min(width * 0.5, 14)
         return ZStack {
             Color(nsColor: color.nsColor)
             // The fold: rounded at the edges, a highlight just in from the left.
@@ -689,7 +751,7 @@ private struct SpineView: View {
                 // In full, cut short with room to read, or not at all (the
                 // caption under the shelf has it on hover).
                 let artist = Text(record.artist.uppercased())
-                    .font(.system(size: max(fontSize * 0.66, 6.5), weight: .semibold, design: .monospaced))
+                    .font(.system(size: max(fontSize * 0.7, 8.5), weight: .semibold, design: .monospaced))
                     .kerning(1.1)
                 ViewThatFits(in: .horizontal) {
                     artist.fixedSize()
@@ -821,17 +883,114 @@ private struct PulledRecord: View {
     }
 }
 
-/// Coming off the shelf: the record turns from spine-on to face-on as it
-/// rises out of the row.
-private struct TakenOff: ViewModifier {
-    let progress: Double
+/// Coming off the shelf: the record rises straight up out of its slot,
+/// still edge-on and spine-sized, then turns to face you as it comes over
+/// to the middle. Run backwards it's the record being put back: it turns
+/// edge-on over its slot and drops down into it.
+private struct TakenOff: ViewModifier, @preconcurrency Animatable {
+    var progress: Double
+    let slot: CGRect?
+    let center: CGPoint
+    let side: CGFloat
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    private static func beat(_ p: Double, _ start: Double, _ end: Double) -> Double {
+        let t = min(max((p - start) / (end - start), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    func body(content: Content) -> some View {
+        let p = min(max(progress, 0), 1)
+        guard let slot, slot.height > 1 else {
+            // Nowhere to come from: it just fades up.
+            return AnyView(content
+                .frame(width: side, height: side)
+                .scaleEffect(0.92 + 0.08 * p)
+                .opacity(p)
+                .position(x: center.x, y: center.y + (1 - p) * 20))
+        }
+        let rise = Self.beat(p, 0, 0.34)
+        let turn = Self.beat(p, 0.22, 1)
+        // Clear of the row, standing on end over its slot.
+        let raised = CGPoint(x: slot.midX, y: slot.midY - slot.height * 0.62 * rise)
+        let x = raised.x + (center.x - raised.x) * turn
+        let y = raised.y + (center.y - raised.y) * turn
+        let small = slot.height / side
+        let scale = small + (1 - small) * turn
+        return AnyView(content
+            .frame(width: side, height: side)
+            .rotation3DEffect(.degrees(-86 * (1 - turn)), axis: (x: 0, y: 1, z: 0),
+                              perspective: 0.45)
+            .brightness(-0.25 * (1 - turn))
+            .scaleEffect(scale)
+            // Into the slot: gone the moment it's down (the spine takes over).
+            .opacity(min(p / 0.05, 1))
+            .position(x: x, y: y))
+    }
+}
+
+/// Taken off the shelf for good: sinks and fades where it is.
+private struct Discarded: ViewModifier {
+    let gone: Bool
 
     func body(content: Content) -> some View {
         content
-            .rotation3DEffect(.degrees((1 - progress) * -82), axis: (x: 0, y: 1, z: 0),
-                              perspective: 0.6)
-            .scaleEffect(0.55 + 0.45 * progress)
-            .offset(y: (1 - progress) * 160)
+            .scaleEffect(gone ? 0.9 : 1)
+            .offset(y: gone ? 40 : 0)
+            .opacity(gone ? 0 : 1)
+    }
+}
+
+/// The hovered record's cover, turned out to face you, with its title and
+/// artist in full under it.
+private struct HoverTile: View {
+    let record: ShelfRecord
+    let side: CGFloat
+    /// Popped out to the spine's right (it turns out from its left edge).
+    let fromLeft: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SleeveFront(item: record.record, size: side)
+                .clipShape(RoundedRectangle(cornerRadius: 2))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(record.title)
+                    .font(.system(size: 12.5, weight: .bold, design: .serif))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .lineLimit(2)
+                if !record.artist.isEmpty {
+                    Text(record.artist)
+                        .font(.system(size: 11, design: .serif))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.top, 8)
+            .padding(.horizontal, 2)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(Color(white: 0.09).opacity(0.96))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.08), lineWidth: 1)))
+        .shadow(color: .black.opacity(0.6), radius: 16, x: 0, y: 10)
+    }
+}
+
+/// The tile turning out from edge-on (the side nearest its spine).
+private struct TileTurn: ViewModifier {
+    let progress: Double
+    let fromLeft: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .rotation3DEffect(.degrees((1 - progress) * (fromLeft ? 70 : -70)),
+                              axis: (x: 0, y: 1, z: 0),
+                              anchor: fromLeft ? .leading : .trailing, perspective: 0.5)
+            .scaleEffect(0.9 + 0.1 * progress, anchor: fromLeft ? .leading : .trailing)
             .opacity(progress)
     }
 }
