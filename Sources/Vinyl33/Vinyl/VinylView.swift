@@ -500,10 +500,12 @@ private struct RecordView: View {
     let diameter: CGFloat
 
     var body: some View {
-        RecordDiscFace(title: state.hasTrack ? state.title : "VINYL 33⅓",
-                       artist: state.hasTrack ? state.artist : "drop a record",
-                       diameter: diameter, angle: angle)
-            .shadow(color: .black.opacity(0.5), radius: 20, x: 4, y: 12)
+        PressingReader(source: .image(state.artwork), title: state.title) { pressing in
+            RecordDiscFace(title: state.hasTrack ? state.title : "VINYL 33⅓",
+                           artist: state.hasTrack ? state.artist : "drop a record",
+                           diameter: diameter, angle: angle, pressing: pressing)
+        }
+        .shadow(color: .black.opacity(0.5), radius: 20, x: 4, y: 12)
     }
 }
 

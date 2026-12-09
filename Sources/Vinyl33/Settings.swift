@@ -36,6 +36,15 @@ final class Settings {
         set { defaults.set(newValue, forKey: Self.miniShowsLyricsKey) }
     }
 
+    /// Records pressed in a colour from their cover (else classic black).
+    /// Views read it through @AppStorage with this key, so it applies live.
+    nonisolated static let coloredVinylKey = "coloredVinyl"
+
+    var coloredVinyl: Bool {
+        get { defaults.object(forKey: Self.coloredVinylKey) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Self.coloredVinylKey) }
+    }
+
     /// Size of the mini player / dock pill / notch island, as a scale of
     /// its default size (1 = default).
     func panelScale(for mode: DisplayMode) -> CGFloat {

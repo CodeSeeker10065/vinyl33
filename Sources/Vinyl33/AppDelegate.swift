@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Headless snapshot (debug)
 
     private func renderDeckSnapshot(to path: String) {
+        if ColoredVinylDebug.renderGalleryIfAsked(to: path) { return }
         let fakeState = PlayerState()
         fakeState.isReady = true
         fakeState.title = "Less than a Lover"
@@ -142,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         fakeState.queueCurrentIndex = 1
         fakeState.queueLoaded = true
+        ColoredVinylDebug.prepare(fakeState)
 
         // VINYL33_SNAPSHOT_VIEW = deck (default) | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
         let view = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_VIEW"] ?? "deck"

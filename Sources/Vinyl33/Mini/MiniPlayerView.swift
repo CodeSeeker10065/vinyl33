@@ -44,7 +44,8 @@ struct MiniPlayerView: View {
 
         return VStack(spacing: 12) {
             HStack(spacing: 12) {
-                SleeveWithRecord(artwork: state.artwork, angle: spin.angle, size: 84)
+                SleeveWithRecord(artwork: state.artwork, angle: spin.angle, size: 84,
+                                 title: state.title)
                     .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 3) {
                     Group {

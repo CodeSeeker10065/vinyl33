@@ -118,7 +118,10 @@ struct VinylDisc: View {
     var angle: Double = 0
 
     var body: some View {
-        RecordDiscFace(title: item.title, artist: item.artist, diameter: diameter, angle: angle)
+        PressingReader(source: .artwork(item.artwork), title: item.title) { pressing in
+            RecordDiscFace(title: item.title, artist: item.artist, diameter: diameter,
+                           angle: angle, pressing: pressing)
+        }
     }
 }
 
@@ -129,6 +132,8 @@ struct RecordDiscFace: View {
     let artist: String
     let diameter: CGFloat
     var angle: Double = 0
+    /// Coloured vinyl (nil: classic black).
+    var pressing: VinylPressing? = nil
 
     private var labelColor: Color { Color(red: 0.14, green: 0.08, blue: 0.07) }
     private var accent: Color { Color(red: 0.98, green: 0.72, blue: 0.55) }
@@ -138,10 +143,14 @@ struct RecordDiscFace: View {
             // Spinning disc + label (the label text rotates with the record,
             // like the real thing — readable when paused).
             ZStack {
-                Circle()
-                    .fill(RadialGradient(colors: [Color(white: 0.15), Color(white: 0.045)],
-                                         center: .center,
-                                         startRadius: 0, endRadius: diameter / 2))
+                if let pressing {
+                    PressedVinylBody(pressing: pressing, diameter: diameter)
+                } else {
+                    Circle()
+                        .fill(RadialGradient(colors: [Color(white: 0.15), Color(white: 0.045)],
+                                             center: .center,
+                                             startRadius: 0, endRadius: diameter / 2))
+                }
                 ForEach(0..<10, id: \.self) { i in
                     Circle()
                         .stroke(Color.white.opacity(i % 3 == 0 ? 0.065 : 0.035),
@@ -166,6 +175,9 @@ struct RecordDiscFace: View {
                 center: .center, angle: .degrees(-35))
                 .clipShape(Circle())
                 .allowsHitTesting(false)
+            if let pressing {
+                PressedVinylGlow(pressing: pressing, diameter: diameter)
+            }
 
             // Spindle
             Circle()

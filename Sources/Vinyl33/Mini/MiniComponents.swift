@@ -7,17 +7,27 @@ struct MiniRecord: View {
     let angle: Double
     let diameter: CGFloat
     var artworkLabel = true
+    /// Picks the coloured pressing's style, as on the deck.
+    var title = ""
 
     private static let labelColor = Color(red: 0.14, green: 0.08, blue: 0.07)
     private static let accent = Color(red: 0.98, green: 0.72, blue: 0.55)
 
     var body: some View {
+        PressingReader(source: .image(artwork), title: title) { disc($0) }
+    }
+
+    private func disc(_ pressing: VinylPressing?) -> some View {
         ZStack {
             ZStack {
-                Circle()
-                    .fill(RadialGradient(colors: [Color(white: 0.17), Color(white: 0.04)],
-                                         center: .center,
-                                         startRadius: 0, endRadius: diameter / 2))
+                if let pressing {
+                    PressedVinylBody(pressing: pressing, diameter: diameter)
+                } else {
+                    Circle()
+                        .fill(RadialGradient(colors: [Color(white: 0.17), Color(white: 0.04)],
+                                             center: .center,
+                                             startRadius: 0, endRadius: diameter / 2))
+                }
                 ForEach(0..<4, id: \.self) { i in
                     Circle()
                         .stroke(.white.opacity(0.05), lineWidth: 0.6)
@@ -70,10 +80,12 @@ struct SleeveWithRecord: View {
     let artwork: NSImage?
     let angle: Double
     let size: CGFloat
+    var title = ""
 
     var body: some View {
         ZStack(alignment: .leading) {
-            MiniRecord(artwork: artwork, angle: angle, diameter: size * 0.94, artworkLabel: false)
+            MiniRecord(artwork: artwork, angle: angle, diameter: size * 0.94, artworkLabel: false,
+                       title: title)
                 .shadow(color: .black.opacity(0.45), radius: 6, x: 2, y: 3)
                 .offset(x: size * 0.40)
             Group {
