@@ -117,6 +117,18 @@ final class PlayerController {
         }
     }
 
+    /// Back of the sleeve: play a song off the album's tracklist.
+    func playAlbumTrack(videoId: String) {
+        guard Self.isValidVideoId(videoId) else { return }
+        commandTask?.cancel()
+        commandTask = Task { [bridge, weak self] in
+            await bridge.play(videoId: videoId)
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+        }
+    }
+
     // MARK: Queue (the deck's crate of upcoming records)
 
     private var queueTask: Task<Void, Never>?
@@ -335,6 +347,7 @@ final class PlayerController {
         switch result {
         case .ok(let snapshot):
             state.isReady = true
+            let previousTrack = state.trackID
             state.title = snapshot.title
             state.artist = snapshot.artist
             state.isPlaying = snapshot.isPlaying
@@ -345,9 +358,17 @@ final class PlayerController {
             updateArtwork(with: artwork)
             updateActivity(playing: snapshot.isPlaying)
             nowPlaying.update(title: snapshot.title, artist: snapshot.artist, playing: snapshot.isPlaying)
+            let videoId = snapshot.title.isEmpty ? nil : trustedVideoId(snapshot)
+            // A momentarily unconfirmed ID doesn't unset the song's own;
+            // a new song does.
+            if let videoId {
+                state.videoId = videoId
+            } else if state.trackID != previousTrack {
+                state.videoId = nil
+            }
             if !snapshot.title.isEmpty {
                 history.record(title: snapshot.title, artist: snapshot.artist,
-                               videoId: trustedVideoId(snapshot),
+                               videoId: videoId,
                                artworkURL: Self.upgradedArtworkURL(artwork))
             }
             if lyricsEnabled, state.hasTrack,
@@ -359,6 +380,7 @@ final class PlayerController {
             state.isReady = false
             state.title = ""
             state.artist = ""
+            state.videoId = nil
             state.artworkURL = nil
             state.artwork = nil
             state.isPlaying = false
