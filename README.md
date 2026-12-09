@@ -32,6 +32,12 @@ running underneath, so the music never stops.
 - **The crate**: every track you play stacks a sleeve; click one to spin it
   again — it replays that exact song directly. Plus a "search…" box that
   flips to YouTube Music's search results so you can pick what to play.
+- **Back of the sleeve**: click the deck's sleeve to flip it over and read
+  the back cover: the album the song comes from, its tracklist split into
+  side A and side B, the playing song marked. Click a track to play it. The
+  album is looked up only when you flip the sleeve, by asking YouTube Music
+  (its own web API, anonymously; only the song's ID is sent) which album the
+  song belongs to.
 - **Up next crate**: the deck's **Up next** button opens YouTube Music's
   queue (autoplay included) as a record bin seen from above. Scroll (or
   ↑/↓) to flip through: flipped records tip toward you backs-up, the open
@@ -98,7 +104,7 @@ Render the deck headlessly (no window shown) with fake state:
 ```bash
 open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
-# other views: --env VINYL33_SNAPSHOT_VIEW=queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+# other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
 ```
 
 ## Notes

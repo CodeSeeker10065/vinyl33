@@ -17,6 +17,8 @@ struct VinylView: View {
     var initialShowQueue = false  // snapshot/debug hook
     var initialQueuePull: CrateModel.Pull = .none // snapshot/debug hook
     var initialDrop: RecordDrop? // snapshot/debug hook
+    var initialSleeveFlipped = false // snapshot/debug hook
+    var initialAlbumBack: AlbumBackModel? // snapshot/debug hook
 
     @State private var spin = SpinModel()
     @State private var dragFraction: Double?
@@ -24,6 +26,9 @@ struct VinylView: View {
     @State private var showQueue = false
     /// A record taken from the queue crate on its way onto the turntable.
     @State private var drop: RecordDrop?
+    /// The sleeve shows its back (kept across songs).
+    @State private var sleeveFlipped = false
+    @State private var albumBack = AlbumBackModel()
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
@@ -37,6 +42,7 @@ struct VinylView: View {
         .onAppear {
             if initialShowLyrics { showLyrics = true }
             if initialShowQueue { showQueue = true }
+            if initialSleeveFlipped { sleeveFlipped = true }
         }
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)
@@ -60,6 +66,8 @@ struct VinylView: View {
                               previousArtwork: state.artwork)
         self.drop = drop
         withAnimation(.easeInOut(duration: 0.35)) { showQueue = false }
+        // The flight lands showing a front cover: turn the deck's to match.
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.82)) { sleeveFlipped = false }
         Task { @MainActor in
             // One frame at the crate's spot first, then up in front of you.
             try? await Task.sleep(for: .milliseconds(30))
@@ -217,7 +225,13 @@ struct VinylView: View {
                         .position(sleeveCenter)
                         .transition(.opacity)
                 } else {
-                    AlbumSleeve(artwork: state.artwork, size: sleeveSize)
+                    FlippingSleeve(flipped: $sleeveFlipped) {
+                        AlbumSleeve(artwork: state.artwork, size: sleeveSize)
+                    } back: {
+                        DeckSleeveBack(state: state, model: initialAlbumBack ?? albumBack,
+                                       commands: commands, size: sleeveSize,
+                                       shown: sleeveFlipped)
+                    }
                         .modifier(LiftedOff(lifted: deckCleared))
                         .position(sleeveCenter)
                         .transition(.opacity)

@@ -9,6 +9,9 @@ final class PlayerState {
 
     var title = ""
     var artist = ""
+    /// The playing song's YouTube video ID, once it provably belongs to the
+    /// title (nil for a moment on every song change).
+    var videoId: String?
     var artworkURL: URL?
     var artwork: NSImage?
     var isPlaying = false

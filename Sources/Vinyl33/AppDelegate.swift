@@ -145,8 +145,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fakeState.queueLoaded = true
         ColoredVinylDebug.prepare(fakeState)
 
-        // VINYL33_SNAPSHOT_VIEW = deck (default) | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+        // The back of the sleeve, with its album filled in (no network).
+        fakeState.videoId = "fakeLover01"
+        let fakeAlbumBack = AlbumBackModel()
+        let fakeTracks = [
+            ("Intro: Pressing Play", "1:12"), ("Midnight Static", "3:41"),
+            ("Less than a Lover", "5:32"), ("Ribbon", "2:58"),
+            ("Glass Houses (2004 Remaster)", "3:20"),
+            ("Everything I Said on the Way Home Tonight", "4:47"),
+            ("Satellite", "3:05"), ("Slow Burn", "3:33"), ("Velvet", "2:41"),
+            ("Cherry Wine", "3:58"), ("Flip Side", "4:02"), ("Paper Moon", "3:16"),
+            ("Afterglow", "4:25"), ("Outro: Run-out Groove", "1:48"),
+        ]
+        fakeAlbumBack.preset(Album(
+            id: "MPREb_7kQx2LmZp9R", title: "Midnight Pressings", artist: "JENNIE",
+            meta: ["Album", "2025", "14 songs", "48 minutes"],
+            tracks: fakeTracks.enumerated().map { index, track in
+                AlbumTrack(title: track.0, duration: track.1,
+                           videoId: index == 2 ? "fakeLover01" : "fakeTrack\(index)")
+            }), for: "fakeLover01")
+        fakeAlbumBack.preset(nil, for: "fakeSingle01")
+
+        // VINYL33_SNAPSHOT_VIEW = deck (default) | deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
         let view = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_VIEW"] ?? "deck"
+        if view == "deck-back-single" { fakeState.videoId = "fakeSingle01" }
         let fakeModes = DisplayModeController(state: fakeState, commands: fakeController,
                                               mainWindow: nil,
                                               miniShowsLyrics: view == "mini-lyrics")
@@ -187,11 +209,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                      onChangeMode: { _ in },
                                      initialShowQueue: view.hasPrefix("queue"),
                                      initialQueuePull: view == "queue-out" ? .out
-                                         : view == "queue-move" ? .holding : .none))
+                                         : view == "queue-move" ? .holding : .none,
+                                     initialSleeveFlipped: view.hasPrefix("deck-back"),
+                                     initialAlbumBack: fakeAlbumBack))
             size = CGSize(width: 1120, height: 700)
         }
         let hosting = NSHostingView(rootView: root)
-        if view == "deck" || view.hasPrefix("queue"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
+        if view.hasPrefix("deck") || view.hasPrefix("queue"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
             let parts = raw.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
         }

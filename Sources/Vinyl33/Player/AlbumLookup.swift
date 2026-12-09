@@ -1,0 +1,258 @@
+import Foundation
+import Observation
+
+/// One song on the back of a sleeve.
+struct AlbumTrack: Equatable, Sendable {
+    var title: String
+    var duration: String
+    /// nil for a track YouTube Music lists but can't play here.
+    var videoId: String?
+}
+
+/// The album a song belongs to, as printed on the back of its sleeve.
+struct Album: Equatable, Sendable {
+    var id: String
+    var title: String
+    var artist: String
+    /// "Album", "1977", "11 songs", "40 minutes" — in YTM's own order.
+    var meta: [String]
+    var tracks: [AlbumTrack]
+
+    /// Where a song sits in the tracklist: by video, else by its title
+    /// (the album's copy of a song can be a different upload of it — YTM
+    /// even lists live videos as album tracks). A title match also needs
+    /// the artist to agree, so a cover version doesn't land on this album.
+    func trackIndex(videoId: String?, title: String, artist: String? = nil) -> Int? {
+        if let videoId, let index = tracks.firstIndex(where: { $0.videoId == videoId }) {
+            return index
+        }
+        let wanted = Self.plainTitle(title)
+        guard !wanted.isEmpty else { return nil }
+        if let artist {
+            let mine = self.artist.lowercased(), theirs = artist.lowercased()
+            guard !theirs.isEmpty, mine.contains(theirs) || theirs.contains(mine) else { return nil }
+        }
+        return tracks.firstIndex { Self.plainTitle($0.title) == wanted }
+    }
+
+    /// "Dreams (2004 Remaster)" → "dreams", for matching.
+    private static func plainTitle(_ title: String) -> String {
+        title.replacingOccurrences(of: #"\s*[\(\[].*$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+            .lowercased()
+    }
+}
+
+/// Song → album → tracklist, from YouTube Music's own web API (the same
+/// anonymous calls music.youtube.com makes; no sign-in, no cookies). The
+/// only thing sent is the video ID, then the album's ID.
+enum AlbumLookup {
+    enum LookupError: Error { case network, badResponse }
+
+    /// The album's browse ID ("MPREb_…") for a song; nil when the song has
+    /// none (a music video, an upload, a single with no album).
+    static func albumId(forVideoId videoId: String) async throws -> String? {
+        let json = try await post("next", ["videoId": videoId, "isAudioOnly": true])
+        return parseAlbumId(json, videoId: videoId)
+    }
+
+    /// The album's header and tracklist; nil if the page has no header.
+    static func album(browseId: String) async throws -> Album? {
+        let json = try await post("browse", ["browseId": browseId])
+        return parseAlbum(json, browseId: browseId)
+    }
+
+    private static func post(_ endpoint: String, _ fields: [String: Any]) async throws -> Any {
+        guard let url = URL(string: "https://music.youtube.com/youtubei/v1/\(endpoint)?prettyPrint=false")
+        else { throw LookupError.badResponse }
+        var body = fields
+        body["context"] = ["client": ["clientName": "WEB_REMIX",
+                                      "clientVersion": "1.20241211.01.00",
+                                      "hl": "en"]]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 8
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://music.youtube.com", forHTTPHeaderField: "Origin")
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw LookupError.network
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) else {
+            throw LookupError.badResponse
+        }
+        return json
+    }
+
+    // MARK: Parsing (YTM's nesting drifts, so search rather than walk paths)
+
+    /// The album linked from this song's own entry in the up-next panel —
+    /// never from a neighbouring song's.
+    static func parseAlbumId(_ json: Any, videoId: String) -> String? {
+        let renderers = collect("playlistPanelVideoRenderer", in: json)
+        guard let song = renderers.first(where: { $0["videoId"] as? String == videoId })
+        else { return nil }
+        // Prefer the byline link YTM marks as an album page…
+        for endpoint in collect("browseEndpoint", in: song) {
+            let configs = endpoint["browseEndpointContextSupportedConfigs"] as? [String: Any]
+            let music = configs?["browseEndpointContextMusicConfig"] as? [String: Any]
+            let type = music?["pageType"] as? String
+            if type == "MUSIC_PAGE_TYPE_ALBUM", let id = endpoint["browseId"] as? String,
+               id.hasPrefix("MPREb_") {
+                return id
+            }
+        }
+        // …else any album ID under this song's renderer.
+        return firstString(in: song) { $0.hasPrefix("MPREb_") }
+    }
+
+    static func parseAlbum(_ json: Any, browseId: String) -> Album? {
+        guard let header = collect("musicResponsiveHeaderRenderer", in: json).first else { return nil }
+        let title = runsText(header["title"])
+        guard !title.isEmpty else { return nil }
+        let parts = { (key: String) in
+            runsText(header[key]).components(separatedBy: "•")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+        }
+        let subtitle = parts("subtitle")         // Album • 1977
+        let second = parts("secondSubtitle")     // 11 songs • 40 minutes
+        var artist = runsText(header["straplineTextOne"])
+        if artist.isEmpty, subtitle.count > 2 { artist = subtitle[1] } // older layout
+
+        let tracks = collect("musicResponsiveListItemRenderer", in: json).compactMap { item -> AlbumTrack? in
+            let flex = (item["flexColumns"] as? [Any])?.first as? [String: Any]
+            let flexText = (flex?["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])?["text"]
+            let name = runsText(flexText)
+            guard !name.isEmpty else { return nil }
+            let fixed = (item["fixedColumns"] as? [Any])?.first as? [String: Any]
+            let fixedText = (fixed?["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any])?["text"]
+            let videoId = (item["playlistItemData"] as? [String: Any])?["videoId"] as? String
+            return AlbumTrack(title: name, duration: runsText(fixedText), videoId: videoId)
+        }
+        return Album(id: browseId, title: title, artist: artist,
+                     meta: [subtitle.first, subtitle.count > 1 ? subtitle.last : nil].compactMap { $0 } + second,
+                     tracks: tracks)
+    }
+
+    private static func runsText(_ node: Any?) -> String {
+        guard let runs = (node as? [String: Any])?["runs"] as? [Any] else { return "" }
+        return runs.compactMap { ($0 as? [String: Any])?["text"] as? String }.joined()
+    }
+
+    /// Every object stored under `key`, anywhere below `node`, in order.
+    private static func collect(_ key: String, in node: Any) -> [[String: Any]] {
+        var found: [[String: Any]] = []
+        func walk(_ node: Any) {
+            if let dict = node as? [String: Any] {
+                if let hit = dict[key] as? [String: Any] { found.append(hit) }
+                for value in dict.values { walk(value) }
+            } else if let array = node as? [Any] {
+                array.forEach(walk)
+            }
+        }
+        walk(node)
+        return found
+    }
+
+    private static func firstString(in node: Any, where match: (String) -> Bool) -> String? {
+        if let string = node as? String { return match(string) ? string : nil }
+        if let array = node as? [Any] {
+            for value in array { if let hit = firstString(in: value, where: match) { return hit } }
+        }
+        if let dict = node as? [String: Any] {
+            // Sorted keys: dictionary order is random, the answer shouldn't be.
+            for key in dict.keys.sorted() {
+                if let hit = firstString(in: dict[key]!, where: match) { return hit }
+            }
+        }
+        return nil
+    }
+}
+
+/// What the back of the deck's sleeve shows, for the song playing now.
+/// Looked up only once someone turns the sleeve over; both steps cached.
+@MainActor
+@Observable
+final class AlbumBackModel {
+    enum Status: Equatable {
+        case idle, loading, loaded(Album), noAlbum, failed
+    }
+
+    private(set) var status: Status = .idle
+    /// The song `status` belongs to.
+    private(set) var videoId: String?
+    /// The album last shown. Playing on through it (its tracklist, Up
+    /// next, the album page) keeps it on the back, without asking again —
+    /// some album tracks don't name their album when asked on their own.
+    private(set) var lastAlbum: Album?
+
+    /// videoId → album ID (nil: the song has no album).
+    @ObservationIgnored private var albumIds: [String: String?] = [:]
+    @ObservationIgnored private var albums: [String: Album] = [:]
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    /// Show this song's album (nil: the song isn't known yet).
+    func load(videoId: String?, title: String, artist: String) {
+        guard videoId != self.videoId || status == .failed || status == .idle else { return }
+        task?.cancel() // a lookup for the previous song is no use now
+        self.videoId = videoId
+        guard let videoId, PlayerController.isValidVideoId(videoId) else {
+            status = .idle
+            return
+        }
+        if let album = lastAlbum, album.trackIndex(videoId: videoId, title: title, artist: artist) != nil {
+            albumIds[videoId] = .some(album.id)
+            status = .loaded(album)
+            return
+        }
+        if let cached = albumIds[videoId] {
+            if let albumId = cached, let album = albums[albumId] {
+                lastAlbum = album
+                status = .loaded(album)
+                return
+            }
+            if cached == nil { status = .noAlbum; return }
+        }
+        status = .loading
+        task = Task { [weak self] in
+            let result: Status
+            do {
+                let albumId: String?
+                if let cached = self?.albumIds[videoId] {
+                    albumId = cached
+                } else {
+                    albumId = try await AlbumLookup.albumId(forVideoId: videoId)
+                    self?.albumIds[videoId] = .some(albumId)
+                }
+                if let albumId {
+                    if let album = try await AlbumLookup.album(browseId: albumId) {
+                        self?.albums[albumId] = album
+                        result = .loaded(album)
+                    } else {
+                        result = .failed
+                    }
+                } else {
+                    result = .noAlbum
+                }
+            } catch {
+                result = .failed // not cached: the next flip tries again
+            }
+            guard let self, !Task.isCancelled, self.videoId == videoId else { return }
+            if case .loaded(let album) = result { self.lastAlbum = album }
+            self.status = result
+        }
+    }
+
+    /// Snapshot/debug: what this song's back says, without the network.
+    func preset(_ album: Album?, for videoId: String) {
+        albumIds[videoId] = .some(album?.id)
+        if let album { albums[album.id] = album }
+    }
+}
