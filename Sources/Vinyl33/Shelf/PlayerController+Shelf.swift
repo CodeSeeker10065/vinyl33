@@ -34,8 +34,10 @@ extension PlayerController {
                 return
             }
             let song = tracks[track]
+            // Albums kept before track types were saved: their tracks are
+            // the songs (ATV), which is what the bridge assumes.
             playSong(title: song.title, artist: song.artist, videoId: song.videoId,
-                     playlistId: record.playlistId)
+                     playlistId: record.playlistId, videoType: song.videoType)
         case .mixtape:
             startMixtape(record, at: track)
         }

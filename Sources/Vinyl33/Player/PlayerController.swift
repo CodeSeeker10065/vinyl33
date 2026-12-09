@@ -108,7 +108,7 @@ final class PlayerController {
     /// Play this exact song (the crate, the shelf). Without a video ID it's
     /// looked up once from YTM's search results; `resolved` gets to keep it.
     func playSong(title: String, artist: String, videoId knownId: String?,
-                  playlistId: String? = nil, keepMixtape: Bool = false,
+                  playlistId: String? = nil, videoType: String? = nil, keepMixtape: Bool = false,
                   resolved: @escaping @MainActor (String) -> Void = { _ in }) {
         if !keepMixtape { mixtape = nil }
         // Works with nothing playing too — that's when the crate matters most.
@@ -127,7 +127,8 @@ final class PlayerController {
                 return
             }
             await bridge.play(videoId: videoId,
-                              playlistId: playlistId.flatMap { Self.isValidListId($0) ? $0 : nil })
+                              playlistId: playlistId.flatMap { Self.isValidListId($0) ? $0 : nil },
+                              videoType: videoType.flatMap { Self.isValidVideoType($0) ? $0 : nil })
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             await self?.tick()
@@ -245,6 +246,11 @@ final class PlayerController {
     /// Video IDs are spliced into page scripts, so only accept the real shape.
     static func isValidVideoId(_ id: String) -> Bool {
         id.range(of: #"^[A-Za-z0-9_-]{6,20}$"#, options: .regularExpression) != nil
+    }
+
+    /// "MUSIC_VIDEO_TYPE_ATV" and its kin (spliced into page scripts too).
+    static func isValidVideoType(_ type: String) -> Bool {
+        type.range(of: #"^MUSIC_VIDEO_TYPE_[A-Z_]{2,20}$"#, options: .regularExpression) != nil
     }
 
     /// Playlist IDs too (an album's "OLAK5uy_…" is long).

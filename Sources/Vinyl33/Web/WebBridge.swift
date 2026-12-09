@@ -56,9 +56,10 @@ final class WebBridge {
 
     /// Crate replay: play this exact video. Tries YTM's in-app router
     /// first (no page reload); falls back to loading the watch page.
-    func play(videoId: String, playlistId: String? = nil) async {
+    func play(videoId: String, playlistId: String? = nil, videoType: String? = nil) async {
         if let playlistId {
-            _ = await eval(YTMusicJS.softPlay(videoId: videoId, playlistId: playlistId))
+            _ = await eval(YTMusicJS.softPlay(videoId: videoId, playlistId: playlistId,
+                                              videoType: videoType ?? "MUSIC_VIDEO_TYPE_ATV"))
         } else {
             _ = await eval(YTMusicJS.softPlay(videoId: videoId))
         }

@@ -45,7 +45,13 @@ struct ShelfView: View {
                         .allowsHitTesting(false)
                 }
 
-                hoverTile(cabinet)
+                hoverSwing(cabinet)
+                    .allowsHitTesting(false)
+                    .zIndex(5)
+
+                caption
+                    .frame(width: cabinet.interior.width - 40)
+                    .position(x: cabinet.interior.midX, y: cabinet.captionY)
                     .allowsHitTesting(false)
 
                 if let record = model.pulled {
@@ -205,10 +211,13 @@ struct ShelfView: View {
         let center = CGPoint(x: left + side / 2, y: size.height * 0.5)
         // Over the shelf, between it and the record in your hands;
         // click it to put the record back.
+        // Explicit z-order: leaving, a view without one is drawn under its
+        // siblings (behind the cabinet), and the put-back is never seen.
         Color.black.opacity(0.86)
             .contentShape(Rectangle())
             .onTapGesture { model.putBack() }
             .transition(.opacity)
+            .zIndex(10)
 
         // Rises out of its slot and turns to face you; put back, it turns
         // edge-on and drops back down into the slot.
@@ -217,12 +226,14 @@ struct ShelfView: View {
             .transition(.modifier(
                 active: TakenOff(progress: 0, slot: model.pullSlot, center: center, side: side),
                 identity: TakenOff(progress: 1, slot: model.pullSlot, center: center, side: side)))
+            .zIndex(12)
 
         details(record)
             .frame(width: detailsWidth, alignment: .leading)
             .position(x: left + side * (1 + RecordFace.vinylSlide) + 44 + detailsWidth / 2,
                       y: center.y)
             .transition(.opacity.combined(with: .offset(x: 24)))
+            .zIndex(11)
     }
 
     private func details(_ record: ShelfRecord) -> some View {
@@ -342,36 +353,56 @@ struct ShelfView: View {
         .buttonStyle(.plain)
     }
 
-    /// The hovered record's cover, popped out beside its spine (on the
-    /// side with room), with the title and artist in full.
+    /// The hovered record, pulled forward out of the row and swung open on
+    /// its spine like a door, so you see its cover at an angle (on the side
+    /// with room).
     @ViewBuilder
-    private func hoverTile(_ cabinet: ShelfCabinet) -> some View {
+    private func hoverSwing(_ cabinet: ShelfCabinet) -> some View {
         if model.pulled == nil, let id = model.hovered,
            let record = store.records.first(where: { $0.id == id }),
            let slot = model.hoveredSlot {
-            let side = min(max(cabinet.spineHeight * 0.42, 116), 160)
-            let width = side + 16
-            let inner = cabinet.interior
-            let right = slot.maxX + 12 + width <= inner.maxX - 6
-            let x = right ? slot.maxX + 12 + width / 2 : slot.minX - 12 - width / 2
-            let y = min(max(slot.minY + slot.height * 0.42, inner.minY + 70 + side / 2),
-                        cabinet.spineBase - side / 2 - 30)
-            HoverTile(record: record, side: side, fromLeft: right)
-                .frame(width: width)
-                .position(x: min(max(x, inner.minX + width / 2 + 4), inner.maxX - width / 2 - 4), y: y)
-                .animation(.spring(response: 0.3, dampingFraction: 0.85), value: id)
-                .transition(.asymmetric(
-                    insertion: .modifier(active: TileTurn(progress: 0, fromLeft: right),
-                                         identity: TileTurn(progress: 1, fromLeft: right))
-                        .animation(.spring(response: 0.32, dampingFraction: 0.8)),
-                    removal: .opacity.animation(.easeOut(duration: 0.12))))
+            let side = slot.height
+            let reach = side * cos(SwungOut.angle * .pi / 180) + 12
+            let right = slot.maxX + reach <= cabinet.interior.maxX - 4
+                || slot.minX - reach < cabinet.interior.minX
+            let lift = max(slot.height * 0.06, 14)
+            // Hinged on the spine's outer edge.
+            let hinge = CGPoint(x: right ? slot.maxX : slot.minX, y: slot.midY - lift)
+            SwungRecord(record: record, side: side, opensRight: right)
+                .frame(width: side, height: side)
+                .modifier(SwungOut(progress: 1, opensRight: right, hinge: hinge, side: side))
+                .id(id)
+                .transition(.modifier(active: SwungOut(progress: 0, opensRight: right, hinge: hinge, side: side),
+                                      identity: SwungOut(progress: 1, opensRight: right, hinge: hinge, side: side))
+                    .animation(.spring(response: 0.38, dampingFraction: 0.78)))
+                .zIndex(5) // leaving, it must stay over the cabinet (see pulledOut)
+        }
+    }
+
+    /// Under the shelf: the hovered record in full (spines cut titles short).
+    private var caption: some View {
+        let record = store.records.first { $0.id == model.hovered }
+        return Group {
+            if let record, model.pulled == nil {
+                (Text(record.title).font(.system(size: 17, weight: .bold, design: .serif))
+                    .foregroundColor(.white.opacity(0.92))
+                 + Text(record.artist.isEmpty ? "" : "  ·  " + record.artist)
+                    .font(.system(size: 13, design: .serif))
+                    .foregroundColor(.white.opacity(0.55))
+                 + Text(record.countLabel.map { "  ·  " + $0 } ?? "")
+                    .font(.system(size: 12, design: .serif))
+                    .foregroundColor(.white.opacity(0.4)))
+                    .lineLimit(1)
+            } else {
+                Text(" ").font(.system(size: 17))
+            }
         }
     }
 
     private var footer: some View {
         Text(model.pulled != nil ? "⏎ to play · esc or click outside to put it back"
              : store.records.isEmpty ? "esc to close"
-             : "hover a spine to see the record · click to pull it out · scroll for more · esc to close")
+             : "hover a spine to see its cover · click to pull it out · scroll for more · esc to close")
             .foregroundStyle(.white.opacity(0.32))
             .font(.system(size: 10, weight: .medium))
             .kerning(0.4)
@@ -585,6 +616,8 @@ struct ShelfCabinet {
         let x0 = max(size.width * 0.04, 26) + Self.side
         interior = CGRect(x: x0, y: ceiling, width: size.width - 2 * x0, height: spineBase - ceiling)
     }
+
+    var captionY: CGFloat { spineBase + Self.board + 30 }
 
 }
 
@@ -1042,60 +1075,53 @@ private struct Discarded: ViewModifier {
     }
 }
 
-/// The hovered record's cover, turned out to face you, with its title and
-/// artist in full under it.
-private struct HoverTile: View {
+/// A hovered record as it swings out: the sleeve's front, the vinyl
+/// showing a little past its open edge, like one tipped out of the row.
+private struct SwungRecord: View {
     let record: ShelfRecord
     let side: CGFloat
-    /// Popped out to the spine's right (it turns out from its left edge).
-    let fromLeft: Bool
+    let opensRight: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        ZStack {
+            VinylDisc(item: record.record, diameter: side * 0.94)
+                .offset(x: (opensRight ? 1 : -1) * side * 0.1)
             SleeveFront(item: record.record, size: side)
-                .clipShape(RoundedRectangle(cornerRadius: 2))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(record.title)
-                    .font(.system(size: 12.5, weight: .bold, design: .serif))
-                    .foregroundStyle(.white.opacity(0.95))
-                    .lineLimit(2)
-                if !record.artist.isEmpty {
-                    Text(record.artist)
-                        .font(.system(size: 11, design: .serif))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(1)
-                }
-                if let count = record.countLabel {
-                    Text(count.uppercased())
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .kerning(1)
-                        .foregroundStyle(.white.opacity(0.45))
-                        .padding(.top, 2)
-                }
-            }
-            .padding(.top, 8)
-            .padding(.horizontal, 2)
+                .overlay(
+                    // The fold at the spine, in shadow.
+                    LinearGradient(colors: [.black.opacity(0.35), .clear],
+                                   startPoint: opensRight ? .leading : .trailing,
+                                   endPoint: opensRight ? UnitPoint(x: 0.12, y: 0.5)
+                                                        : UnitPoint(x: 0.88, y: 0.5)))
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 6)
-            .fill(Color(white: 0.09).opacity(0.96))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.08), lineWidth: 1)))
-        .shadow(color: .black.opacity(0.6), radius: 16, x: 0, y: 10)
+        .frame(width: side, height: side)
     }
 }
 
-/// The tile turning out from edge-on (the side nearest its spine).
-private struct TileTurn: ViewModifier {
+/// Edge-on in the row (progress 0) to swung open toward you on its spine
+/// (1), its free edge nearer you, tipped a touch as a hand would hold it.
+/// It turns about its middle (rotation3DEffect's anchor doesn't hold its
+/// edge still under perspective), and is placed so the spine edge stays on
+/// the hinge.
+private struct SwungOut: ViewModifier {
     let progress: Double
-    let fromLeft: Bool
+    let opensRight: Bool
+    let hinge: CGPoint
+    let side: CGFloat
+
+    /// How far it stays turned away from facing you, fully open.
+    static let angle: Double = 50
 
     func body(content: Content) -> some View {
+        let turn = 88 - (88 - Self.angle) * progress
+        let half = side / 2 * cos(turn * .pi / 180)
         content
-            .rotation3DEffect(.degrees((1 - progress) * (fromLeft ? 70 : -70)),
-                              axis: (x: 0, y: 1, z: 0),
-                              anchor: fromLeft ? .leading : .trailing, perspective: 0.5)
-            .scaleEffect(0.9 + 0.1 * progress, anchor: fromLeft ? .leading : .trailing)
-            .opacity(progress)
+            .rotation3DEffect(.degrees(opensRight ? turn : -turn), axis: (x: 0, y: 1, z: 0),
+                              perspective: 0.18)
+            .rotationEffect(.degrees((opensRight ? -2.5 : 2.5) * progress))
+            .shadow(color: .black.opacity(0.6 * progress), radius: 18, x: opensRight ? 10 : -10, y: 12)
+            .opacity(progress < 0.05 ? progress / 0.05 : 1)
+            .position(x: hinge.x + (opensRight ? half : -half), y: hinge.y)
     }
 }
 

@@ -7,6 +7,9 @@ struct AlbumTrack: Equatable, Sendable {
     var duration: String
     /// nil for a track YouTube Music lists but can't play here.
     var videoId: String?
+    /// "MUSIC_VIDEO_TYPE_ATV" (the song) or a music video's type: YTM has
+    /// to be told which, or it may switch to playing the music videos.
+    var videoType: String? = nil
 }
 
 /// The album a song belongs to, as printed on the back of its sleeve.
@@ -138,7 +141,9 @@ enum AlbumLookup {
             let fixed = (item["fixedColumns"] as? [Any])?.first as? [String: Any]
             let fixedText = (fixed?["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any])?["text"]
             let videoId = (item["playlistItemData"] as? [String: Any])?["videoId"] as? String
-            return AlbumTrack(title: name, duration: runsText(fixedText), videoId: videoId)
+            let videoType = firstString(in: item) { $0.hasPrefix("MUSIC_VIDEO_TYPE_") }
+            return AlbumTrack(title: name, duration: runsText(fixedText), videoId: videoId,
+                              videoType: videoType)
         }
         let cover = firstString(in: header) { $0.hasPrefix("https://lh3.googleusercontent.com/") }
         let playlistId = firstString(in: json) { $0.hasPrefix("OLAK5uy_") }

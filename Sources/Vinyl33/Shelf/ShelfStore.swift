@@ -8,6 +8,8 @@ struct ShelfTrack: Codable, Equatable, Sendable {
     var artist: String
     var videoId: String?
     var duration: String
+    /// An album track's YTM video type (see AlbumTrack.videoType).
+    var videoType: String? = nil
 }
 
 /// What's on the shelf: a song, a whole album, or a mixtape (a copy of
@@ -72,6 +74,16 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
         let mine = self.artist.lowercased(), theirs = artist.lowercased()
         guard !theirs.isEmpty, mine.contains(theirs) || theirs.contains(mine) else { return false }
         return tracks.contains { Album.plainTitle($0.title) == wanted }
+    }
+
+    /// A kept album as the back of the sleeve prints it.
+    var asAlbum: Album? {
+        guard kind == .album, let collectionId, let tracks else { return nil }
+        return Album(id: collectionId, title: title, artist: artist,
+                     meta: ["Album", "\(tracks.count) songs"],
+                     tracks: tracks.map { AlbumTrack(title: $0.title, duration: $0.duration,
+                                                     videoId: $0.videoId, videoType: $0.videoType) },
+                     cover: artworkURL, playlistId: playlistId)
     }
 
     /// "Album · 11 songs", "Mixtape · 24 songs", or nil for a song.

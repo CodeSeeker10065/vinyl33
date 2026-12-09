@@ -62,6 +62,12 @@ struct DeckSleeveBack: View {
            album.trackIndex(videoId: state.videoId, title: state.title, artist: state.artist) != nil {
             return .loaded(album)
         }
+        // On an album the listener kept: that's its album, whatever YTM
+        // says about this particular upload (Keep says "Kept" for it too).
+        if let kept = ShelfStore.shared.album(holding: state.title, artist: state.artist,
+                                               videoId: state.videoId)?.asAlbum {
+            return .loaded(kept)
+        }
         guard let videoId = state.videoId else { return noVideoIdYet ? .failed : .loading }
         guard model.videoId == videoId else { return .loading }
         return model.status == .idle ? .loading : model.status

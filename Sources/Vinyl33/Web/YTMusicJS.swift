@@ -191,8 +191,14 @@ enum YTMusicJS {
 
     /// A song inside a list (an album's), so YTM plays on through the list.
     /// Both IDs must already be validated.
-    static func softPlay(videoId: String, playlistId: String) -> String {
-        navigate(endpoint: "{ watchEndpoint: { videoId: '\(videoId)', playlistId: '\(playlistId)' } }")
+    /// `videoType` says it's the song (ATV) or a music video, as YTM's own
+    /// album buttons do: without it YTM can flip its Song/Video switch to
+    /// Video and play the albums' music videos instead.
+    static func softPlay(videoId: String, playlistId: String, videoType: String) -> String {
+        navigate(endpoint: """
+            { watchEndpoint: { videoId: '\(videoId)', playlistId: '\(playlistId)', \
+            watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: '\(videoType)' } } } }
+            """)
     }
 
     static func hardPlay(videoId: String, playlistId: String) -> String {

@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// Bottom bar, right after the song's name: Keep puts the song on the
-/// shelf (Kept ✓ once it's there); its ▾ also keeps the song's whole album,
-/// or everything in Up next as a mixtape.
+/// Bottom bar, right after the song's name: a little record with ＋ on its
+/// label puts the song on the shelf (✓ once it's there; it gives a spin).
+/// Its ▾, or a right-click, also keeps the song's whole album, or
+/// everything in Up next as a mixtape.
 struct KeepButton: View {
     let state: PlayerState
     let commands: PlayerController
@@ -12,34 +13,30 @@ struct KeepButton: View {
 
     private var store: ShelfStore { ShelfStore.shared }
     @State private var copying = false
+    @State private var spin = 0.0
+    @State private var hovered = false
 
     var body: some View {
         let single = store.record(title: state.title, artist: state.artist, videoId: state.videoId)
         let inAlbum = store.album(holding: state.title, artist: state.artist, videoId: state.videoId)
         let kept = single != nil || inAlbum != nil
-        HStack(spacing: 0) {
+        HStack(spacing: 1) {
             Button {
                 // Inside a kept album it's on the shelf already: nothing to do.
-                if inAlbum == nil { ShelfFlight.shared.toggle(songRecord, from: "sleeve", artwork: state.artwork) }
+                guard inAlbum == nil else { return }
+                if single == nil { withAnimation(.easeOut(duration: 0.6)) { spin += 360 } }
+                ShelfFlight.shared.toggle(songRecord, from: "sleeve", artwork: state.artwork)
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: kept ? "checkmark.circle.fill" : "plus.circle")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(kept ? "Kept" : "Keep")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .padding(.leading, 10)
-                .padding(.trailing, 7)
-                .frame(height: 28)
-                .contentShape(Rectangle())
+                KeepDisc(kept: kept)
+                    .rotationEffect(.degrees(spin))
+                    .scaleEffect(hovered ? 1.08 : 1)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovered)
             }
             .buttonStyle(.plain)
-            .help(inAlbum.map { "On your shelf, in the album \($0.title)" }
-                  ?? (kept ? "On your shelf — click to take it off" : "Keep this song on your shelf"))
-
-            Rectangle()
-                .fill((kept ? Color.black : .white).opacity(0.18))
-                .frame(width: 1, height: 14)
+            .onHover { hovered = $0 }
+            .help(inAlbum.map { "Kept — it's on your shelf in the album \($0.title)" }
+                  ?? (kept ? "Kept on your shelf — click to take it off"
+                           : "Keep this song on your shelf (▾ for its album or Up next)"))
 
             Menu {
                 menuItems(single: single, inAlbum: inAlbum)
@@ -50,15 +47,11 @@ struct KeepButton: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .padding(.leading, 5)
-            .padding(.trailing, 8)
-            .frame(height: 28)
-            .help("Keep the whole album, or Up next as a mixtape")
+            .frame(width: 16, height: 28)
+            .tint(.white.opacity(0.7))
+            .help("Keep its whole album, or Up next as a mixtape")
         }
-        .foregroundStyle(kept ? .black : .white.opacity(0.85))
-        .tint(kept ? .black : .white.opacity(0.85))
-        .background(Capsule().fill(kept ? .white.opacity(0.85) : .white.opacity(0.08)))
-        .animation(.easeInOut(duration: 0.2), value: kept)
+        .contextMenu { menuItems(single: single, inAlbum: inAlbum) }
         .fixedSize()
         // Saved before its video was known: fill it in once it is.
         .onChange(of: state.videoId) { _, videoId in
@@ -99,6 +92,15 @@ struct KeepButton: View {
 
     @ViewBuilder
     private var albumItem: some View {
+        if let kept = store.album(holding: state.title, artist: state.artist, videoId: state.videoId) {
+            Button("Take the album “\(kept.title)” off the shelf") { ShelfFlight.shared.takeOff(kept) }
+        } else {
+            lookedUpAlbumItem
+        }
+    }
+
+    @ViewBuilder
+    private var lookedUpAlbumItem: some View {
         switch albumStatus {
         case .loaded(let album):
             if let shelved = store.album(id: album.id) {
@@ -148,7 +150,8 @@ struct KeepButton: View {
             title: album.title, artist: album.artist, videoId: nil, artworkURL: cover,
             addedAt: .now, kind: .album,
             tracks: album.tracks.map {
-                ShelfTrack(title: $0.title, artist: album.artist, videoId: $0.videoId, duration: $0.duration)
+                ShelfTrack(title: $0.title, artist: album.artist, videoId: $0.videoId, duration: $0.duration,
+                           videoType: $0.videoType)
             },
             collectionId: album.id, playlistId: album.playlistId)
     }
@@ -163,5 +166,35 @@ struct KeepButton: View {
             }
             ShelfFlight.shared.put(mixtape, from: "sleeve", artwork: state.artwork)
         }
+    }
+}
+
+/// The Keep button's face: a little record, its label ＋ (amber) until the
+/// song is kept, then ✓ (white).
+private struct KeepDisc: View {
+    let kept: Bool
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [Color(white: 0.2), Color(white: 0.04)],
+                                     center: .center, startRadius: 0, endRadius: 14))
+            ForEach([0.88, 0.72, 0.58], id: \.self) { ring in
+                Circle()
+                    .stroke(.white.opacity(0.10), lineWidth: 0.6)
+                    .frame(width: 28 * ring, height: 28 * ring)
+            }
+            Circle()
+                .fill(kept ? Color.white : Color(red: 0.98, green: 0.72, blue: 0.55))
+                .frame(width: 13, height: 13)
+            Image(systemName: kept ? "checkmark" : "plus")
+                .font(.system(size: 7, weight: .black))
+                .foregroundStyle(Color(white: 0.08))
+        }
+        .frame(width: 28, height: 28)
+        .overlay(Circle().stroke(.white.opacity(kept ? 0.45 : 0.18), lineWidth: 1))
+        .shadow(color: kept ? .white.opacity(0.25) : .clear, radius: 5)
+        .animation(.easeInOut(duration: 0.2), value: kept)
+        .contentShape(Circle())
     }
 }
