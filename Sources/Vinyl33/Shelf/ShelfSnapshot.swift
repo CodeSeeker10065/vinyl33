@@ -48,17 +48,40 @@ extension ShelfStore {
                         artworkURL: entry.2.isEmpty ? "" : cover(entry.2),
                         addedAt: now.addingTimeInterval(-Double(index) * 86_400 * 3))
         }
+        // An album (taking in a single of it) and a mixtape.
+        let rumours = ["Second Hand News", "Dreams", "Never Going Back Again", "Don't Stop",
+                       "Go Your Own Way", "Songbird", "The Chain", "You Make Loving Fun",
+                       "I Don't Want to Know", "Oh Daddy", "Gold Dust Woman"]
+        records.append(ShelfRecord(
+            title: "Rumours", artist: "Fleetwood Mac", videoId: nil, artworkURL: cover("Animals/Parrot"),
+            addedAt: now.addingTimeInterval(-3_600), kind: .album,
+            tracks: rumours.enumerated().map { i, name in
+                ShelfTrack(title: name, artist: "Fleetwood Mac", videoId: "rumours\(i)",
+                           duration: "\(2 + i % 3):\(10 + i * 4)")
+            },
+            collectionId: "MPREb_fakeRumours", playlistId: "OLAK5uy_fakeRumours"))
+        records.removeAll { $0.title == "Dreams" } // filed inside the album
+        records.append(ShelfRecord(
+            title: "Late night drive", artist: "", videoId: nil, artworkURL: cover("Nature/Earth"),
+            addedAt: now.addingTimeInterval(-7_200), kind: .mixtape,
+            tracks: list.prefix(14).map { ShelfTrack(title: $0.0, artist: $0.1, videoId: nil, duration: "3:30") },
+            collectionId: "fake-mixtape"))
         for record in records where !record.artworkURL.isEmpty {
             SpinePalette.shared.prime(fileURL: record.paletteURL)
         }
         switch view {
-        case "shelf", "shelf-out", "shelf-recent": break
+        case "shelf", "shelf-out", "shelf-recent", "shelf-album-out", "shelf-mixtape-out": break
         case "deck-shelved":
             records = [ShelfRecord(title: title, artist: artist, videoId: nil, artworkURL: "",
                                    addedAt: now)]
         default: records = []
         }
         shared.stage(records, order: view == "shelf-recent" ? .recent : .artist)
-        return view == "shelf-out" ? records.first { $0.artist == "JENNIE" }?.id : nil
+        switch view {
+        case "shelf-out": return records.first { $0.artist == "JENNIE" }?.id
+        case "shelf-album-out": return records.first { $0.kind == .album }?.id
+        case "shelf-mixtape-out": return records.first { $0.kind == .mixtape }?.id
+        default: return nil
+        }
     }
 }

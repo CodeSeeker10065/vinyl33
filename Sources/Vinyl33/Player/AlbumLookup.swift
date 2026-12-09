@@ -17,6 +17,10 @@ struct Album: Equatable, Sendable {
     /// "Album", "1977", "11 songs", "40 minutes" — in YTM's own order.
     var meta: [String]
     var tracks: [AlbumTrack]
+    /// The album's own cover (as the page gives it: upgrade before use).
+    var cover: String? = nil
+    /// Its play-in-order list ("OLAK5uy_…"): YTM plays the album from it.
+    var playlistId: String? = nil
 
     /// Where a song sits in the tracklist: by video, else by its title
     /// (the album's copy of a song can be a different upload of it — YTM
@@ -36,7 +40,7 @@ struct Album: Equatable, Sendable {
     }
 
     /// "Dreams (2004 Remaster)" → "dreams", for matching.
-    private static func plainTitle(_ title: String) -> String {
+    static func plainTitle(_ title: String) -> String {
         title.replacingOccurrences(of: #"\s*[\(\[].*$"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
             .lowercased()
@@ -136,9 +140,13 @@ enum AlbumLookup {
             let videoId = (item["playlistItemData"] as? [String: Any])?["videoId"] as? String
             return AlbumTrack(title: name, duration: runsText(fixedText), videoId: videoId)
         }
+        let cover = firstString(in: header) { $0.hasPrefix("https://lh3.googleusercontent.com/") }
+        let playlistId = firstString(in: json) { $0.hasPrefix("OLAK5uy_") }
         return Album(id: browseId, title: title, artist: artist,
                      meta: [subtitle.first, subtitle.count > 1 ? subtitle.last : nil].compactMap { $0 } + second,
-                     tracks: tracks)
+                     tracks: tracks,
+                     cover: cover,
+                     playlistId: playlistId)
     }
 
     private static func runsText(_ node: Any?) -> String {

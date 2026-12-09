@@ -226,8 +226,9 @@ struct ShelfView: View {
     }
 
     private func details(_ record: ShelfRecord) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(store.sortOrder == .artist ? "FROM THE SHELF · \(record.letter)" : "FROM THE SHELF")
+        let kind = record.kind == .album ? " · ALBUM" : record.kind == .mixtape ? " · MIXTAPE" : ""
+        return VStack(alignment: .leading, spacing: 10) {
+            Text((store.sortOrder == .artist ? "FROM THE SHELF · \(record.letter)" : "FROM THE SHELF") + kind)
                 .font(.system(size: 10, weight: .heavy, design: .monospaced))
                 .kerning(2)
                 .foregroundStyle(.white.opacity(0.4))
@@ -242,12 +243,20 @@ struct ShelfView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(2)
             }
-            Text("ADDED " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year()).uppercased())
+            Text(([record.countLabel?.uppercased()].compactMap { $0 }
+                  + ["ADDED " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year()).uppercased()])
+                    .joined(separator: " · "))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .kerning(1.5)
                 .foregroundStyle(.white.opacity(0.45))
+            if let tracks = record.tracks, !tracks.isEmpty {
+                tracklist(tracks)
+            }
             HStack(spacing: 10) {
-                ShelfPill(title: "Play", symbol: "play.fill", primary: true) { model.play() }
+                ShelfPill(title: record.isSong ? "Play" : "Play from the top", symbol: "play.fill",
+                          primary: true) { model.play() }
                 ShelfPill(title: "Put back", symbol: nil, primary: false) { model.putBack() }
             }
             .padding(.top, 8)
@@ -261,6 +270,22 @@ struct ShelfView: View {
             .buttonStyle(.plain)
             .padding(.top, 2)
         }
+    }
+
+    /// An album's or mixtape's songs; click one to play from there.
+    private func tracklist(_ tracks: [ShelfTrack]) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
+                    TrackLine(number: index + 1, track: track,
+                              showArtist: model.pulled?.kind == .mixtape) {
+                        model.play(track: index)
+                    }
+                }
+            }
+        }
+        .frame(height: min(CGFloat(tracks.count) * 24, 9 * 24))
+        .padding(.vertical, 2)
     }
 
     // MARK: Chrome
@@ -441,9 +466,9 @@ final class ShelfModel {
 
     /// Play it (straight from its video, or found through search), and back
     /// to the deck.
-    func play() {
+    func play(track: Int = 0) {
         guard let record = pulled else { return }
-        commands.playFromShelf(record)
+        commands.playFromShelf(record, track: track)
         onClose()
     }
 
@@ -508,7 +533,9 @@ final class ShelfModel {
         case .scrollWheel:
             // The bottom bar keeps its own scrolling.
             guard event.locationInWindow.y > 88 else { return false }
-            if pulled != nil { return true } // the shelf stays put meanwhile
+            // The shelf stays put meanwhile; an album's or mixtape's
+            // tracklist still scrolls.
+            if let pulled { return pulled.isSong }
             return scrollSideways(event)
         default:
             return false
@@ -679,7 +706,9 @@ private struct SpineView: View {
     /// Singles, doubles, gatefolds: not every spine is as thick.
     static func thickness(_ record: ShelfRecord, height: CGFloat) -> CGFloat {
         let widths: [CGFloat] = [24, 26, 26, 28, 25, 32, 27]
-        return (widths[record.seed % widths.count] * max(min(height / 340, 1.15), 0.8)).rounded()
+        // An album is a fatter sleeve (a gatefold); a mixtape a little too.
+        let kind: CGFloat = record.kind == .album ? 1.45 : record.kind == .mixtape ? 1.2 : 1
+        return (widths[record.seed % widths.count] * kind * max(min(height / 340, 1.15), 0.8)).rounded()
     }
 
     var body: some View {
@@ -713,11 +742,32 @@ private struct SpineView: View {
     }
 
     private func card(width: CGFloat, height: CGFloat) -> some View {
+        let mixtape = record.kind == .mixtape
         let color = spineColor
-        let ink = color.isLight ? Color(white: 0.07).opacity(0.85) : Color.white.opacity(0.9)
+        // A mixtape is a home-made sleeve: plain card, written on, with a
+        // strip of its first cover's colour down each edge.
+        let ink = mixtape || color.isLight ? Color(white: 0.07).opacity(0.85) : Color.white.opacity(0.9)
         let fontSize = min(width * 0.5, 14)
         return ZStack {
-            Color(nsColor: color.nsColor)
+            if mixtape {
+                Color(red: 0.88, green: 0.84, blue: 0.74)
+                HStack(spacing: 0) {
+                    Color(nsColor: color.nsColor).frame(width: 3)
+                    Spacer(minLength: 0)
+                    Color(nsColor: color.nsColor).frame(width: 3)
+                }
+            } else {
+                Color(nsColor: color.nsColor)
+            }
+            if record.kind == .album {
+                // The gatefold: a second fold line down the spine.
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Rectangle().fill(.black.opacity(0.22)).frame(width: 1)
+                    Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                    Spacer(minLength: 0).frame(width: width * 0.3)
+                }
+            }
             // The fold: rounded at the edges, a highlight just in from the left.
             LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0),
                                    .init(color: .white.opacity(0.13), location: 0.16),
@@ -742,15 +792,17 @@ private struct SpineView: View {
     private func lettering(ink: Color, fontSize: CGFloat, width: CGFloat, height: CGFloat) -> some View {
         HStack(spacing: fontSize * 0.8) {
             Text(record.title)
-                .font(.system(size: fontSize, weight: .bold, design: .serif))
+                .font(record.kind == .mixtape
+                      ? .system(size: fontSize, weight: .semibold, design: .serif).italic()
+                      : .system(size: fontSize, weight: .bold, design: .serif))
                 .lineLimit(1)
                 // Short spines leave the artist a little more room.
                 .frame(maxWidth: height * (height < 280 ? 0.5 : 0.58), alignment: .leading)
                 .layoutPriority(1)
-            if !record.artist.isEmpty {
+            if !spineByline.isEmpty {
                 // In full, cut short with room to read, or not at all (the
-                // caption under the shelf has it on hover).
-                let artist = Text(record.artist.uppercased())
+                // hover tile has it in full).
+                let artist = Text(spineByline)
                     .font(.system(size: max(fontSize * 0.7, 8.5), weight: .semibold, design: .monospaced))
                     .kerning(1.1)
                 ViewThatFits(in: .horizontal) {
@@ -769,6 +821,12 @@ private struct SpineView: View {
         .frame(width: height, height: width)
         .rotationEffect(.degrees(90))
         .frame(width: width, height: height)
+    }
+
+    /// The small print down the spine: the artist; a mixtape says so.
+    private var spineByline: String {
+        if record.kind == .mixtape { return "MIXTAPE · \(record.tracks?.count ?? 0)" }
+        return record.artist.uppercased()
     }
 
     private var spineColor: SpineColor {
@@ -933,6 +991,45 @@ private struct TakenOff: ViewModifier, @preconcurrency Animatable {
     }
 }
 
+/// One song in a pulled-out album's or mixtape's list.
+private struct TrackLine: View {
+    let number: Int
+    let track: ShelfTrack
+    let showArtist: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text("\(number)")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .frame(width: 20, alignment: .trailing)
+                (Text(track.title).foregroundColor(.white.opacity(hovered ? 1 : 0.82))
+                 + Text(showArtist && !track.artist.isEmpty ? "  " + track.artist : "")
+                    .foregroundColor(.white.opacity(0.4)))
+                    .font(.system(size: 12, design: .serif))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 8))
+                    .foregroundStyle(.white.opacity(hovered ? 0.7 : 0))
+                Text(track.duration)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.35))
+            }
+            .frame(height: 24)
+            .padding(.trailing, 8)
+            .background(RoundedRectangle(cornerRadius: 4).fill(.white.opacity(hovered ? 0.07 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .disabled(track.videoId == nil && track.title.isEmpty)
+    }
+}
+
 /// Taken off the shelf for good: sinks and fades where it is.
 private struct Discarded: ViewModifier {
     let gone: Bool
@@ -967,6 +1064,13 @@ private struct HoverTile: View {
                         .font(.system(size: 11, design: .serif))
                         .foregroundStyle(.white.opacity(0.6))
                         .lineLimit(1)
+                }
+                if let count = record.countLabel {
+                    Text(count.uppercased())
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .kerning(1)
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.top, 2)
                 }
             }
             .padding(.top, 8)

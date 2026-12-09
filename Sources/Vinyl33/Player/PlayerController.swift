@@ -2,12 +2,14 @@ import AppKit
 
 @MainActor
 final class PlayerController {
-    private let state: PlayerState
-    private let bridge: WebBridge
+    let state: PlayerState
+    let bridge: WebBridge
     private let history: HistoryStore
     private let artworkLoader = ArtworkLoader.shared
     private var loopTask: Task<Void, Never>?
     private var commandTask: Task<Void, Never>?
+    /// A mixtape from the shelf playing in its own order (see +Shelf).
+    var mixtape: MixtapeRun?
     private var lyricsTask: Task<Void, Never>?
     private var lyricsCache: [String: (text: String, source: String, lines: [LyricLine])] = [:]
     /// Who is showing lyrics right now: the deck's panel, the mini player's
@@ -64,11 +66,14 @@ final class PlayerController {
 
     func next() {
         guard state.isReady else { return }
+        if mixtapeStep(by: 1) { return }
         dispatch { await $0.next() }
     }
 
     func previous() {
         guard state.isReady else { return }
+        // Like YTM: a few seconds in, back to the start of the song.
+        if mixtape != nil, state.currentPosition() < 4, mixtapeStep(by: -1) { return }
         dispatch { await $0.previous() }
     }
 
@@ -103,7 +108,9 @@ final class PlayerController {
     /// Play this exact song (the crate, the shelf). Without a video ID it's
     /// looked up once from YTM's search results; `resolved` gets to keep it.
     func playSong(title: String, artist: String, videoId knownId: String?,
+                  playlistId: String? = nil, keepMixtape: Bool = false,
                   resolved: @escaping @MainActor (String) -> Void = { _ in }) {
+        if !keepMixtape { mixtape = nil }
         // Works with nothing playing too — that's when the crate matters most.
         commandTask?.cancel()
         commandTask = Task { [bridge, weak self] in
@@ -119,7 +126,8 @@ final class PlayerController {
                 NSLog("Vinyl33: crate — no video found for \(title)")
                 return
             }
-            await bridge.play(videoId: videoId)
+            await bridge.play(videoId: videoId,
+                              playlistId: playlistId.flatMap { Self.isValidListId($0) ? $0 : nil })
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             await self?.tick()
@@ -129,6 +137,7 @@ final class PlayerController {
     /// Back of the sleeve: play a song off the album's tracklist.
     func playAlbumTrack(videoId: String) {
         guard Self.isValidVideoId(videoId) else { return }
+        mixtape = nil
         commandTask?.cancel()
         commandTask = Task { [bridge, weak self] in
             await bridge.play(videoId: videoId)
@@ -193,6 +202,7 @@ final class PlayerController {
 
     /// Crate pick: jump to that song inside the queue (the rest stays).
     func playFromQueue(_ item: QueueItem) {
+        mixtape = nil
         guard state.isReady else { return }
         commandTask?.cancel()
         commandTask = Task { [bridge, weak self] in
@@ -235,6 +245,11 @@ final class PlayerController {
     /// Video IDs are spliced into page scripts, so only accept the real shape.
     static func isValidVideoId(_ id: String) -> Bool {
         id.range(of: #"^[A-Za-z0-9_-]{6,20}$"#, options: .regularExpression) != nil
+    }
+
+    /// Playlist IDs too (an album's "OLAK5uy_…" is long).
+    static func isValidListId(_ id: String) -> Bool {
+        id.range(of: #"^[A-Za-z0-9_-]{6,64}$"#, options: .regularExpression) != nil
     }
 
     private func dispatch(_ command: @escaping @MainActor (WebBridge) async -> Void) {
@@ -375,6 +390,7 @@ final class PlayerController {
             } else if state.trackID != previousTrack {
                 state.videoId = nil
             }
+            followMixtape()
             if !snapshot.title.isEmpty {
                 history.record(title: snapshot.title, artist: snapshot.artist,
                                videoId: videoId,

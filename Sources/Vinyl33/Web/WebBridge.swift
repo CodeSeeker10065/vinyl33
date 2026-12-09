@@ -56,13 +56,21 @@ final class WebBridge {
 
     /// Crate replay: play this exact video. Tries YTM's in-app router
     /// first (no page reload); falls back to loading the watch page.
-    func play(videoId: String) async {
-        _ = await eval(YTMusicJS.softPlay(videoId: videoId))
+    func play(videoId: String, playlistId: String? = nil) async {
+        if let playlistId {
+            _ = await eval(YTMusicJS.softPlay(videoId: videoId, playlistId: playlistId))
+        } else {
+            _ = await eval(YTMusicJS.softPlay(videoId: videoId))
+        }
         for _ in 0..<4 {
             try? await Task.sleep(for: .milliseconds(600))
             if await eval(YTMusicJS.currentVideoId) == videoId { return }
         }
-        _ = await eval(YTMusicJS.hardPlay(videoId: videoId))
+        if let playlistId {
+            _ = await eval(YTMusicJS.hardPlay(videoId: videoId, playlistId: playlistId))
+        } else {
+            _ = await eval(YTMusicJS.hardPlay(videoId: videoId))
+        }
     }
 
     /// Find a song's exact video ID through YTM's search: open the results
@@ -99,6 +107,17 @@ final class WebBridge {
     }
 
     // MARK: Queue
+
+    struct QueueCopy: Decodable, Sendable {
+        var name: String
+        var items: [QueueItem]
+    }
+
+    /// Everything in Up next but autoplay's, for a mixtape.
+    func fetchQueueCopy() async -> QueueCopy? {
+        guard let raw = await eval(YTMusicJS.queueCopy) else { return nil }
+        return try? JSONDecoder().decode(QueueCopy.self, from: Data(raw.utf8))
+    }
 
     /// The "Up next" queue, or nil when it couldn't be read (keep the last).
     func fetchQueue() async -> QueueSnapshot? {

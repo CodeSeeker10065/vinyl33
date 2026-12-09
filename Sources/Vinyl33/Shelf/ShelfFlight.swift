@@ -49,16 +49,25 @@ final class ShelfFlight {
 
     static let duration = 1.35
 
-    /// The deck's toggle and the crate's menu: on the shelf, or off it.
+    /// The Keep button and the crate's menu: on the shelf, or off it.
     func toggle(_ record: ShelfRecord, from source: String, artwork: NSImage?) {
-        let store = ShelfStore.shared
         guard !inFlight.contains(record.id) else { return }
-        if let shelved = store.record(title: record.title, artist: record.artist,
-                                      videoId: record.videoId) {
-            withAnimation(.easeInOut(duration: 0.3)) { store.remove(shelved) }
-            dips += 1
-            return
+        if ShelfStore.shared.contains(record) {
+            takeOff(record)
+        } else {
+            put(record, from: source, artwork: artwork)
         }
+    }
+
+    func takeOff(_ record: ShelfRecord) {
+        withAnimation(.easeInOut(duration: 0.3)) { ShelfStore.shared.remove(record) }
+        dips += 1
+    }
+
+    /// Onto the shelf, flying from `source` to the Shelf pill.
+    func put(_ record: ShelfRecord, from source: String, artwork: NSImage?) {
+        let store = ShelfStore.shared
+        guard !inFlight.contains(record.id), !store.contains(record) else { return }
         if shelfOpen {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { store.add(record) }
             thunks += 1
@@ -245,7 +254,8 @@ struct ShelfPillThunk: ViewModifier {
 // MARK: - Bottom bar: the Shelf pill and ＋
 
 /// The Shelf pill (styled like the bar's other pills; its label goes when
-/// the bar is short of room) and, with a song on, the ＋ to put it on.
+/// the bar is short of room). Putting things on it is the Keep button's job,
+/// next to the song's name.
 struct ShelfControls: View {
     let state: PlayerState
     @Binding var showShelf: Bool
@@ -259,9 +269,6 @@ struct ShelfControls: View {
             .help(showShelf ? "Put the shelf away" : "Your shelf: the songs you've kept")
             .shelfAnchor("pill") // where records fly to
             .modifier(ShelfPillThunk())
-            if state.hasTrack {
-                ShelfToggle(state: state)
-            }
         }
     }
 
@@ -287,48 +294,6 @@ struct ShelfControls: View {
     }
 }
 
-// MARK: - Putting the playing song on the shelf
-
-/// Bottom bar, after the Shelf pill: ＋ when the song isn't on the shelf,
-/// ✓ (filled) when it is. Icon-only to fit the bar at its narrowest.
-struct ShelfToggle: View {
-    let state: PlayerState
-    private var store: ShelfStore { ShelfStore.shared }
-
-    var body: some View {
-        let shelved = store.record(title: state.title, artist: state.artist, videoId: state.videoId)
-        let on = shelved != nil
-        Button {
-            ShelfFlight.shared.toggle(ShelfRecord(title: state.title, artist: state.artist,
-                                                  videoId: state.videoId,
-                                                  artworkURL: state.artworkURL?.absoluteString ?? "",
-                                                  addedAt: .now),
-                                      from: "sleeve", artwork: state.artwork)
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: on ? "checkmark" : "plus")
-                    .font(.system(size: 9, weight: .heavy))
-                Image(systemName: "books.vertical")
-                    .font(.system(size: 10, weight: .bold))
-            }
-            .foregroundStyle(on ? .black : .white.opacity(0.8))
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(Capsule().fill(on ? .white.opacity(0.85) : .white.opacity(0.08)))
-            .animation(.easeInOut(duration: 0.2), value: on)
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help(on ? "On your shelf — click to take it off" : "Put this song on your shelf")
-        // Saved before its video was known: fill it in once it is.
-        .onChange(of: state.videoId) { _, videoId in
-            if let videoId, let shelved, shelved.videoId == nil {
-                store.setVideoId(videoId, for: shelved)
-            }
-        }
-    }
-}
-
 /// Right-click a crate sleeve: put that song on the shelf (or take it off).
 struct ShelfCrateMenuItem: View {
     let entry: HistoryEntry
@@ -336,8 +301,16 @@ struct ShelfCrateMenuItem: View {
     private var store: ShelfStore { ShelfStore.shared }
 
     var body: some View {
+        if let album = store.album(holding: entry.title, artist: entry.artist, videoId: entry.videoId) {
+            Text("On the Shelf, in \(album.title)")
+        } else {
+            toggle
+        }
+    }
+
+    private var toggle: some View {
         let on = store.record(title: entry.title, artist: entry.artist, videoId: entry.videoId) != nil
-        Button(on ? "Take off Shelf" : "Put on Shelf") {
+        return Button(on ? "Take off Shelf" : "Put on Shelf") {
             ShelfFlight.shared.toggle(ShelfRecord(title: entry.title, artist: entry.artist,
                                                   videoId: entry.videoId,
                                                   artworkURL: entry.artworkURL, addedAt: .now),

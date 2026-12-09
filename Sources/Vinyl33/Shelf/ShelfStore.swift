@@ -2,27 +2,83 @@ import AppKit
 import ImageIO
 import Observation
 
-/// One song the listener put on their shelf.
-struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
+/// A song on a shelved album or mixtape.
+struct ShelfTrack: Codable, Equatable, Sendable {
     var title: String
     var artist: String
+    var videoId: String?
+    var duration: String
+}
+
+/// What's on the shelf: a song, a whole album, or a mixtape (a copy of
+/// what was in Up next — a playlist, a radio — frozen as it was).
+enum ShelfKind: String, Codable, Sendable {
+    case song, album, mixtape
+}
+
+/// One record the listener put on their shelf.
+struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
+    /// The song's, album's or mixtape's name.
+    var title: String
+    /// The artist (an album's artist; a mixtape's is empty).
+    var artist: String
     /// The exact YouTube video; nil when it wasn't known yet (playing it
-    /// looks it up through search once, like old crate records).
+    /// looks it up through search once, like old crate records). Songs only.
     var videoId: String?
     /// Large cover art (already upgraded, like the crate's).
     var artworkURL: String
     var addedAt: Date
+    /// nil in shelves saved before albums and mixtapes: a song.
+    var kind: ShelfKind? = nil
+    /// An album's or mixtape's songs, in order.
+    var tracks: [ShelfTrack]? = nil
+    /// An album's browse ID ("MPREb_…"), or a mixtape's own made-up one.
+    var collectionId: String? = nil
+    /// An album's play-in-order list, so YTM plays it as the album.
+    var playlistId: String? = nil
 
-    var id: String { videoId ?? Self.key(title: title, artist: artist) }
+    var isSong: Bool { (kind ?? .song) == .song }
+
+    var id: String {
+        if !isSong, let collectionId { return (kind ?? .song).rawValue + ":" + collectionId }
+        return videoId ?? Self.key(title: title, artist: artist)
+    }
 
     static func key(title: String, artist: String) -> String {
         (title + "|" + artist).lowercased()
     }
 
-    /// The same song, whether or not both sides know its video.
+    /// The same song, whether or not both sides know its video. (Albums and
+    /// mixtapes are only ever the same as themselves.)
     func matches(title: String, artist: String, videoId: String?) -> Bool {
+        guard isSong else { return false }
         if let videoId, let mine = self.videoId, videoId == mine { return true }
         return Self.key(title: self.title, artist: self.artist) == Self.key(title: title, artist: artist)
+    }
+
+    /// The same record: a song by `matches`, an album or mixtape by its ID.
+    func same(as other: ShelfRecord) -> Bool {
+        if isSong, other.isSong { return matches(title: other.title, artist: other.artist, videoId: other.videoId) }
+        return !isSong && !other.isSong && id == other.id
+    }
+
+    /// An album holding this song: by video, else by plain title with the
+    /// artist agreeing (an album's copy can be another upload of it).
+    func albumHolds(title: String, artist: String, videoId: String?) -> Bool {
+        guard kind == .album, let tracks else { return false }
+        if let videoId, tracks.contains(where: { $0.videoId == videoId }) { return true }
+        let wanted = Album.plainTitle(title)
+        guard !wanted.isEmpty else { return false }
+        let mine = self.artist.lowercased(), theirs = artist.lowercased()
+        guard !theirs.isEmpty, mine.contains(theirs) || theirs.contains(mine) else { return false }
+        return tracks.contains { Album.plainTitle($0.title) == wanted }
+    }
+
+    /// "Album · 11 songs", "Mixtape · 24 songs", or nil for a song.
+    var countLabel: String? {
+        guard !isSong else { return nil }
+        let count = tracks?.count ?? 0
+        return (kind == .album ? "Album" : "Mixtape") + " · \(count) song\(count == 1 ? "" : "s")"
     }
 
     /// Filed the record-store way: by artist, "The" left off.
@@ -43,7 +99,8 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
 
     /// The same record as the queue crate's pieces draw it (sleeve, vinyl).
     var record: QueueItem {
-        QueueItem(key: id, videoId: videoId ?? "", title: title, artist: artist, duration: "",
+        QueueItem(key: id, videoId: videoId ?? "", title: title,
+                  artist: kind == .mixtape ? "Mixtape" : artist, duration: "",
                   artwork: artworkURL, current: false, autoplay: false)
     }
 
@@ -101,26 +158,52 @@ final class ShelfStore {
         }
     }
 
+    /// The song on the shelf on its own (not inside an album).
     func record(title: String, artist: String, videoId: String?) -> ShelfRecord? {
         guard !title.isEmpty else { return nil }
         return records.first { $0.matches(title: title, artist: artist, videoId: videoId) }
     }
 
-    func contains(_ record: ShelfRecord) -> Bool {
-        self.record(title: record.title, artist: record.artist, videoId: record.videoId) != nil
+    /// A shelved album this song is on.
+    func album(holding title: String, artist: String, videoId: String?) -> ShelfRecord? {
+        guard !title.isEmpty else { return nil }
+        return records.first { $0.albumHolds(title: title, artist: artist, videoId: videoId) }
     }
 
+    func album(id: String) -> ShelfRecord? {
+        records.first { $0.kind == .album && $0.collectionId == id }
+    }
+
+    func contains(_ record: ShelfRecord) -> Bool {
+        records.contains { $0.same(as: record) }
+    }
+
+    /// The singles a new album would take in (its songs already shelved).
+    func singles(on album: ShelfRecord) -> [ShelfRecord] {
+        records.filter { $0.isSong && album.albumHolds(title: $0.title, artist: $0.artist, videoId: $0.videoId) }
+    }
+
+    /// Puts it on. A song already on a shelved album isn't added again; an
+    /// album takes in the songs from it already shelved as singles (they're
+    /// filed inside it now).
     func add(_ record: ShelfRecord) {
         guard !record.title.isEmpty, !contains(record) else { return }
         var record = record
         record.videoId = record.videoId.flatMap { $0.isEmpty ? nil : $0 }
+        if record.isSong {
+            guard album(holding: record.title, artist: record.artist, videoId: record.videoId) == nil
+            else { return }
+        } else if record.kind == .album {
+            let absorbed = Set(singles(on: record).map(\.id))
+            records.removeAll { absorbed.contains($0.id) }
+        }
         records.append(record)
         lastAdded = record.id
         save()
     }
 
     func remove(_ record: ShelfRecord) {
-        records.removeAll { $0.matches(title: record.title, artist: record.artist, videoId: record.videoId) }
+        records.removeAll { $0.same(as: record) }
         save()
     }
 

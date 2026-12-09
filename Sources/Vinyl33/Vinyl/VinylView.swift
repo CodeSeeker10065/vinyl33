@@ -314,6 +314,7 @@ struct VinylView: View {
             BottomBar(state: state, history: history, commands: commands,
                       now: now, dragFraction: dragFraction,
                       showLyrics: $showLyrics, showQueue: $showQueue, showShelf: $showShelf,
+                      albumBack: initialAlbumBack ?? albumBack,
                       onBrowse: onBrowse)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 88)
@@ -707,6 +708,7 @@ private struct BottomBar: View {
     @Binding var showLyrics: Bool
     @Binding var showQueue: Bool
     @Binding var showShelf: Bool
+    let albumBack: AlbumBackModel
     /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
     @State private var searchText = ""
@@ -763,6 +765,7 @@ private struct BottomBar: View {
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
                     .frame(maxWidth: 190, alignment: .leading)
+                KeepButton(state: state, commands: commands, albumBack: albumBack)
             }
 
             // Progress

@@ -189,6 +189,21 @@ enum YTMusicJS {
         navigate(endpoint: "{ watchEndpoint: { videoId: '\(videoId)' } }")
     }
 
+    /// A song inside a list (an album's), so YTM plays on through the list.
+    /// Both IDs must already be validated.
+    static func softPlay(videoId: String, playlistId: String) -> String {
+        navigate(endpoint: "{ watchEndpoint: { videoId: '\(videoId)', playlistId: '\(playlistId)' } }")
+    }
+
+    static func hardPlay(videoId: String, playlistId: String) -> String {
+        """
+        (() => {
+          location.assign('https://music.youtube.com/watch?v=\(videoId)&list=\(playlistId)');
+          return '1';
+        })();
+        """
+    }
+
     static func hardPlay(videoId: String) -> String {
         """
         (() => {
@@ -298,7 +313,15 @@ enum YTMusicJS {
     /// JSON {ok, current, items:[{key, videoId, title, artist, duration,
     /// artwork, current, autoplay}]}: up to 15 played songs before the one
     /// playing and 60 after it. `current` indexes `items` (-1 = none).
-    static let queue = """
+    static let queue = queueScript(copy: false)
+
+    /// For a mixtape: JSON {ok, name, items:[…]} — every song in Up next
+    /// except autoplay's, and the name of what it's playing from (the
+    /// "Playing from" line over the queue, when YTM shows one).
+    static let queueCopy = queueScript(copy: true)
+
+    private static func queueScript(copy: Bool) -> String {
+    """
     (() => {
       \(queueItemsFunction)
       const text = t => !t ? '' : (t.simpleText || (t.runs || []).map(r => r.text).join(''));
@@ -344,11 +367,23 @@ enum YTMusicJS {
       }
       if (current === -1 && playingId) { current = out.findIndex(i => i.videoId === playingId); }
       if (current !== -1) { out[current].current = true; }
+      if (\(copy)) {
+        let name = '';
+        const header = document.querySelector('ytmusic-queue-header-renderer');
+        const hd = header ? (header.data || (header.__data && header.__data.data) || null) : null;
+        if (hd) { name = text(hd.subtitle) || ''; }
+        if (!name && header) {
+          const sub = header.querySelector('.subtitle, #subtitle, yt-formatted-string.subtitle');
+          if (sub) { name = (sub.textContent || '').trim(); }
+        }
+        return JSON.stringify({ ok: true, name: name, items: out.filter(i => !i.autoplay && i.title) });
+      }
       const from = current === -1 ? 0 : Math.max(0, current - 15);
       const to = Math.min(out.length, (current === -1 ? 0 : current) + 61);
       return JSON.stringify({ ok: true, current: current === -1 ? -1 : current - from, items: out.slice(from, to) });
     })();
     """
+    }
 
     /// Play a queue item the way a click in YTM's queue panel does, so the
     /// rest of the queue stays as it is.
