@@ -51,8 +51,13 @@ running underneath, so the music never stops.
   cover's colours, picked per song from 17 real pressings (translucent,
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
   tri-colour, iridescent, glitter, glow in the dark, picture disc, halo…),
-  the same in the crate, in flight and on the platter. View → **Vinyl
-  Style** forces one look; View → **Colored Vinyl** switches back to black.
+  the same in the crate, in flight and on the platter. The little
+  rainbow record beside the tonearm's pivot opens every look as a record: tick the
+  ones you like and each song is pressed in one of them (**All**: fully
+  random; one: every record in it, or right-click → Only…; **Black**: every
+  record classic black). **Rare stay rare** keeps specials like glow in the
+  dark occasional; untick it for an even mix. View → **Vinyl Looks** and
+  **Colored Vinyl** do the same from the menu.
 - **The shelf**: your own collection, kept by the app on your Mac. Hit
   **Keep** next to the song's name while it plays (or right-click a record in
   the Up next crate) and its cover flies down onto the shelf. Keep's **▾**

@@ -18,7 +18,8 @@ struct PressingReader<Content: View>: View {
     @ViewBuilder let content: (VinylPressing?) -> Content
 
     @AppStorage(Settings.coloredVinylKey) private var colored = true
-    @AppStorage(Settings.vinylStyleKey) private var styleChoice = Settings.vinylStyleAuto
+    @AppStorage(Settings.vinylLooksKey) private var looksChoice = ""
+    @AppStorage(Settings.vinylRareStayRareKey) private var rareStayRare = true
     @State private var shown: VinylPressing?
 
     var body: some View {
@@ -28,7 +29,7 @@ struct PressingReader<Content: View>: View {
             .task(id: taskID) { await prepare() }
     }
 
-    private var forced: VinylLook? { VinylLook(rawValue: styleChoice) }
+    private var mix: Set<VinylLook> { VinylLook.mix(from: looksChoice) }
 
     private var picture: NSImage? {
         switch source {
@@ -45,7 +46,8 @@ struct PressingReader<Content: View>: View {
         case .artwork(let artwork): palette.colors(forArtwork: artwork)
         }
         guard let colors else { return hasCover ? nil : .some(nil) }
-        return .some(VinylPressing.make(colors: colors, title: title, forced: forced, picture: picture))
+        return .some(VinylPressing.make(colors: colors, title: title, mix: mix, weighted: rareStayRare,
+                                              picture: picture))
     }
 
     private var hasCover: Bool {
@@ -60,7 +62,7 @@ struct PressingReader<Content: View>: View {
         case .image(let image): image.map { "\(UInt(bitPattern: ObjectIdentifier($0)))" } ?? "-"
         case .artwork(let artwork): artwork
         }
-        return "\(colored)|\(styleChoice)|\(cover)|\(title)"
+        return "\(colored)|\(looksChoice)|\(rareStayRare)|\(cover)|\(title)"
     }
 
     private func prepare() async {
@@ -71,7 +73,8 @@ struct PressingReader<Content: View>: View {
         case .artwork(let artwork): await palette.analyze(artwork: artwork)
         }
         let pressing = colors.flatMap {
-            VinylPressing.make(colors: $0, title: title, forced: forced, picture: picture)
+            VinylPressing.make(colors: $0, title: title, mix: mix, weighted: rareStayRare,
+                               picture: picture)
         }
         if let pressing { await palette.prepareTexture(for: pressing) }
         shown = pressing

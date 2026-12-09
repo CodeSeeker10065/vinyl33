@@ -45,14 +45,34 @@ final class Settings {
         set { defaults.set(newValue, forKey: Self.coloredVinylKey) }
     }
 
-    /// View ▸ Vinyl Style: "auto" (each record's look from its cover) or a
-    /// VinylLook's raw value, forcing that look on every record.
-    nonisolated static let vinylStyleKey = "vinylStyle"
-    nonisolated static let vinylStyleAuto = "auto"
+    /// The looks a record may be pressed in (View ▸ Vinyl Looks): each song
+    /// gets one of them, the same every time. Stored as their raw values,
+    /// comma-separated ("" or missing: every look). One look: every record
+    /// in it; only Classic Black: all black.
+    nonisolated static let vinylLooksKey = "vinylLooks"
+    /// Rare pressings (glow, glitter…) stay rare in the mix, like a real
+    /// collection; off: every look in the mix equally often.
+    nonisolated static let vinylRareStayRareKey = "vinylRareStayRare"
+    /// The old single choice ("auto" or one look), carried over once.
+    private static let legacyVinylStyleKey = "vinylStyle"
 
-    var vinylStyle: String {
-        get { defaults.string(forKey: Self.vinylStyleKey) ?? Self.vinylStyleAuto }
-        set { defaults.set(newValue, forKey: Self.vinylStyleKey) }
+    var vinylLooks: Set<VinylLook> {
+        get { VinylLook.mix(from: defaults.string(forKey: Self.vinylLooksKey) ?? "") }
+        set { defaults.set(VinylLook.mixString(newValue), forKey: Self.vinylLooksKey) }
+    }
+
+    var vinylRareStayRare: Bool {
+        get { defaults.object(forKey: Self.vinylRareStayRareKey) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Self.vinylRareStayRareKey) }
+    }
+
+    /// A look forced through the old View ▸ Vinyl Style becomes a mix of one.
+    func migrateVinylStyle() {
+        guard let old = defaults.string(forKey: Self.legacyVinylStyleKey) else { return }
+        if defaults.string(forKey: Self.vinylLooksKey) == nil, let look = VinylLook(rawValue: old) {
+            vinylLooks = [look]
+        }
+        defaults.removeObject(forKey: Self.legacyVinylStyleKey)
     }
 
     /// Size of the mini player / dock pill / notch island, as a scale of

@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
 
+        Settings.shared.migrateVinylStyle()
         webView = PlayerWebView.make()
         bridge = WebBridge(webView: webView)
         controller = PlayerController(state: state, bridge: bridge, history: history)
@@ -97,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func renderDeckSnapshot(to path: String) {
         if ColoredVinylDebug.renderGalleryIfAsked(to: path) { return }
+        if VinylLooksPicker.renderIfAsked(to: path) { return }
         let fakeState = PlayerState()
         fakeState.isReady = true
         fakeState.title = "Less than a Lover"

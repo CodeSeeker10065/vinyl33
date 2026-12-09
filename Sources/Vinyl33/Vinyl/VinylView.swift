@@ -273,6 +273,11 @@ struct VinylView: View {
                     .opacity(deckCleared ? 0 : 1)
                     .animation(.easeOut(duration: 0.35), value: deckCleared)
 
+                // Vinyl looks: beside the tonearm's pivot, clear of its swing.
+                VinylLooksButton()
+                    .position(x: pivot.x - 60, y: pivot.y + 6)
+                    .opacity(deckCleared ? 0 : 1)
+
                 if let drop {
                     dropLayer(drop, stage: geo.size, sleeveSize: sleeveSize,
                               sleeveCenter: sleeveCenter, discDiameter: discDiameter,

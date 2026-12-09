@@ -115,14 +115,33 @@ enum VinylLook: String, CaseIterable, Sendable {
         (.black, 500), (.clear, 200), (.smoke, 200), (.glitter, 100),
     ]
 
-    static func pick(seed: UInt64, greyscale: Bool) -> VinylLook {
-        let table = greyscale ? greyscaleWeights : weights
-        var roll = Int((seed >> 20) % 1000)
+    /// One look from the mix, stable per song. A greyscale cover keeps to
+    /// the looks that need no colour if the mix has any; otherwise it's
+    /// pressed in the mix's looks in a neutral grey. `weighted`: rare
+    /// pressings stay rare (else every look in the mix as often).
+    static func pick(seed: UInt64, greyscale: Bool, mix: Set<VinylLook> = Set(allCases),
+                     weighted: Bool = true) -> VinylLook {
+        let mix = mix.isEmpty ? Set(allCases) : mix
+        var table = (greyscale ? greyscaleWeights : weights).filter { mix.contains($0.0) }
+        if table.isEmpty { table = weights.filter { mix.contains($0.0) } }
+        if !weighted { table = table.map { ($0.0, 1) } }
+        let total = table.reduce(0) { $0 + $1.1 }
+        var roll = Int((seed >> 20) % UInt64(total))
         for (look, weight) in table {
             if roll < weight { return look }
             roll -= weight
         }
         return table[0].0
+    }
+
+    /// The stored mix ("" or nothing known: every look).
+    static func mix(from string: String) -> Set<VinylLook> {
+        let looks = Set(string.split(separator: ",").compactMap { VinylLook(rawValue: String($0)) })
+        return looks.isEmpty ? Set(allCases) : looks
+    }
+
+    static func mixString(_ mix: Set<VinylLook>) -> String {
+        allCases.filter(mix.contains).map(\.rawValue).joined(separator: ",")
     }
 }
 
@@ -142,12 +161,13 @@ struct VinylPressing: Equatable {
             && a.seed == b.seed && a.picture === b.picture
     }
 
-    /// `forced`: the View ▸ Vinyl Style choice (nil: from the cover).
-    static func make(colors: CoverColors, title: String, forced: VinylLook?,
-                     picture: NSImage?) -> VinylPressing? {
+    /// `mix`: the looks chosen in View ▸ Vinyl Looks (one look: every record
+    /// in it); `weighted`: rare pressings stay rare.
+    static func make(colors: CoverColors, title: String, mix: Set<VinylLook> = Set(VinylLook.allCases),
+                     weighted: Bool = true, picture: NSImage?) -> VinylPressing? {
         let seed = seed(for: title)
-        var look = ColoredVinylDebug.forcedLook ?? forced
-            ?? VinylLook.pick(seed: seed, greyscale: colors.base == nil)
+        var look = ColoredVinylDebug.forcedLook
+            ?? VinylLook.pick(seed: seed, greyscale: colors.base == nil, mix: mix, weighted: weighted)
         guard look != .black else { return nil }
         // Until the cover has loaded, a picture disc is pressed in its colour.
         if look == .picture, picture == nil { look = .translucent }
