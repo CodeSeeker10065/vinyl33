@@ -29,8 +29,10 @@ extension PlayerController {
             }
         case .album:
             guard let tracks = record.tracks, tracks.indices.contains(track) else { return }
-            if record.playlistId == nil {
-                startMixtape(record, at: track) // no list to play it from: in order by hand
+            // No list to play it from, or YTM's list is its music videos:
+            // the songs, in order, by hand.
+            if record.playlistId == nil || record.ownOrder == true {
+                startMixtape(record, at: track)
                 return
             }
             let song = tracks[track]
@@ -78,8 +80,7 @@ extension PlayerController {
         guard var run = mixtape, state.hasTrack else { return }
         let song = run.current
         let isOurs = state.videoId.map { $0 == song.videoId } ?? false
-            || ShelfRecord.key(title: state.title, artist: state.artist)
-                == ShelfRecord.key(title: song.title, artist: song.artist)
+            || ShelfRecord.sameSong(state.title, state.artist, song.title, song.artist)
         if run.starting {
             // Waiting for our song to come on (the search for one saved
             // without its video can take a few seconds).

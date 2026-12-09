@@ -69,6 +69,74 @@ enum AlbumLookup {
         return parseAlbum(json, browseId: browseId)
     }
 
+    /// One row of YTM's search results.
+    struct SearchHit: Equatable, Sendable {
+        /// "Song", "Video", "Album", "Single", "EP", "Artist"…
+        var kind: String
+        var title: String
+        /// The row's second line: "Song • Vash Hsu • 1.7M plays".
+        var byline: String
+        var videoId: String?
+        var videoType: String?
+        var browseId: String?
+    }
+
+    static func search(_ query: String) async throws -> [SearchHit] {
+        parseSearch(try await post("search", ["query": query]))
+    }
+
+    static func isMusicVideo(_ videoType: String?) -> Bool {
+        guard let videoType else { return false }
+        return videoType.hasPrefix("MUSIC_VIDEO_TYPE_") && videoType != "MUSIC_VIDEO_TYPE_ATV"
+    }
+
+    /// Two credits for the same artist: one holds the other ("徐暐翔Vash
+    /// Hsu" is the channel behind "Vash Hsu"'s songs).
+    static func sameArtist(_ a: String, _ b: String) -> Bool {
+        let a = a.lowercased(), b = b.lowercased()
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        // Short names sit inside too many others ("Ye" in "Kanye").
+        guard min(a.count, b.count) >= 3 else { return false }
+        return a.contains(b) || b.contains(a)
+    }
+
+    /// A search row's byline ("Album • Vash Hsu • 2026") credits this artist.
+    static func credits(_ byline: String, _ artist: String) -> Bool {
+        byline.components(separatedBy: "•").contains {
+            sameArtist($0.trimmingCharacters(in: .whitespaces), artist)
+        }
+    }
+
+    /// The song upload (YTM's "Song", not its music video) of a track, by
+    /// search; nil when there's none to be sure of.
+    static func songVersion(title: String, artist: String) async -> String? {
+        let wanted = Album.plainTitle(title)
+        guard !wanted.isEmpty,
+              let hits = try? await search(title + " " + artist) else { return nil }
+        return hits.first {
+            $0.videoType == "MUSIC_VIDEO_TYPE_ATV" && $0.videoId != nil
+                && Album.plainTitle($0.title) == wanted && credits($0.byline, artist)
+        }?.videoId
+    }
+
+    /// The artist's full album (or EP) with this song on it, for a song YTM
+    /// files only under its single (or a music video, filed nowhere).
+    static func fullAlbum(holding title: String, artist: String) async -> Album? {
+        guard !Album.plainTitle(title).isEmpty,
+              let hits = try? await search(title + " " + artist) else { return nil }
+        let albums = hits.filter {
+            ($0.kind == "Album" || $0.kind == "EP") && $0.browseId != nil && credits($0.byline, artist)
+        }
+        for hit in albums.prefix(2) {
+            if let album = try? await self.album(browseId: hit.browseId!),
+               album.trackIndex(videoId: nil, title: title, artist: artist) != nil {
+                return album
+            }
+        }
+        return nil
+    }
+
     private static func post(_ endpoint: String, _ fields: [String: Any]) async throws -> Any {
         guard let url = URL(string: "https://music.youtube.com/youtubei/v1/\(endpoint)?prettyPrint=false")
         else { throw LookupError.badResponse }
@@ -98,6 +166,31 @@ enum AlbumLookup {
     }
 
     // MARK: Parsing (YTM's nesting drifts, so search rather than walk paths)
+
+    static func parseSearch(_ json: Any) -> [SearchHit] {
+        collect("musicResponsiveListItemRenderer", in: json).compactMap { item in
+            let columns = (item["flexColumns"] as? [Any] ?? []).compactMap {
+                (($0 as? [String: Any])?["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])?["text"]
+            }
+            guard let first = columns.first else { return nil }
+            let title = runsText(first)
+            guard !title.isEmpty else { return nil }
+            let runs = columns.count > 1
+                ? ((columns[1] as? [String: Any])?["runs"] as? [Any] ?? []) : []
+            let kind = ((runs.first as? [String: Any])?["text"] as? String) ?? ""
+            let videoId = (item["playlistItemData"] as? [String: Any])?["videoId"] as? String
+                ?? firstWatchVideoId(in: item)
+            return SearchHit(kind: kind, title: title,
+                             byline: columns.count > 1 ? runsText(columns[1]) : "",
+                             videoId: videoId,
+                             videoType: firstString(in: item) { $0.hasPrefix("MUSIC_VIDEO_TYPE_") },
+                             browseId: firstString(in: item) { $0.hasPrefix("MPREb_") })
+        }
+    }
+
+    private static func firstWatchVideoId(in item: [String: Any]) -> String? {
+        collect("watchEndpoint", in: item).compactMap { $0["videoId"] as? String }.first
+    }
 
     /// The album linked from this song's own entry in the up-next panel —
     /// never from a neighbouring song's.
@@ -248,13 +341,21 @@ final class AlbumBackModel {
                     albumId = try await AlbumLookup.albumId(forVideoId: videoId)
                     self?.albumIds[videoId] = .some(albumId)
                 }
+                var found: Album?
                 if let albumId {
-                    if let album = try await AlbumLookup.album(browseId: albumId) {
-                        self?.albums[albumId] = album
-                        result = .loaded(album)
-                    } else {
-                        result = .failed
-                    }
+                    found = try await AlbumLookup.album(browseId: albumId)
+                    if found == nil { throw AlbumLookup.LookupError.badResponse }
+                }
+                // Filed only under its single, or (a music video) nowhere:
+                // the artist's album with it on, if there is one.
+                if found.map({ $0.meta.first == "Single" }) ?? true,
+                   let full = await AlbumLookup.fullAlbum(holding: title, artist: artist) {
+                    found = full
+                    self?.albumIds[videoId] = .some(full.id)
+                }
+                if let found {
+                    self?.albums[found.id] = found
+                    result = .loaded(found)
                 } else {
                     result = .noAlbum
                 }

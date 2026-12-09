@@ -135,12 +135,20 @@ final class PlayerController {
         }
     }
 
-    /// Back of the sleeve: play a song off the album's tracklist.
-    func playAlbumTrack(videoId: String) {
-        guard Self.isValidVideoId(videoId) else { return }
+    /// Back of the sleeve: play a song off the album's tracklist (its song,
+    /// when YTM lists it by its music video).
+    func playAlbumTrack(_ track: AlbumTrack, artist: String) {
+        guard let listed = track.videoId, Self.isValidVideoId(listed) else { return }
         mixtape = nil
         commandTask?.cancel()
         commandTask = Task { [bridge, weak self] in
+            var videoId = listed
+            if AlbumLookup.isMusicVideo(track.videoType),
+               let song = await AlbumLookup.songVersion(title: track.title, artist: artist),
+               Self.isValidVideoId(song) {
+                videoId = song
+            }
+            guard !Task.isCancelled else { return }
             await bridge.play(videoId: videoId)
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }

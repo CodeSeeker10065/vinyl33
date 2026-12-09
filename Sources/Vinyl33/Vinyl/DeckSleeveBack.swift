@@ -270,7 +270,7 @@ struct DeckSleeveBack: View {
             ForEach(tracks, id: \.offset) { index, track in
                 TrackRow(number: index + 1, track: track, isCurrent: index == current,
                          fontSize: fontSize,
-                         onPlay: { commands.playAlbumTrack(videoId: $0) })
+                         onPlay: { _ in commands.playAlbumTrack(track, artist: state.artist) })
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)

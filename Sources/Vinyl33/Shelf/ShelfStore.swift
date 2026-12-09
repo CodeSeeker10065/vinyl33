@@ -10,6 +10,9 @@ struct ShelfTrack: Codable, Equatable, Sendable {
     var duration: String
     /// An album track's YTM video type (see AlbumTrack.videoType).
     var videoType: String? = nil
+    /// The music video YTM listed the track by, when `videoId` is the song
+    /// found in its place.
+    var musicVideoId: String? = nil
 }
 
 /// What's on the shelf: a song, a whole album, or a mixtape (a copy of
@@ -41,6 +44,12 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     /// An album's cover was checked against its page (albums kept before
     /// the fix took the artist's face from it instead).
     var coverChecked: Bool? = nil
+    /// An album YTM lists by its music videos had them swapped for the
+    /// songs (see `ownOrder`).
+    var songsChecked: Bool? = nil
+    /// Played song by song in its own order: YTM's album list would play
+    /// the music videos.
+    var ownOrder: Bool? = nil
 
     var isSong: Bool { (kind ?? .song) == .song }
 
@@ -58,7 +67,16 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     func matches(title: String, artist: String, videoId: String?) -> Bool {
         guard isSong else { return false }
         if let videoId, let mine = self.videoId, videoId == mine { return true }
-        return Self.key(title: self.title, artist: self.artist) == Self.key(title: title, artist: artist)
+        return Self.sameSong(self.title, self.artist, title, artist)
+    }
+
+    /// A song and its music video are one song: the same title, credited
+    /// to the same artist (or to their channel, "徐暐翔Vash Hsu").
+    static func sameSong(_ title: String, _ artist: String, _ otherTitle: String, _ otherArtist: String) -> Bool {
+        if key(title: title, artist: artist) == key(title: otherTitle, artist: otherArtist) { return true }
+        let plain = Album.plainTitle(title)
+        return !plain.isEmpty && plain == Album.plainTitle(otherTitle)
+            && AlbumLookup.sameArtist(artist, otherArtist)
     }
 
     /// The same record: a song by `matches`, an album or mixtape by its ID.
@@ -71,11 +89,12 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     /// artist agreeing (an album's copy can be another upload of it).
     func albumHolds(title: String, artist: String, videoId: String?) -> Bool {
         guard kind == .album, let tracks else { return false }
-        if let videoId, tracks.contains(where: { $0.videoId == videoId }) { return true }
+        if let videoId, tracks.contains(where: { $0.videoId == videoId || $0.musicVideoId == videoId }) {
+            return true
+        }
         let wanted = Album.plainTitle(title)
         guard !wanted.isEmpty else { return false }
-        let mine = self.artist.lowercased(), theirs = artist.lowercased()
-        guard !theirs.isEmpty, mine.contains(theirs) || theirs.contains(mine) else { return false }
+        guard AlbumLookup.sameArtist(self.artist, artist) else { return false }
         return tracks.contains { Album.plainTitle($0.title) == wanted }
     }
 
@@ -158,24 +177,62 @@ final class ShelfStore {
         sortOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(SortOrder.init) ?? .artist
         load()
         if ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT"] == nil {
-            Task { await repairAlbumCovers() }
+            Task { await checkAlbums() }
         }
     }
 
-    /// Albums kept before the cover fix show the artist's face: look each
-    /// one up once more and take its real cover.
-    private func repairAlbumCovers() async {
-        let unchecked = records.filter { $0.kind == .album && $0.coverChecked != true }
-        for record in unchecked {
-            guard let id = record.collectionId,
-                  let album = try? await AlbumLookup.album(browseId: id) else { continue }
-            guard persistent, let index = records.firstIndex(where: { $0.id == record.id }) else { return }
-            if let cover = album.cover {
-                records[index].artworkURL = PlayerController.upgradedArtworkURL(cover)
+    @ObservationIgnored private var checking = false
+
+    /// Albums are looked over once, in the background, after they're kept:
+    /// the real cover (older ones show the artist's face), and — for one
+    /// YTM lists by its music videos — each track's song in its place, so
+    /// it plays the songs.
+    private func checkAlbums() async {
+        guard !checking else { return }
+        checking = true
+        defer { checking = false }
+        while let record = records.first(where: {
+            $0.kind == .album && ($0.coverChecked != true || $0.songsChecked != true)
+        }) {
+            guard let id = record.collectionId, var tracks = record.tracks else {
+                mark(record) { $0.coverChecked = true; $0.songsChecked = true } // nothing to check
+                continue
             }
-            records[index].coverChecked = true
-            save()
+            // Offline (or YTM refused): try again next launch.
+            guard let album = try? await AlbumLookup.album(browseId: id) else { return }
+            var swapped = false
+            await withTaskGroup(of: (Int, String?).self) { group in
+                for (index, track) in tracks.enumerated() {
+                    let type = track.videoType
+                        ?? album.tracks.first { $0.videoId == track.videoId }?.videoType
+                    tracks[index].videoType = type
+                    guard track.musicVideoId == nil, AlbumLookup.isMusicVideo(type) else { continue }
+                    group.addTask {
+                        (index, await AlbumLookup.songVersion(title: track.title, artist: record.artist))
+                    }
+                }
+                for await (index, song) in group {
+                    guard let song, song != tracks[index].videoId else { continue }
+                    tracks[index].musicVideoId = tracks[index].videoId
+                    tracks[index].videoId = song
+                    tracks[index].videoType = "MUSIC_VIDEO_TYPE_ATV"
+                    swapped = true
+                }
+            }
+            mark(record) {
+                if let cover = album.cover { $0.artworkURL = PlayerController.upgradedArtworkURL(cover) }
+                $0.tracks = tracks
+                if swapped { $0.ownOrder = true }
+                $0.coverChecked = true
+                $0.songsChecked = true
+            }
         }
+    }
+
+    private func mark(_ record: ShelfRecord, _ change: (inout ShelfRecord) -> Void) {
+        guard persistent, let index = records.firstIndex(where: { $0.id == record.id }) else { return }
+        change(&records[index])
+        save()
     }
 
     /// A–Z by artist (then title), or newest first.
@@ -234,6 +291,7 @@ final class ShelfStore {
         records.append(record)
         lastAdded = record.id
         save()
+        if record.kind == .album { Task { await checkAlbums() } }
     }
 
     func remove(_ record: ShelfRecord) {
