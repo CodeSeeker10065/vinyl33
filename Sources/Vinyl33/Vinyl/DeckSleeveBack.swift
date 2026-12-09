@@ -36,7 +36,18 @@ struct DeckSleeveBack: View {
         .onAppear(perform: lookUp)
         .onChange(of: shown) { lookUp() }
         .onChange(of: state.videoId) { lookUp() }
+        // The song's video ID can fail to settle (the player never confirms
+        // it): don't read "loading" forever — give up quietly after a while.
+        .task(id: "\(shown)|\(state.trackID)|\(state.videoId ?? "")") {
+            noVideoIdYet = false
+            guard shown, state.hasTrack, state.videoId == nil else { return }
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled, state.videoId == nil { noVideoIdYet = true }
+        }
     }
+
+    /// Turned over for a while and the playing song's video still unknown.
+    @State private var noVideoIdYet = false
 
     private func lookUp() {
         if shown { model.load(videoId: state.videoId) }
@@ -45,7 +56,8 @@ struct DeckSleeveBack: View {
     /// The status, if it's for the song playing now (else still looking).
     private var status: AlbumBackModel.Status {
         guard state.hasTrack else { return .idle }
-        guard let videoId = state.videoId, model.videoId == videoId else { return .loading }
+        guard let videoId = state.videoId else { return noVideoIdYet ? .failed : .loading }
+        guard model.videoId == videoId else { return .loading }
         return model.status == .idle ? .loading : model.status
     }
 
