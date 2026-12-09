@@ -354,7 +354,7 @@ final class SpinModel {
 
 // MARK: - Background
 
-private struct BackgroundView: View {
+struct BackgroundView: View {
     let artwork: NSImage?
 
     var body: some View {

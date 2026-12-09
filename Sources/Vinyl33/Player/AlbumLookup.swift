@@ -145,7 +145,11 @@ enum AlbumLookup {
             return AlbumTrack(title: name, duration: runsText(fixedText), videoId: videoId,
                               videoType: videoType)
         }
-        let cover = firstString(in: header) { $0.hasPrefix("https://lh3.googleusercontent.com/") }
+        // The header's own "thumbnail" is the cover; its other image
+        // ("straplineThumbnail") is the artist's face, so search only there.
+        let isImage = { (url: String) in url.hasPrefix("https://lh3.googleusercontent.com/") }
+        let cover = header["thumbnail"].flatMap { firstString(in: $0, where: isImage) }
+            ?? firstString(in: header.filter { $0.key != "straplineThumbnail" }, where: isImage)
         let playlistId = firstString(in: json) { $0.hasPrefix("OLAK5uy_") }
         return Album(id: browseId, title: title, artist: artist,
                      meta: [subtitle.first, subtitle.count > 1 ? subtitle.last : nil].compactMap { $0 } + second,

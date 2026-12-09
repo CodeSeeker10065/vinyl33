@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 
 /// The listener's own shelf: the songs they put on it from the deck or the
-/// crate, spines out in a dark walnut cabinet over the deck — filed A–Z by
-/// artist behind little letter dividers, or newest first. Hover a spine and
-/// it slides up a touch while its cover pops out beside it; click it and the
+/// crate, spines out on a frosted glass shelf over the deck (in the deck's
+/// own tinted light) — filed A–Z by artist behind little letter dividers,
+/// or newest first. Rest on a spine and its record tips out of the row to
+/// show its cover; click it and the
 /// record rises out of its slot, turning to show its cover (the vinyl
 /// peeking out), with Play, Take off shelf and Put back.
 struct ShelfView: View {
@@ -29,8 +30,10 @@ struct ShelfView: View {
         GeometryReader { geo in
             let cabinet = ShelfCabinet(size: geo.size)
             ZStack {
-                // Scrim: the deck stays faintly visible behind the shelf.
-                Color.black.opacity(0.9)
+                // The deck's own backdrop (its cover's light), the deck
+                // itself hidden: the shelf reads as part of the same room.
+                BackgroundView(artwork: commands.state.artwork)
+                    .overlay(Color.black.opacity(0.3))
                     .allowsHitTesting(false)
 
                 CabinetView(cabinet: cabinet)
@@ -104,8 +107,8 @@ struct ShelfView: View {
             .padding(.horizontal, 16)
             .padding(.top, headroom)
             .frame(height: cabinet.spineHeight + headroom, alignment: .bottom)
-            // The packed row casts one shadow on the back of the cabinet.
-            .shadow(color: .black.opacity(0.6), radius: 9, x: 4, y: -2)
+            // The packed row casts one soft shadow on the panel behind.
+            .shadow(color: .black.opacity(0.4), radius: 8, x: 3, y: 0)
         }
         .scrollPosition($model.scroll)
         .onScrollGeometryChange(for: ShelfModel.ScrollMetrics.self) { geometry in
@@ -215,7 +218,7 @@ struct ShelfView: View {
         // click it to put the record back.
         // Explicit z-order: leaving, a view without one is drawn under its
         // siblings (behind the cabinet), and the put-back is never seen.
-        Color.black.opacity(0.86)
+        Color.black.opacity(0.72)
             .contentShape(Rectangle())
             .onTapGesture { model.putBack() }
             .transition(.opacity)
@@ -239,30 +242,28 @@ struct ShelfView: View {
     }
 
     private func details(_ record: ShelfRecord) -> some View {
-        let kind = record.kind == .album ? " · ALBUM" : record.kind == .mixtape ? " · MIXTAPE" : ""
-        return VStack(alignment: .leading, spacing: 10) {
-            Text((store.sortOrder == .artist ? "FROM THE SHELF · \(record.letter)" : "FROM THE SHELF") + kind)
-                .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                .kerning(2)
-                .foregroundStyle(.white.opacity(0.4))
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("ON YOUR SHELF" + (store.sortOrder == .artist ? " · \(record.letter)" : ""))
+                .font(.system(size: 10, weight: .bold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.45))
             Text(record.title)
-                .font(.system(size: 28, weight: .bold, design: .serif))
+                .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(3)
                 .minimumScaleFactor(0.6)
             if !record.artist.isEmpty {
                 Text(record.artist)
-                    .font(.system(size: 16, design: .serif))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(2)
             }
-            Text(([record.countLabel?.uppercased()].compactMap { $0 }
-                  + ["ADDED " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year()).uppercased()])
+            Text(([record.countLabel ?? "Song"]
+                  + ["added " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year())])
                     .joined(separator: " · "))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .kerning(1.5)
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.45))
             if let tracks = record.tracks, !tracks.isEmpty {
                 tracklist(tracks)
@@ -305,16 +306,16 @@ struct ShelfView: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("THE SHELF")
-                .font(.system(size: 12, weight: .heavy, design: .monospaced))
-                .kerning(2.5)
-                .foregroundStyle(.white.opacity(0.75))
+            Text("Shelf")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(.white.opacity(0.92))
             if !store.records.isEmpty {
                 let count = store.records.count
                 Text("\(count) record\(count == 1 ? "" : "s")")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.4))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
                 sortToggle
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             }
             Spacer()
             Button(action: onClose) {
@@ -333,24 +334,30 @@ struct ShelfView: View {
         }
     }
 
-    /// "A–Z · Recently added": how the records are filed (remembered).
+    /// A–Z | Recently added: how the records are filed (remembered); the
+    /// same segmented capsule as the deck's Deck/Mini/Pill/Notch.
     private var sortToggle: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             sortOption("A–Z", .artist)
-            Text("·").foregroundStyle(.white.opacity(0.25))
             sortOption("Recently added", .recent)
         }
-        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-        .padding(.leading, 6)
+        .padding(3)
+        .background(Capsule().fill(.black.opacity(0.3)))
+        .padding(.leading, 8)
     }
 
     private func sortOption(_ title: String, _ order: ShelfStore.SortOrder) -> some View {
-        Button {
+        let on = store.sortOrder == order
+        return Button {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { store.sortOrder = order }
         } label: {
             Text(title)
-                .foregroundStyle(store.sortOrder == order ? .white.opacity(0.9) : .white.opacity(0.35))
-                .underline(store.sortOrder == order, color: .white.opacity(0.4))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(on ? .black : .white.opacity(0.75))
+                .padding(.horizontal, 11)
+                .frame(height: 24)
+                .background(Capsule().fill(on ? .white.opacity(0.85) : .clear))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -384,13 +391,13 @@ struct ShelfView: View {
         let record = store.records.first { $0.id == model.hovered }
         return Group {
             if let record, model.pulled == nil {
-                (Text(record.title).font(.system(size: 17, weight: .bold, design: .serif))
+                (Text(record.title).font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
                  + Text(record.artist.isEmpty ? "" : "  ·  " + record.artist)
-                    .font(.system(size: 13, design: .serif))
-                    .foregroundColor(.white.opacity(0.55))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.white.opacity(0.6))
                  + Text(record.countLabel.map { "  ·  " + $0 } ?? "")
-                    .font(.system(size: 12, design: .serif))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.white.opacity(0.4)))
                     .lineLimit(1)
             } else {
@@ -402,7 +409,7 @@ struct ShelfView: View {
     private var footer: some View {
         Text(model.pulled != nil ? "⏎ to play · esc or click outside to put it back"
              : store.records.isEmpty ? "esc to close"
-             : "hover a spine to see its cover · click to pull it out · scroll for more · esc to close")
+             : "rest on a spine to see its cover · click to pull it out · scroll for more · esc to close")
             .foregroundStyle(.white.opacity(0.32))
             .font(.system(size: 10, weight: .medium))
             .kerning(0.4)
@@ -411,11 +418,10 @@ struct ShelfView: View {
     private var emptyMessage: some View {
         VStack(spacing: 10) {
             Text("Your shelf is empty.")
-                .font(.system(size: 17, weight: .semibold, design: .serif))
-                .foregroundStyle(.white.opacity(0.6))
-            (Text("Hit ") + Text(Image(systemName: "plus")) + Text(Image(systemName: "books.vertical"))
-             + Text(" in the bar below while a song plays, or right-click a record in the crate, to keep it here."))
-                .font(.system(size: 14, design: .serif))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Text("Click the little record next to the song's name in the bar below, or right-click a record in the crate, to keep it here.")
+                .font(.system(size: 13.5))
                 .foregroundStyle(.white.opacity(0.42))
                 .multilineTextAlignment(.center)
         }
@@ -658,106 +664,40 @@ struct ShelfCabinet {
 
 }
 
-/// Walnut: back panel, the plank above, the board the records stand on,
-/// and the cabinet sides, lit from above.
+/// A frosted glass case, like the app's other panels: a soft lit panel
+/// behind the records and a glass ledge they stand on.
 private struct CabinetView: View {
     let cabinet: ShelfCabinet
 
     var body: some View {
         let inner = cabinet.interior
-        let outer = inner.insetBy(dx: -ShelfCabinet.side, dy: 0)
+        let top = cabinet.ceiling - ShelfCabinet.plank
+        let panel = CGRect(x: inner.minX - ShelfCabinet.side, y: top,
+                           width: inner.width + 2 * ShelfCabinet.side,
+                           height: cabinet.spineBase + ShelfCabinet.board - top)
         ZStack {
-            // Back panel, in shadow, a pool of light in the middle.
-            WoodGrain(base: Color(red: 0.13, green: 0.075, blue: 0.045), lines: 70, seed: 3)
-                .overlay(RadialGradient(colors: [.white.opacity(0.07), .clear],
-                                        center: UnitPoint(x: 0.5, y: 0.0),
-                                        startRadius: 0, endRadius: inner.width * 0.6))
-                .overlay(LinearGradient(colors: [.black.opacity(0.65), .black.opacity(0.1), .clear],
-                                        startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.35)))
-                .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
-                                                .init(color: .clear, location: 0.06),
-                                                .init(color: .clear, location: 0.94),
-                                                .init(color: .black.opacity(0.55), location: 1)],
-                                        startPoint: .leading, endPoint: .trailing))
-                .frame(width: inner.width, height: inner.height)
-                .position(x: inner.midX, y: inner.midY)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(LinearGradient(colors: [.white.opacity(0.07), .white.opacity(0.025)],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                .shadow(color: .black.opacity(0.35), radius: 30, y: 16)
+                .frame(width: panel.width, height: panel.height)
+                .position(x: panel.midX, y: panel.midY)
 
-            // The plank above.
-            plank(width: outer.width, height: ShelfCabinet.plank, seed: 11)
-                .position(x: outer.midX, y: cabinet.ceiling - ShelfCabinet.plank / 2)
-
-            // Sides.
-            ForEach([outer.minX + ShelfCabinet.side / 2, outer.maxX - ShelfCabinet.side / 2],
-                    id: \.self) { x in
-                WoodGrain(base: Color(red: 0.24, green: 0.14, blue: 0.085), lines: 14, seed: Int(x),
-                          vertical: true)
-                    .overlay(LinearGradient(colors: [.white.opacity(0.10), .clear, .black.opacity(0.35)],
-                                            startPoint: .leading, endPoint: .trailing))
-                    .frame(width: ShelfCabinet.side,
-                           height: inner.height + ShelfCabinet.plank + ShelfCabinet.board)
-                    .position(x: x, y: inner.midY + (ShelfCabinet.board - ShelfCabinet.plank) / 2)
-            }
-
-            // The board the records stand on: a lit top edge, then its face.
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(LinearGradient(colors: [Color(red: 0.42, green: 0.27, blue: 0.17),
-                                                  Color(red: 0.30, green: 0.18, blue: 0.11)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .frame(height: 5)
-                plank(width: outer.width, height: ShelfCabinet.board - 5, seed: 29)
-            }
-            .frame(width: outer.width, height: ShelfCabinet.board)
-            .shadow(color: .black.opacity(0.7), radius: 14, y: 10)
-            .position(x: outer.midX, y: cabinet.spineBase + ShelfCabinet.board / 2)
+            // The ledge: a strip of glass, its front edge catching the light.
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.08)],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(.white.opacity(0.45)).frame(height: 1)
+                }
+                .shadow(color: .black.opacity(0.4), radius: 10, y: 8)
+                .frame(width: inner.width + 12, height: 7)
+                .position(x: inner.midX, y: cabinet.spineBase + 3.5)
         }
         .allowsHitTesting(false)
-    }
-
-    private func plank(width: CGFloat, height: CGFloat, seed: Int) -> some View {
-        WoodGrain(base: Color(red: 0.26, green: 0.155, blue: 0.095), lines: 6, seed: seed)
-            .overlay(LinearGradient(colors: [.white.opacity(0.08), .clear, .black.opacity(0.3)],
-                                    startPoint: .top, endPoint: .bottom))
-            .frame(width: width, height: height)
-    }
-}
-
-/// Wavy grain lines over a base colour; deterministic per seed.
-private struct WoodGrain: View {
-    let base: Color
-    let lines: Int
-    let seed: Int
-    var vertical = false
-
-    var body: some View {
-        Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
-            var rng = UInt64(truncatingIfNeeded: seed &* 2_654_435_761 &+ 1)
-            func next() -> Double {
-                rng = rng &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-                return Double(rng >> 33) / Double(1 << 31)
-            }
-            let length = vertical ? size.height : size.width
-            let across = vertical ? size.width : size.height
-            for _ in 0..<lines {
-                let offset = next() * across
-                let amplitude = 0.6 + next() * 2.4
-                let wavelength = 120 + next() * 260
-                let phase = next() * .pi * 2
-                var path = Path()
-                var t: CGFloat = 0
-                while t <= length {
-                    let wobble = amplitude * sin(Double(t) / wavelength * .pi * 2 + phase)
-                    let point = vertical ? CGPoint(x: offset + wobble, y: t) : CGPoint(x: t, y: offset + wobble)
-                    if t == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                    t += 8
-                }
-                let light = next() > 0.55
-                context.stroke(path, with: .color(light ? .white.opacity(0.025 + next() * 0.035)
-                                                        : .black.opacity(0.10 + next() * 0.14)),
-                               lineWidth: 0.5 + next() * 1.4)
-            }
-        }
     }
 }
 
@@ -820,7 +760,7 @@ private struct SpineView: View {
         let fontSize = min(width * 0.5, 14)
         return ZStack {
             if mixtape {
-                Color(red: 0.88, green: 0.84, blue: 0.74)
+                Color(white: 0.88)
                 HStack(spacing: 0) {
                     Color(nsColor: color.nsColor).frame(width: 3)
                     Spacer(minLength: 0)
@@ -863,8 +803,8 @@ private struct SpineView: View {
         HStack(spacing: fontSize * 0.8) {
             Text(record.title)
                 .font(record.kind == .mixtape
-                      ? .system(size: fontSize, weight: .semibold, design: .serif).italic()
-                      : .system(size: fontSize, weight: .bold, design: .serif))
+                      ? .system(size: fontSize, weight: .semibold).italic()
+                      : .system(size: fontSize, weight: .bold))
                 .lineLimit(1)
                 // Short spines leave the artist a little more room.
                 .frame(maxWidth: height * (height < 280 ? 0.5 : 0.58), alignment: .leading)
@@ -873,8 +813,8 @@ private struct SpineView: View {
                 // In full, cut short with room to read, or not at all (the
                 // hover tile has it in full).
                 let artist = Text(spineByline)
-                    .font(.system(size: max(fontSize * 0.7, 8.5), weight: .semibold, design: .monospaced))
-                    .kerning(1.1)
+                    .font(.system(size: max(fontSize * 0.68, 8.5), weight: .semibold))
+                    .kerning(0.9)
                 ViewThatFits(in: .horizontal) {
                     artist.fixedSize()
                     ForEach([96, 80, 64, 50] as [CGFloat], id: \.self) { width in
@@ -930,35 +870,28 @@ private struct SpineColor {
     }
 }
 
-/// A record-store divider seen edge-on between the records: a thin
-/// card, its index tab sticking up above them with the letter.
+/// A divider seen edge-on between the records: a thin pane of glass, its
+/// index tab sticking up above them with the letter.
 private struct LetterDivider: View {
     let letter: String
     let height: CGFloat
 
-    private static let card = Color(red: 0.88, green: 0.84, blue: 0.74)
-    private static let ink = Color(red: 0.16, green: 0.10, blue: 0.06)
     static let tab: CGFloat = 22
 
     var body: some View {
-        // The card's edge, in the shade of the records either side; the
-        // tab is wider than it and rests over their tops.
-        Rectangle()
-            .fill(LinearGradient(colors: [Self.card.opacity(0.75), Self.card.opacity(0.35)],
+        RoundedRectangle(cornerRadius: 1)
+            .fill(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.1)],
                                  startPoint: .top, endPoint: .bottom))
-            .overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.45)],
-                                    startPoint: .leading, endPoint: .trailing))
-            .frame(width: 5, height: height + Self.tab - 4)
+            .frame(width: 3, height: height + Self.tab - 4)
             .overlay(alignment: .top) {
                 Text(letter)
-                    .font(.system(size: 11, weight: .heavy, design: .serif))
-                    .foregroundStyle(Self.ink)
-                    .frame(width: 19, height: Self.tab)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(.black.opacity(0.8))
+                    .frame(width: 19, height: Self.tab - 2)
                     .background(
-                        UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
-                            .fill(LinearGradient(colors: [Self.card, Self.card.opacity(0.9)],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .shadow(color: .black.opacity(0.4), radius: 2, y: 1.5)
+                        UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6)
+                            .fill(.white.opacity(0.82))
+                            .shadow(color: .black.opacity(0.3), radius: 3, y: 1.5)
                     )
                     .fixedSize()
             }
@@ -1073,20 +1006,20 @@ private struct TrackLine: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Text("\(number)")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.35))
                     .frame(width: 20, alignment: .trailing)
                 (Text(track.title).foregroundColor(.white.opacity(hovered ? 1 : 0.82))
                  + Text(showArtist && !track.artist.isEmpty ? "  " + track.artist : "")
                     .foregroundColor(.white.opacity(0.4)))
-                    .font(.system(size: 12, design: .serif))
+                    .font(.system(size: 12.5, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 Image(systemName: "play.fill")
                     .font(.system(size: 8))
                     .foregroundStyle(.white.opacity(hovered ? 0.7 : 0))
                 Text(track.duration)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.35))
             }
             .frame(height: 24)
@@ -1143,7 +1076,7 @@ private struct TippingRecord: View {
     var body: some View {
         TippedSleeve(record: record, side: side, opensRight: opensRight)
             .frame(width: side, height: side)
-            .modifier(TippedOut(progress: progress, opensRight: opensRight, center: center))
+            .modifier(TippedOut(progress: progress, opensRight: opensRight, center: center, side: side))
             .onAppear { withAnimation(.easeOut(duration: 0.24)) { progress = 1 } }
     }
 }
@@ -1155,11 +1088,12 @@ private struct TippedOut: ViewModifier {
     let progress: Double
     let opensRight: Bool
     let center: CGPoint
+    let side: CGFloat
 
     /// How far it stays turned from facing you, tipped out (degrees).
-    static let angle: Double = 64
+    static let angle: Double = 62
     /// Eye distance, in sleeve widths (smaller is a stronger perspective).
-    static let eye: CGFloat = 8
+    static let eye: CGFloat = 11
     /// How far past its spine it reaches, in sleeve widths.
     static var reach: CGFloat {
         let a = angle * .pi / 180
@@ -1172,6 +1106,10 @@ private struct TippedOut: ViewModifier {
             .shadow(color: .black.opacity(0.5 * progress), radius: 10, x: opensRight ? 8 : -8, y: 2)
             .opacity(progress < 0.1 ? progress / 0.1 : 1)
             .position(center)
+            // Its foot stays behind the ledge (the near edge grows a touch).
+            .mask(alignment: .top) {
+                Rectangle().frame(height: center.y + side / 2 + 1)
+            }
     }
 }
 
@@ -1190,7 +1128,7 @@ private struct Hinged: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        let hinge = CGPoint(x: opensRight ? 0 : size.width, y: size.height)
+        let hinge = CGPoint(x: opensRight ? 0 : size.width, y: size.height / 2)
         let a = turn * .pi / 180 * (opensRight ? -1 : 1) // free edge toward you
         var perspective = CATransform3DIdentity
         perspective.m34 = -1 / (eye * max(size.width, 1))

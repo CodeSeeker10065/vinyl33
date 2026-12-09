@@ -38,6 +38,9 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     var collectionId: String? = nil
     /// An album's play-in-order list, so YTM plays it as the album.
     var playlistId: String? = nil
+    /// An album's cover was checked against its page (albums kept before
+    /// the fix took the artist's face from it instead).
+    var coverChecked: Bool? = nil
 
     var isSong: Bool { (kind ?? .song) == .song }
 
@@ -154,6 +157,25 @@ final class ShelfStore {
     init() {
         sortOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(SortOrder.init) ?? .artist
         load()
+        if ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT"] == nil {
+            Task { await repairAlbumCovers() }
+        }
+    }
+
+    /// Albums kept before the cover fix show the artist's face: look each
+    /// one up once more and take its real cover.
+    private func repairAlbumCovers() async {
+        let unchecked = records.filter { $0.kind == .album && $0.coverChecked != true }
+        for record in unchecked {
+            guard let id = record.collectionId,
+                  let album = try? await AlbumLookup.album(browseId: id) else { continue }
+            guard persistent, let index = records.firstIndex(where: { $0.id == record.id }) else { return }
+            if let cover = album.cover {
+                records[index].artworkURL = PlayerController.upgradedArtworkURL(cover)
+            }
+            records[index].coverChecked = true
+            save()
+        }
     }
 
     /// A–Z by artist (then title), or newest first.

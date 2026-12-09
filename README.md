@@ -59,7 +59,7 @@ running underneath, so the music never stops.
   also keeps the song's **whole album** (any of its songs you'd already kept
   get filed inside it) or **Up next as a mixtape**: a copy of the playlist or
   radio as it is now, played back in its own order. Records stand as spines in
-  a walnut cabinet, each in a colour from its cover (albums a fatter gatefold,
+  a frosted glass shelf in the deck's own light, each in a colour from its cover (albums a fatter gatefold,
   mixtapes a hand-written card), A–Z by artist behind letter dividers or most
   recently added first. Rest the pointer on a spine and its record tips out of the row to show its cover, click to pull it out,
   then **Play** it (or any song on an album or mixtape) or **Take off shelf**.
