@@ -42,6 +42,18 @@ struct Album: Equatable, Sendable {
         return tracks.firstIndex { Self.plainTitle($0.title) == wanted }
     }
 
+    /// The same title, allowing for one side's extra name before a dash
+    /// ("不要救我 - Burn Me Down" is "Burn Me Down").
+    static func sameTitle(_ a: String, _ b: String) -> Bool {
+        let a = plainTitle(a), b = plainTitle(b)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        func tail(_ s: String) -> String {
+            s.components(separatedBy: " - ").last?.trimmingCharacters(in: .whitespaces) ?? s
+        }
+        return tail(a) == b || tail(b) == a
+    }
+
     /// "Dreams (2004 Remaster)" → "dreams", for matching.
     static func plainTitle(_ title: String) -> String {
         title.replacingOccurrences(of: #"\s*[\(\[].*$"#, with: "", options: .regularExpression)
@@ -116,7 +128,7 @@ enum AlbumLookup {
               let hits = try? await search(title + " " + artist) else { return nil }
         return hits.first {
             $0.videoType == "MUSIC_VIDEO_TYPE_ATV" && $0.videoId != nil
-                && Album.plainTitle($0.title) == wanted && credits($0.byline, artist)
+                && Album.sameTitle($0.title, title) && credits($0.byline, artist)
         }?.videoId
     }
 

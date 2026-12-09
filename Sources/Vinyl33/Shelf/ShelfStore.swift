@@ -74,9 +74,7 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     /// to the same artist (or to their channel, "徐暐翔Vash Hsu").
     static func sameSong(_ title: String, _ artist: String, _ otherTitle: String, _ otherArtist: String) -> Bool {
         if key(title: title, artist: artist) == key(title: otherTitle, artist: otherArtist) { return true }
-        let plain = Album.plainTitle(title)
-        return !plain.isEmpty && plain == Album.plainTitle(otherTitle)
-            && AlbumLookup.sameArtist(artist, otherArtist)
+        return Album.sameTitle(title, otherTitle) && AlbumLookup.sameArtist(artist, otherArtist)
     }
 
     /// The same record: a song by `matches`, an album or mixtape by its ID.
@@ -188,7 +186,7 @@ final class ShelfStore {
     /// YTM lists by its music videos — each track's song in its place, so
     /// it plays the songs.
     private func checkAlbums() async {
-        guard !checking else { return }
+        guard !checking, persistent else { return }
         checking = true
         defer { checking = false }
         while let record = records.first(where: {
@@ -200,25 +198,8 @@ final class ShelfStore {
             }
             // Offline (or YTM refused): try again next launch.
             guard let album = try? await AlbumLookup.album(browseId: id) else { return }
-            var swapped = false
-            await withTaskGroup(of: (Int, String?).self) { group in
-                for (index, track) in tracks.enumerated() {
-                    let type = track.videoType
-                        ?? album.tracks.first { $0.videoId == track.videoId }?.videoType
-                    tracks[index].videoType = type
-                    guard track.musicVideoId == nil, AlbumLookup.isMusicVideo(type) else { continue }
-                    group.addTask {
-                        (index, await AlbumLookup.songVersion(title: track.title, artist: record.artist))
-                    }
-                }
-                for await (index, song) in group {
-                    guard let song, song != tracks[index].videoId else { continue }
-                    tracks[index].musicVideoId = tracks[index].videoId
-                    tracks[index].videoId = song
-                    tracks[index].videoType = "MUSIC_VIDEO_TYPE_ATV"
-                    swapped = true
-                }
-            }
+            let (songs, swapped) = await Self.songTracks(tracks, album: album, artist: record.artist)
+            tracks = songs
             mark(record) {
                 if let cover = album.cover { $0.artworkURL = PlayerController.upgradedArtworkURL(cover) }
                 $0.tracks = tracks
@@ -227,6 +208,33 @@ final class ShelfStore {
                 $0.songsChecked = true
             }
         }
+    }
+
+    /// An album's tracks with each one YTM lists by its music video
+    /// swapped for its song (when search finds it); true if any was.
+    static func songTracks(_ tracks: [ShelfTrack], album: Album,
+                           artist: String) async -> ([ShelfTrack], Bool) {
+        var tracks = tracks
+        var swapped = false
+        await withTaskGroup(of: (Int, String?).self) { group in
+            for (index, track) in tracks.enumerated() {
+                let type = track.videoType
+                    ?? album.tracks.first { $0.videoId == track.videoId }?.videoType
+                tracks[index].videoType = type
+                guard track.musicVideoId == nil, AlbumLookup.isMusicVideo(type) else { continue }
+                group.addTask {
+                    (index, await AlbumLookup.songVersion(title: track.title, artist: artist))
+                }
+            }
+            for await (index, song) in group {
+                guard let song, song != tracks[index].videoId else { continue }
+                tracks[index].musicVideoId = tracks[index].videoId
+                tracks[index].videoId = song
+                tracks[index].videoType = "MUSIC_VIDEO_TYPE_ATV"
+                swapped = true
+            }
+        }
+        return (tracks, swapped)
     }
 
     private func mark(_ record: ShelfRecord, _ change: (inout ShelfRecord) -> Void) {
