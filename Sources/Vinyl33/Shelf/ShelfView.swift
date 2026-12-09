@@ -45,7 +45,7 @@ struct ShelfView: View {
                         .allowsHitTesting(false)
                 }
 
-                hoverSwing(cabinet)
+                tippedRecord(cabinet)
                     .allowsHitTesting(false)
                     .zIndex(5)
 
@@ -141,30 +141,32 @@ struct ShelfView: View {
 
     private func spine(_ record: ShelfRecord, height: CGFloat) -> some View {
         let hovered = model.hovered == record.id && model.pulled == nil
+        let tipped = model.tipped == record.id && model.pulled == nil
         let pulled = model.pulled?.id == record.id
-        return SpineView(record: record, height: height, pulled: pulled)
-            // Where its slot is, for the record coming out and going back.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stage)) } action: {
-                model.slotFrames[record.id] = $0
-                if model.hovered == record.id, model.hoveredSlot != $0 { model.hoveredSlot = $0 }
-            }
-            // Hovered: pulled up out of the row a little, catching more light.
-            .scaleEffect(hovered ? 1.03 : 1, anchor: .bottom)
-            .offset(y: hovered ? -max(height * 0.06, 14) : 0)
-            .brightness(hovered ? 0.06 : 0)
-            .shadow(color: .black.opacity(hovered ? 0.55 : 0), radius: 8, x: 0, y: 6)
-            .zIndex(hovered ? 1 : 0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.72), value: hovered)
-            .contentShape(Rectangle())
-            .onHover { inside in
-                if inside {
-                    model.hoveredSlot = model.slotFrames[record.id]
-                    model.hovered = record.id
+        return ZStack {
+            SpineView(record: record, height: height, pulled: pulled)
+                // Under the pointer: nudged up a touch, catching more light;
+                // tipped out, the cover stands in for it.
+                .offset(y: hovered && !tipped ? -6 : 0)
+                .brightness(hovered ? 0.08 : 0)
+                .opacity(tipped ? 0 : 1)
+                .animation(.easeOut(duration: 0.15), value: hovered)
+                .animation(.easeOut(duration: 0.12), value: tipped)
+            // The pointer is tracked on the slot itself, which never moves
+            // or hides: tracked on the spine, nudging or hiding it took it
+            // out from under the pointer, which untipped it, which put it
+            // back under the pointer… and the records flapped.
+            Color.white.opacity(0.001)
+                .onHover { inside in
+                    if inside { model.hover(record.id) } else { model.unhover(record.id) }
                 }
-                else if model.hovered == record.id { model.hovered = nil }
-            }
-            .onTapGesture { model.pull(record) }
-            .help("\(record.title) — \(record.artist)")
+                .onTapGesture { model.pull(record) }
+                .help("\(record.title) — \(record.artist)")
+        }
+        // Where its slot is, for the record coming out and going back.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stage)) } action: {
+            model.slotFrames[record.id] = $0
+        }
     }
 
     private enum Slot: Identifiable {
@@ -353,28 +355,26 @@ struct ShelfView: View {
         .buttonStyle(.plain)
     }
 
-    /// The hovered record, pulled forward out of the row and swung open on
-    /// its spine like a door, so you see its cover at an angle (on the side
-    /// with room).
+    /// The record the pointer rests on, tipped forward in its own slot like
+    /// one being flicked through: its foot stays on the shelf, it leans out
+    /// on its spine edge and its cover shows at an angle over its
+    /// neighbours (toward the side with room).
     @ViewBuilder
-    private func hoverSwing(_ cabinet: ShelfCabinet) -> some View {
-        if model.pulled == nil, let id = model.hovered,
+    private func tippedRecord(_ cabinet: ShelfCabinet) -> some View {
+        if model.pulled == nil, let id = model.tipped,
            let record = store.records.first(where: { $0.id == id }),
-           let slot = model.hoveredSlot {
+           let slot = model.tippedSlot {
             let side = slot.height
-            let reach = side * cos(SwungOut.angle * .pi / 180) + 12
-            let right = slot.maxX + reach <= cabinet.interior.maxX - 4
-                || slot.minX - reach < cabinet.interior.minX
-            let lift = max(slot.height * 0.06, 14)
-            // Hinged on the spine's outer edge.
-            let hinge = CGPoint(x: right ? slot.maxX : slot.minX, y: slot.midY - lift)
-            SwungRecord(record: record, side: side, opensRight: right)
-                .frame(width: side, height: side)
-                .modifier(SwungOut(progress: 1, opensRight: right, hinge: hinge, side: side))
+            let reach = side * TippedOut.reach + 8
+            let right = slot.minX + reach <= cabinet.interior.maxX - 4
+            // Stood on the shelf, its spine edge where the spine is.
+            let center = CGPoint(x: right ? slot.minX + side / 2 : slot.maxX - side / 2,
+                                 y: slot.maxY - side / 2)
+            // Tips itself out as it appears. (Not a .modifier transition: SwiftUI
+            // also applied that to the whole stage, tipping it twice.)
+            TippingRecord(record: record, side: side, opensRight: right, center: center)
                 .id(id)
-                .transition(.modifier(active: SwungOut(progress: 0, opensRight: right, hinge: hinge, side: side),
-                                      identity: SwungOut(progress: 1, opensRight: right, hinge: hinge, side: side))
-                    .animation(.spring(response: 0.38, dampingFraction: 0.78)))
+                .transition(.opacity.animation(.easeIn(duration: 0.12)))
                 .zIndex(5) // leaving, it must stay over the cabinet (see pulledOut)
         }
     }
@@ -444,8 +444,36 @@ final class ShelfModel {
     /// Every spine's slot, kept up to date as the row lays out and scrolls.
     /// Not observed: only read when a spine is hovered or pulled.
     @ObservationIgnored var slotFrames: [String: CGRect] = [:]
-    /// The hovered spine's slot (where its cover tile pops out).
-    var hoveredSlot: CGRect?
+    /// The record tipped out to show its cover: the one the pointer has
+    /// rested on for a moment (passing over spines only nudges them).
+    var tipped: String?
+    /// Its slot, as it was when it tipped (fixed, so it can't wander).
+    var tippedSlot: CGRect?
+    @ObservationIgnored private var tipTask: Task<Void, Never>?
+
+    /// Long enough that sweeping across the shelf doesn't tip every record.
+    static let tipDelay = Duration.milliseconds(170)
+
+    func hover(_ id: String) {
+        guard pulled == nil else { return }
+        hovered = id
+        guard tipped != id else { return }
+        tipped = nil
+        tipTask?.cancel()
+        tipTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.tipDelay)
+            guard let self, !Task.isCancelled, self.hovered == id, self.pulled == nil else { return }
+            self.tippedSlot = self.slotFrames[id]
+            self.tipped = id
+        }
+    }
+
+    func unhover(_ id: String) {
+        guard hovered == id else { return }
+        tipTask?.cancel()
+        hovered = nil
+        tipped = nil
+    }
     var scroll = ScrollPosition(edge: .leading)
     @ObservationIgnored var scrollMetrics = ScrollMetrics()
 
@@ -462,8 +490,12 @@ final class ShelfModel {
             vinylOut = true
         }
         // Debug snapshots: a spine hovered, by title.
-        if let title = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SHELF_HOVER"] {
-            hovered = ShelfStore.shared.records.first { $0.title == title }?.id
+        if let title = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SHELF_HOVER"],
+           let id = ShelfStore.shared.records.first(where: { $0.title == title })?.id {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1)) // once the row is laid out
+                self?.hover(id)
+            }
         }
     }
 
@@ -474,7 +506,9 @@ final class ShelfModel {
 
     func pull(_ record: ShelfRecord) {
         guard pulled == nil else { return }
+        tipTask?.cancel()
         hovered = nil
+        tipped = nil
         pullSlot = slotFrames[record.id]
         discarding = false
         withAnimation(.timingCurve(0.3, 0, 0.2, 1, duration: Self.pullDuration)) { pulled = record }
@@ -579,7 +613,10 @@ final class ShelfModel {
         let dy = event.scrollingDeltaY
         guard abs(dy) > abs(event.scrollingDeltaX), scrollMetrics.maxX > 0 else { return false }
         let step = event.hasPreciseScrollingDeltas ? dy : dy * 14
-        hovered = nil // the row slides out from under the pointer
+        // The row slides out from under the pointer.
+        tipTask?.cancel()
+        hovered = nil
+        tipped = nil
         let x = min(max(scrollMetrics.x - step, 0), scrollMetrics.maxX)
         scrollMetrics.x = x
         scroll.scrollTo(x: x)
@@ -1075,53 +1112,93 @@ private struct Discarded: ViewModifier {
     }
 }
 
-/// A hovered record as it swings out: the sleeve's front, the vinyl
-/// showing a little past its open edge, like one tipped out of the row.
-private struct SwungRecord: View {
+/// A tipped-out record's front: the sleeve, a little worn at the edges,
+/// darker at the spine edge it leans on.
+private struct TippedSleeve: View {
     let record: ShelfRecord
     let side: CGFloat
     let opensRight: Bool
 
     var body: some View {
-        ZStack {
-            VinylDisc(item: record.record, diameter: side * 0.94)
-                .offset(x: (opensRight ? 1 : -1) * side * 0.1)
-            SleeveFront(item: record.record, size: side)
-                .overlay(
-                    // The fold at the spine, in shadow.
-                    LinearGradient(colors: [.black.opacity(0.35), .clear],
-                                   startPoint: opensRight ? .leading : .trailing,
-                                   endPoint: opensRight ? UnitPoint(x: 0.12, y: 0.5)
-                                                        : UnitPoint(x: 0.88, y: 0.5)))
-        }
-        .frame(width: side, height: side)
+        SleeveFront(item: record.record, size: side)
+            .overlay(
+                LinearGradient(colors: [.black.opacity(0.4), .clear],
+                               startPoint: opensRight ? .leading : .trailing,
+                               endPoint: opensRight ? UnitPoint(x: 0.15, y: 0.5)
+                                                    : UnitPoint(x: 0.85, y: 0.5)))
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(.white.opacity(0.12), lineWidth: 1))
+            .frame(width: side, height: side)
     }
 }
 
-/// Edge-on in the row (progress 0) to swung open toward you on its spine
-/// (1), its free edge nearer you, tipped a touch as a hand would hold it.
-/// It turns about its middle (rotation3DEffect's anchor doesn't hold its
-/// edge still under perspective), and is placed so the spine edge stays on
-/// the hinge.
-private struct SwungOut: ViewModifier {
+/// A tipped-out record: appears edge-on in its slot and tips out.
+private struct TippingRecord: View {
+    let record: ShelfRecord
+    let side: CGFloat
+    let opensRight: Bool
+    let center: CGPoint
+    @State private var progress = 0.0
+
+    var body: some View {
+        TippedSleeve(record: record, side: side, opensRight: opensRight)
+            .frame(width: side, height: side)
+            .modifier(TippedOut(progress: progress, opensRight: opensRight, center: center))
+            .onAppear { withAnimation(.easeOut(duration: 0.24)) { progress = 1 } }
+    }
+}
+
+/// Edge-on in the row (progress 0) to tipped out (1): turned on its spine
+/// edge so the cover shows, the free edge nearer you (so a little taller),
+/// its foot on the shelf, its shadow falling on the records beside it.
+private struct TippedOut: ViewModifier {
     let progress: Double
     let opensRight: Bool
-    let hinge: CGPoint
-    let side: CGFloat
+    let center: CGPoint
 
-    /// How far it stays turned away from facing you, fully open.
-    static let angle: Double = 50
+    /// How far it stays turned from facing you, tipped out (degrees).
+    static let angle: Double = 64
+    /// Eye distance, in sleeve widths (smaller is a stronger perspective).
+    static let eye: CGFloat = 8
+    /// How far past its spine it reaches, in sleeve widths.
+    static var reach: CGFloat {
+        let a = angle * .pi / 180
+        return cos(a) * eye / (eye - sin(a))
+    }
 
     func body(content: Content) -> some View {
-        let turn = 88 - (88 - Self.angle) * progress
-        let half = side / 2 * cos(turn * .pi / 180)
         content
-            .rotation3DEffect(.degrees(opensRight ? turn : -turn), axis: (x: 0, y: 1, z: 0),
-                              perspective: 0.18)
-            .rotationEffect(.degrees((opensRight ? -2.5 : 2.5) * progress))
-            .shadow(color: .black.opacity(0.6 * progress), radius: 18, x: opensRight ? 10 : -10, y: 12)
-            .opacity(progress < 0.05 ? progress / 0.05 : 1)
-            .position(x: hinge.x + (opensRight ? half : -half), y: hinge.y)
+            .modifier(Hinged(turn: 90 - (90 - Self.angle) * progress, opensRight: opensRight, eye: Self.eye))
+            .shadow(color: .black.opacity(0.5 * progress), radius: 10, x: opensRight ? 8 : -8, y: 2)
+            .opacity(progress < 0.1 ? progress / 0.1 : 1)
+            .position(center)
+    }
+}
+
+/// Turns a view about one vertical edge (its hinge), seen in perspective
+/// from in front of the hinge's foot: the hinge stays put, the free edge
+/// swings toward you, and the foot stays on the line it stands on.
+private struct Hinged: GeometryEffect {
+    /// Degrees from facing you: 90 is edge-on.
+    var turn: Double
+    let opensRight: Bool
+    let eye: CGFloat
+
+    var animatableData: Double {
+        get { turn }
+        set { turn = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let hinge = CGPoint(x: opensRight ? 0 : size.width, y: size.height)
+        let a = turn * .pi / 180 * (opensRight ? -1 : 1) // free edge toward you
+        var perspective = CATransform3DIdentity
+        perspective.m34 = -1 / (eye * max(size.width, 1))
+        var t = CATransform3DMakeTranslation(-hinge.x, -hinge.y, 0)
+        t = CATransform3DConcat(t, CATransform3DMakeRotation(a, 0, 1, 0))
+        t = CATransform3DConcat(t, perspective)
+        t = CATransform3DConcat(t, CATransform3DMakeTranslation(hinge.x, hinge.y, 0))
+        return ProjectionTransform(t)
     }
 }
 

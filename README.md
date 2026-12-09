@@ -61,7 +61,7 @@ running underneath, so the music never stops.
   radio as it is now, played back in its own order. Records stand as spines in
   a walnut cabinet, each in a colour from its cover (albums a fatter gatefold,
   mixtapes a hand-written card), A–Z by artist behind letter dividers or most
-  recently added first. Hover a spine to see its cover, click to pull it out,
+  recently added first. Rest the pointer on a spine and its record tips out of the row to show its cover, click to pull it out,
   then **Play** it (or any song on an album or mixtape) or **Take off shelf**.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
