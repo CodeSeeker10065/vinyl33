@@ -17,6 +17,30 @@ struct Album: Equatable, Sendable {
     /// "Album", "1977", "11 songs", "40 minutes" — in YTM's own order.
     var meta: [String]
     var tracks: [AlbumTrack]
+
+    /// Where a song sits in the tracklist: by video, else by its title
+    /// (the album's copy of a song can be a different upload of it — YTM
+    /// even lists live videos as album tracks). A title match also needs
+    /// the artist to agree, so a cover version doesn't land on this album.
+    func trackIndex(videoId: String?, title: String, artist: String? = nil) -> Int? {
+        if let videoId, let index = tracks.firstIndex(where: { $0.videoId == videoId }) {
+            return index
+        }
+        let wanted = Self.plainTitle(title)
+        guard !wanted.isEmpty else { return nil }
+        if let artist {
+            let mine = self.artist.lowercased(), theirs = artist.lowercased()
+            guard !theirs.isEmpty, mine.contains(theirs) || theirs.contains(mine) else { return nil }
+        }
+        return tracks.firstIndex { Self.plainTitle($0.title) == wanted }
+    }
+
+    /// "Dreams (2004 Remaster)" → "dreams", for matching.
+    private static func plainTitle(_ title: String) -> String {
+        title.replacingOccurrences(of: #"\s*[\(\[].*$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+            .lowercased()
+    }
 }
 
 /// Song → album → tracklist, from YouTube Music's own web API (the same
@@ -164,6 +188,10 @@ final class AlbumBackModel {
     private(set) var status: Status = .idle
     /// The song `status` belongs to.
     private(set) var videoId: String?
+    /// The album last shown. Playing on through it (its tracklist, Up
+    /// next, the album page) keeps it on the back, without asking again —
+    /// some album tracks don't name their album when asked on their own.
+    private(set) var lastAlbum: Album?
 
     /// videoId → album ID (nil: the song has no album).
     @ObservationIgnored private var albumIds: [String: String?] = [:]
@@ -171,7 +199,7 @@ final class AlbumBackModel {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     /// Show this song's album (nil: the song isn't known yet).
-    func load(videoId: String?) {
+    func load(videoId: String?, title: String, artist: String) {
         guard videoId != self.videoId || status == .failed || status == .idle else { return }
         task?.cancel() // a lookup for the previous song is no use now
         self.videoId = videoId
@@ -179,8 +207,14 @@ final class AlbumBackModel {
             status = .idle
             return
         }
+        if let album = lastAlbum, album.trackIndex(videoId: videoId, title: title, artist: artist) != nil {
+            albumIds[videoId] = .some(album.id)
+            status = .loaded(album)
+            return
+        }
         if let cached = albumIds[videoId] {
             if let albumId = cached, let album = albums[albumId] {
+                lastAlbum = album
                 status = .loaded(album)
                 return
             }
@@ -211,6 +245,7 @@ final class AlbumBackModel {
                 result = .failed // not cached: the next flip tries again
             }
             guard let self, !Task.isCancelled, self.videoId == videoId else { return }
+            if case .loaded(let album) = result { self.lastAlbum = album }
             self.status = result
         }
     }

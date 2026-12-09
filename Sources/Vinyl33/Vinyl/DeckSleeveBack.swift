@@ -50,12 +50,18 @@ struct DeckSleeveBack: View {
     @State private var noVideoIdYet = false
 
     private func lookUp() {
-        if shown { model.load(videoId: state.videoId) }
+        if shown { model.load(videoId: state.videoId, title: state.title, artist: state.artist) }
     }
 
     /// The status, if it's for the song playing now (else still looking).
     private var status: AlbumBackModel.Status {
         guard state.hasTrack else { return .idle }
+        // Still on the album shown last: keep it up, even before the new
+        // song's video ID has settled (no "reading…" flash between tracks).
+        if let album = model.lastAlbum,
+           album.trackIndex(videoId: state.videoId, title: state.title, artist: state.artist) != nil {
+            return .loaded(album)
+        }
         guard let videoId = state.videoId else { return noVideoIdYet ? .failed : .loading }
         guard model.videoId == videoId else { return .loading }
         return model.status == .idle ? .loading : model.status
@@ -95,31 +101,79 @@ struct DeckSleeveBack: View {
             message("Drop a record first.")
             Spacer()
             footer(catalogue: nil)
-        case .loading, .noAlbum, .failed:
+        case .noAlbum:
             titleBlock(title: state.title, artist: state.artist,
-                       meta: status == .noAlbum ? "Single" : "")
+                       meta: ["Single", Self.time(state.duration)].filter { !$0.isEmpty }
+                           .joined(separator: " · "))
+            rule.padding(.vertical, size * 0.032)
+            Spacer(minLength: 0)
+            singleBack
+                .padding(.trailing, underRecord)
+            Spacer(minLength: size * 0.02)
+            footer(catalogue: "V33 · 45")
+        case .loading, .failed:
+            titleBlock(title: state.title, artist: state.artist, meta: "")
             rule.padding(.vertical, size * 0.032)
             Spacer()
-            switch status {
-            case .loading:
+            if status == .loading {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     message("reading the back cover…")
                 }
                 .frame(maxWidth: .infinity)
-            case .noAlbum:
-                VStack(spacing: size * 0.04) {
-                    SingleDisc(diameter: size * 0.24)
-                        .frame(maxWidth: .infinity)
-                        .padding(.trailing, underRecord)
-                    message("No album for this one —\na single off the shelf.")
-                }
-            default:
+            } else {
                 message("Couldn't read the back cover just now.\nFlip it again to try once more.")
             }
             Spacer()
-            footer(catalogue: status == .noAlbum ? "V33 · 45" : nil)
+            footer(catalogue: nil)
         }
+    }
+
+    /// No album: the back of a 7" single — a small print of the cover
+    /// beside its one side, the song on it marked as playing.
+    private var singleBack: some View {
+        let fontSize = max(size * 0.032, 11)
+        return HStack(alignment: .center, spacing: size * 0.05) {
+            Group {
+                if let artwork = state.artwork {
+                    Image(nsImage: artwork).resizable().scaledToFill()
+                } else {
+                    SingleDisc(diameter: size * 0.4)
+                }
+            }
+            .frame(width: size * 0.4, height: size * 0.4)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(.white.opacity(0.12), lineWidth: 1))
+            .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+
+            VStack(alignment: .leading, spacing: fontSize * 0.5) {
+                Text("SIDE A")
+                    .font(.system(size: size * 0.018, weight: .heavy, design: .monospaced))
+                    .kerning(2.4)
+                    .foregroundStyle(.white.opacity(0.4))
+                TrackRow(number: 1,
+                         track: AlbumTrack(title: state.title, duration: Self.time(state.duration),
+                                           videoId: state.videoId),
+                         isCurrent: true, fontSize: fontSize, onPlay: { _ in })
+                Text(state.artist.isEmpty ? "7\" · 45 RPM" : "Performed by \(state.artist)")
+                    .font(.system(size: fontSize * 0.75, design: .serif).italic())
+                    .foregroundStyle(.white.opacity(0.4))
+                    .lineLimit(2)
+                    .padding(.top, fontSize * 0.4)
+                Text("7\" SINGLE · 45 RPM")
+                    .font(.system(size: size * 0.016, weight: .semibold, design: .monospaced))
+                    .kerning(1.6)
+                    .foregroundStyle(.white.opacity(0.28))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// 332 → "5:32"; "" when unknown.
+    private static func time(_ seconds: TimeInterval) -> String {
+        guard seconds > 0 else { return "" }
+        let total = Int(seconds.rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 
     private func titleBlock(title: String, artist: String, meta: String) -> some View {
@@ -179,7 +233,7 @@ struct DeckSleeveBack: View {
 
     private func tracklist(_ album: Album) -> some View {
         let tracks = album.tracks
-        let current = Self.currentIndex(in: tracks, videoId: state.videoId, title: state.title)
+        let current = Self.currentIndex(in: album, videoId: state.videoId, title: state.title)
         // Long albums get smaller type; if even that won't fit, it scrolls.
         let fontSize = max(size * (tracks.count > 20 ? 0.022 : tracks.count > 14 ? 0.024 : 0.026), 10)
         let half = (tracks.count + 1) / 2
@@ -218,20 +272,8 @@ struct DeckSleeveBack: View {
 
     /// The playing song in the tracklist: by video, else by its title
     /// (the album's copy of a song can be a different upload of it).
-    static func currentIndex(in tracks: [AlbumTrack], videoId: String?, title: String) -> Int? {
-        if let videoId, let index = tracks.firstIndex(where: { $0.videoId == videoId }) {
-            return index
-        }
-        let wanted = plainTitle(title)
-        guard !wanted.isEmpty else { return nil }
-        return tracks.firstIndex { plainTitle($0.title) == wanted }
-    }
-
-    /// "Dreams (2004 Remaster)" → "dreams", for matching.
-    private static func plainTitle(_ title: String) -> String {
-        title.replacingOccurrences(of: #"\s*[\(\[].*$"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
-            .lowercased()
+    static func currentIndex(in album: Album, videoId: String?, title: String) -> Int? {
+        album.trackIndex(videoId: videoId, title: title)
     }
 
     /// "40 minutes" → "40 min": the meta line is set small.
