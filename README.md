@@ -58,6 +58,12 @@ running underneath, so the music never stops.
   record classic black). **Rare stay rare** keeps specials like glow in the
   dark occasional; untick it for an even mix. View → **Vinyl Looks** and
   **Colored Vinyl** do the same from the menu.
+- **Update check**: at launch and every 6 hours the app asks GitHub for the
+  newest release (an anonymous request for the public release list; nothing
+  about you is sent). A newer version shows an **Update** pill on the deck
+  that opens its release page; its × hides it until the next version.
+  **Vinyl 33⅓ → Check for Updates…** asks right away, and **Check
+  Automatically** turns the background check off.
 - **The shelf**: your own collection, kept by the app on your Mac. Hit
   **Keep** next to the song's name while it plays (or right-click a record in
   the Up next crate) and its cover flies down onto the shelf. Keep's **▾**
