@@ -150,10 +150,10 @@ struct ShelfView: View {
         return ZStack {
             SpineView(record: record, height: height, pulled: pulled)
                 // Under the pointer: nudged up a touch, catching more light;
-                // tipped out, the cover stands in for it.
+                // tipped out, its cover swings from it and the spine turns
+                // away from the light.
                 .offset(y: hovered && !tipped ? -6 : 0)
-                .brightness(hovered ? 0.08 : 0)
-                .opacity(tipped ? 0 : 1)
+                .brightness(tipped ? -0.12 : hovered ? 0.08 : 0)
                 .animation(.easeOut(duration: 0.15), value: hovered)
                 .animation(.easeOut(duration: 0.12), value: tipped)
             // The pointer is tracked on the slot itself, which never moves
@@ -460,15 +460,19 @@ struct ShelfView: View {
            let slot = model.tippedSlot {
             let side = slot.height
             let reach = side * TippedOut.reach + 8
-            let right = slot.minX + reach <= cabinet.interior.maxX - 4
-            // Stood on the shelf, its spine edge where the spine is.
-            let center = CGPoint(x: right ? slot.minX + side / 2 : slot.maxX - side / 2,
+            let right = slot.maxX + reach <= cabinet.interior.maxX - 4
+            // Stood on the shelf, swung from its spine's outer edge (the
+            // spine stays, as the sleeve's thickness).
+            let center = CGPoint(x: right ? slot.maxX + side / 2 : slot.minX - side / 2,
                                  y: slot.maxY - side / 2)
             // Tips itself out as it appears. (Not a .modifier transition: SwiftUI
             // also applied that to the whole stage, tipping it twice.)
             TippingRecord(record: record, side: side, opensRight: right, center: center)
                 .id(id)
-                .transition(.opacity.animation(.easeIn(duration: 0.12)))
+                // Solid as it swings out (it starts edge-on, a hairline);
+                // it fades only as it goes.
+                .transition(.asymmetric(insertion: .identity,
+                                        removal: .opacity.animation(.easeIn(duration: 0.12))))
                 .zIndex(5) // leaving, it must stay over the cabinet (see pulledOut)
         }
     }
@@ -1242,7 +1246,7 @@ private struct TippedOut: ViewModifier {
     let side: CGFloat
 
     /// How far it stays turned from facing you, tipped out (degrees).
-    static let angle: Double = 62
+    static let angle: Double = 66
     /// Eye distance, in sleeve widths (smaller is a stronger perspective).
     static let eye: CGFloat = 11
     /// How far past its spine it reaches, in sleeve widths.
@@ -1255,7 +1259,6 @@ private struct TippedOut: ViewModifier {
         content
             .modifier(Hinged(turn: 90 - (90 - Self.angle) * progress, opensRight: opensRight, eye: Self.eye))
             .shadow(color: .black.opacity(0.5 * progress), radius: 10, x: opensRight ? 8 : -8, y: 2)
-            .opacity(progress < 0.1 ? progress / 0.1 : 1)
             .position(center)
             // Its foot stays behind the ledge (the near edge grows a touch).
             .mask(alignment: .top) {
