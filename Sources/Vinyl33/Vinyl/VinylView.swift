@@ -17,11 +17,14 @@ struct VinylView: View {
     var initialShowQueue = false  // snapshot/debug hook
     var initialQueuePull: CrateModel.Pull = .none // snapshot/debug hook
     var initialDrop: RecordDrop? // snapshot/debug hook
+    var initialShowShelf = false  // snapshot/debug hook
+    var initialShelfPull: String? // snapshot/debug hook
 
     @State private var spin = SpinModel()
     @State private var dragFraction: Double?
     @State private var showLyrics = false
     @State private var showQueue = false
+    @State private var showShelf = false
     /// A record taken from the queue crate on its way onto the turntable.
     @State private var drop: RecordDrop?
 
@@ -37,6 +40,14 @@ struct VinylView: View {
         .onAppear {
             if initialShowLyrics { showLyrics = true }
             if initialShowQueue { showQueue = true }
+            if initialShowShelf { showShelf = true }
+        }
+        // The shelf and the Up next crate share the stage: one at a time.
+        .onChange(of: showShelf) { _, on in
+            if on, showQueue { withAnimation(.easeInOut(duration: 0.3)) { showQueue = false } }
+        }
+        .onChange(of: showQueue) { _, on in
+            if on, showShelf { withAnimation(.easeInOut(duration: 0.3)) { showShelf = false } }
         }
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)
@@ -265,6 +276,16 @@ struct VinylView: View {
                         .transition(.opacity)
                 }
 
+                // The shelf of saved albums, over the turntable too.
+                if showShelf {
+                    ShelfView(commands: commands, initialPull: initialShelfPull,
+                              onClose: {
+                                  withAnimation(.easeInOut(duration: 0.3)) { showShelf = false }
+                              },
+                              onBrowse: onBrowse)
+                        .transition(.opacity)
+                }
+
                 // Window-level controls, clear of the traffic lights and the
                 // tonearm pivot (top-right).
                 VStack {
@@ -277,7 +298,7 @@ struct VinylView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             BottomBar(state: state, history: history, commands: commands,
                       now: now, dragFraction: dragFraction,
-                      showLyrics: $showLyrics, showQueue: $showQueue,
+                      showLyrics: $showLyrics, showQueue: $showQueue, showShelf: $showShelf,
                       onBrowse: onBrowse)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 88)
@@ -663,6 +684,7 @@ private struct BottomBar: View {
     let dragFraction: Double?
     @Binding var showLyrics: Bool
     @Binding var showQueue: Bool
+    @Binding var showShelf: Bool
     /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
     @State private var searchText = ""
@@ -709,6 +731,11 @@ private struct BottomBar: View {
                            help: showQueue ? "Close the crate of upcoming records"
                                            : "Flip through what's playing next (autoplay included)") {
                     withAnimation(.easeInOut(duration: 0.3)) { showQueue.toggle() }
+                }
+                pillToggle("Shelf", symbol: "books.vertical.fill", on: showShelf,
+                           help: showShelf ? "Put the shelf away"
+                                           : "Your saved albums, spines out, A–Z by artist") {
+                    withAnimation(.easeInOut(duration: 0.3)) { showShelf.toggle() }
                 }
             }
 

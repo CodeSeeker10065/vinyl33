@@ -41,6 +41,10 @@ running underneath, so the music never stops.
   in crate…** (flip to a new spot and slot it in) or **Remove**. Play now
   dims the deck, draws the vinyl out of the sleeve while the song loads,
   then puts the record on the turntable.
+- **The shelf**: the deck's **Shelf** button shows the albums saved in your
+  YouTube Music library as record spines in a walnut cabinet, A–Z by artist
+  behind letter dividers, each spine in a colour from its cover. Hover to
+  slide one out, click to pull the record off the shelf, then **Play album**.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and

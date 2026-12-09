@@ -144,7 +144,7 @@ enum YTMusicJS {
 
     /// In-app navigation through YTM's own router, so the music keeps
     /// playing: the same `yt-navigate` event its links fire.
-    private static func navigate(endpoint: String) -> String {
+    static func navigate(endpoint: String) -> String {
         """
         (() => {
           const from = document.querySelector('ytmusic-player-bar') || document.querySelector('ytmusic-app');

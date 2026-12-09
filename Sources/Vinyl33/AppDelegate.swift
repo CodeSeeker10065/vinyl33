@@ -144,7 +144,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fakeState.queueLoaded = true
 
         // VINYL33_SNAPSHOT_VIEW = deck (default) | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+        //   | shelf | shelf-out | shelf-loading | shelf-empty | shelf-signedout | shelf-error
         let view = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_VIEW"] ?? "deck"
+        let shelfPull = view.hasPrefix("shelf") ? ShelfStore.stageSnapshot(view) : nil
         let fakeModes = DisplayModeController(state: fakeState, commands: fakeController,
                                               mainWindow: nil,
                                               miniShowsLyrics: view == "mini-lyrics")
@@ -185,11 +187,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                      onChangeMode: { _ in },
                                      initialShowQueue: view.hasPrefix("queue"),
                                      initialQueuePull: view == "queue-out" ? .out
-                                         : view == "queue-move" ? .holding : .none))
+                                         : view == "queue-move" ? .holding : .none,
+                                     initialShowShelf: view.hasPrefix("shelf"),
+                                     initialShelfPull: shelfPull))
             size = CGSize(width: 1120, height: 700)
         }
         let hosting = NSHostingView(rootView: root)
-        if view == "deck" || view.hasPrefix("queue"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
+        if view == "deck" || view.hasPrefix("queue") || view.hasPrefix("shelf"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
             let parts = raw.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
         }
@@ -205,7 +209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.contentView = hosting // never ordered front — stays invisible
         hosting.layoutSubtreeIfNeeded()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        // The shelf's covers and spine colours load from disk first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (view.hasPrefix("shelf") ? 2.5 : 0.8)) {
             if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
                 hosting.cacheDisplay(in: hosting.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?

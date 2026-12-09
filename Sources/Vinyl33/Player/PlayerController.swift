@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 final class PlayerController {
     private let state: PlayerState
-    private let bridge: WebBridge
+    let bridge: WebBridge
     private let history: HistoryStore
     private let artworkLoader = ArtworkLoader.shared
     private var loopTask: Task<Void, Never>?
