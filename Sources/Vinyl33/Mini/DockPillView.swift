@@ -51,7 +51,8 @@ struct DockPillView: View {
                 .trim(from: 0, to: fraction)
                 .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            MiniRecord(artwork: state.artwork, angle: spin.angle, diameter: 38)
+            MiniRecord(artwork: state.artwork, angle: spin.angle, diameter: 38,
+                       title: state.title)
         }
         .frame(width: 46, height: 46)
         .allowsHitTesting(false)

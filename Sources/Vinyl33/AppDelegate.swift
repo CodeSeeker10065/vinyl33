@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Headless snapshot (debug)
 
     private func renderDeckSnapshot(to path: String) {
+        if ColoredVinylDebug.renderGalleryIfAsked(to: path) { return }
         let fakeState = PlayerState()
         fakeState.isReady = true
         fakeState.title = "Less than a Lover"
@@ -142,15 +143,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         fakeState.queueCurrentIndex = 1
         fakeState.queueLoaded = true
+        ColoredVinylDebug.prepare(fakeState)
 
-        // VINYL33_SNAPSHOT_VIEW = deck (default) | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+        // The back of the sleeve, with its album filled in (no network).
+        fakeState.videoId = "fakeLover01"
+        let fakeAlbumBack = AlbumBackModel()
+        let fakeTracks = [
+            ("Intro: Pressing Play", "1:12"), ("Midnight Static", "3:41"),
+            ("Less than a Lover", "5:32"), ("Ribbon", "2:58"),
+            ("Glass Houses (2004 Remaster)", "3:20"),
+            ("Everything I Said on the Way Home Tonight", "4:47"),
+            ("Satellite", "3:05"), ("Slow Burn", "3:33"), ("Velvet", "2:41"),
+            ("Cherry Wine", "3:58"), ("Flip Side", "4:02"), ("Paper Moon", "3:16"),
+            ("Afterglow", "4:25"), ("Outro: Run-out Groove", "1:48"),
+        ]
+        fakeAlbumBack.preset(Album(
+            id: "MPREb_7kQx2LmZp9R", title: "Midnight Pressings", artist: "JENNIE",
+            meta: ["Album", "2025", "14 songs", "48 minutes"],
+            tracks: fakeTracks.enumerated().map { index, track in
+                AlbumTrack(title: track.0, duration: track.1,
+                           videoId: index == 2 ? "fakeLover01" : "fakeTrack\(index)")
+            }), for: "fakeLover01")
+        fakeAlbumBack.preset(nil, for: "fakeSingle01")
+
+        // VINYL33_SNAPSHOT_VIEW = deck (default) | deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+        //   | shelf | shelf-out | shelf-recent | shelf-empty | deck-shelved | deck-shelf-flight
+        //   (deck-shelf-flight: VINYL33_SNAPSHOT_SHELF_FLIGHT = 0…1, the flight held at that point)
         let view = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_VIEW"] ?? "deck"
+        if view == "deck-back-single" { fakeState.videoId = "fakeSingle01" }
+        // Every view gets a made-up shelf (the real one is never touched).
+        let shelfPull = ShelfStore.stageSnapshot(view, title: fakeState.title, artist: fakeState.artist)
         let fakeModes = DisplayModeController(state: fakeState, commands: fakeController,
                                               mainWindow: nil,
                                               miniShowsLyrics: view == "mini-lyrics")
         // The bin is drawn with 3D projections, which the window capture
         // below ignores: render those views with SwiftUI's own renderer.
-        if view.hasPrefix("queue") || view.hasPrefix("drop") {
+        if view.hasPrefix("queue") || view.hasPrefix("drop") || view == "deck-shelf-flight" {
             renderProjectedSnapshot(view: view, state: fakeState, controller: fakeController,
                                     to: path)
             return
@@ -185,11 +213,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                      onChangeMode: { _ in },
                                      initialShowQueue: view.hasPrefix("queue"),
                                      initialQueuePull: view == "queue-out" ? .out
-                                         : view == "queue-move" ? .holding : .none))
+                                         : view == "queue-move" ? .holding : .none,
+                                     initialSleeveFlipped: view.hasPrefix("deck-back"),
+                                     initialAlbumBack: fakeAlbumBack,
+                                     initialShowShelf: view.hasPrefix("shelf"),
+                                     initialShelfPull: shelfPull))
             size = CGSize(width: 1120, height: 700)
         }
         let hosting = NSHostingView(rootView: root)
-        if view == "deck" || view.hasPrefix("queue"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
+        if view.hasPrefix("deck") || view.hasPrefix("queue") || view.hasPrefix("shelf"), let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SIZE"] {
             let parts = raw.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
         }
@@ -205,7 +237,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.contentView = hosting // never ordered front — stays invisible
         hosting.layoutSubtreeIfNeeded()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        // The shelf's covers and spine colours load from disk first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (view.hasPrefix("shelf") ? 2.5 : 0.8)) {
             if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
                 hosting.cacheDisplay(in: hosting.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?
@@ -231,6 +264,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 stage: view == "drop-placed" ? .placed : .pulled)
             : nil
         let pull: CrateModel.Pull = view == "queue-out" ? .out : view == "queue-move" ? .holding : .none
+        if view == "deck-shelf-flight" {
+            let progress = Double(ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_SHELF_FLIGHT"] ?? "") ?? 0.5
+            ShelfFlight.shared.freeze(ShelfRecord(title: state.title, artist: state.artist, videoId: nil,
+                                                  artworkURL: "", addedAt: .now),
+                                      artwork: state.artwork, at: progress)
+        }
         let content = ZStack(alignment: .top) {
             VinylView(state: state, history: history, commands: controller, onBrowse: {},
                       onChangeMode: { _ in }, initialDrop: view.hasPrefix("drop") ? dropped : nil)

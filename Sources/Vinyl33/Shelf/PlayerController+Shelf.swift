@@ -1,0 +1,143 @@
+import Foundation
+
+/// A mixtape playing in its own order. YTM knows nothing of it: each song
+/// is started by hand, and when one ends (or YTM's autoplay jumps in after
+/// it) the next one on the tape goes on.
+struct MixtapeRun {
+    let recordId: String
+    var tracks: [ShelfTrack]
+    var index: Int
+    /// Started the song at `index`; not confirmed playing yet.
+    var starting = true
+    /// The song's last known spot, to tell its ending from a skip.
+    var lastPosition: TimeInterval = 0
+    var lastDuration: TimeInterval = 0
+
+    var current: ShelfTrack { tracks[index] }
+}
+
+extension PlayerController {
+    /// Play a record from the shelf. A song: its exact video, or (saved
+    /// without one) the search result, which the shelf then keeps. An
+    /// album: from `track` on, through YTM's own album list. A mixtape:
+    /// from `track` on, in its own order.
+    func playFromShelf(_ record: ShelfRecord, track: Int = 0) {
+        switch record.kind ?? .song {
+        case .song:
+            playSong(title: record.title, artist: record.artist, videoId: record.videoId) { found in
+                ShelfStore.shared.setVideoId(found, for: record)
+            }
+        case .album:
+            guard let tracks = record.tracks, tracks.indices.contains(track) else { return }
+            // No list to play it from, or YTM's list is its music videos:
+            // the songs, in order, by hand.
+            if record.playlistId == nil || record.ownOrder == true {
+                startMixtape(record, at: track)
+                return
+            }
+            let song = tracks[track]
+            // Albums kept before track types were saved: their tracks are
+            // the songs (ATV), which is what the bridge assumes.
+            playSong(title: song.title, artist: song.artist, videoId: song.videoId,
+                     playlistId: record.playlistId, videoType: song.videoType)
+        case .mixtape:
+            startMixtape(record, at: track)
+        }
+    }
+
+    /// Bring in the albums saved in the listener's YouTube Music library
+    /// (read through the signed-in page). At most once a minute, unless
+    /// asked to.
+    func syncLibrary(force: Bool = false) {
+        let store = ShelfStore.shared
+        guard store.libraryStatus != .syncing else { return }
+        if !force, let synced = store.librarySynced, Date.now.timeIntervalSince(synced) < 60 { return }
+        store.librarySyncStarted()
+        Task { [bridge] in
+            store.libraryFetched(await bridge.fetchLibraryAlbums())
+        }
+    }
+
+    private func startMixtape(_ record: ShelfRecord, at index: Int) {
+        guard let tracks = record.tracks, tracks.indices.contains(index) else { return }
+        mixtape = MixtapeRun(recordId: record.id, tracks: tracks, index: index)
+        playMixtapeSong()
+    }
+
+    private func playMixtapeSong() {
+        guard let run = mixtape else { return }
+        let song = run.current
+        playSong(title: song.title, artist: song.artist, videoId: song.videoId, keepMixtape: true)
+    }
+
+    /// Next / previous on a mixtape: its own next song. False when no
+    /// mixtape is playing (or it has run out going back).
+    func mixtapeStep(by step: Int) -> Bool {
+        guard var run = mixtape else { return false }
+        let index = run.index + step
+        guard run.tracks.indices.contains(index) else {
+            if step > 0 { mixtape = nil } // past the end: YTM carries on as usual
+            return step > 0 ? false : true
+        }
+        run.index = index
+        run.starting = true
+        run.lastPosition = 0
+        mixtape = run
+        playMixtapeSong()
+        return true
+    }
+
+    /// Called on every poll: keeps a mixtape going, or lets it go when the
+    /// listener has put something else on.
+    func followMixtape() {
+        guard var run = mixtape, state.hasTrack else { return }
+        let song = run.current
+        let isOurs = state.videoId.map { $0 == song.videoId } ?? false
+            || ShelfRecord.sameSong(state.title, state.artist, song.title, song.artist)
+        if run.starting {
+            // Waiting for our song to come on (the search for one saved
+            // without its video can take a few seconds).
+            if isOurs { run.starting = false }
+            run.lastPosition = 0
+            mixtape = run
+            return
+        }
+        if isOurs {
+            run.lastPosition = state.position
+            run.lastDuration = state.duration
+            mixtape = run
+            // About to end: put the next one on rather than let autoplay.
+            if state.isPlaying, state.duration > 5, state.duration - state.position < 1.2 {
+                _ = mixtapeStep(by: 1)
+            }
+            return
+        }
+        // Something else is on. Right after ours ended, that's YTM's
+        // autoplay: on with the tape. Otherwise the listener chose it.
+        let endedNaturally = run.lastDuration > 5 && run.lastDuration - run.lastPosition < 6
+        if endedNaturally {
+            _ = mixtapeStep(by: 1)
+        } else {
+            mixtape = nil
+        }
+    }
+
+    /// For a mixtape: everything in Up next, as it is now (autoplay's songs
+    /// left out), named after what it's playing from. nil when there's
+    /// nothing to copy.
+    func copyUpNext() async -> ShelfRecord? {
+        guard let copy = await bridge.fetchQueueCopy(), !copy.items.isEmpty else { return nil }
+        let tracks = copy.items.map {
+            ShelfTrack(title: $0.title, artist: $0.artist,
+                       videoId: $0.videoId.isEmpty ? nil : $0.videoId, duration: $0.duration)
+        }
+        let now = Date.now
+        let date = now.formatted(.dateTime.day().month(.abbreviated))
+        let name = copy.name.trimmingCharacters(in: .whitespaces)
+        let cover = copy.items.first { !$0.artwork.isEmpty }?.artwork ?? ""
+        return ShelfRecord(title: name.isEmpty ? "Mixtape · \(date)" : name, artist: "",
+                           videoId: nil, artworkURL: cover.isEmpty ? "" : Self.upgradedArtworkURL(cover),
+                           addedAt: now, kind: .mixtape, tracks: tracks,
+                           collectionId: UUID().uuidString)
+    }
+}

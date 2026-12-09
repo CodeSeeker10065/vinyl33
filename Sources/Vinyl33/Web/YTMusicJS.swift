@@ -189,6 +189,27 @@ enum YTMusicJS {
         navigate(endpoint: "{ watchEndpoint: { videoId: '\(videoId)' } }")
     }
 
+    /// A song inside a list (an album's), so YTM plays on through the list.
+    /// Both IDs must already be validated.
+    /// `videoType` says it's the song (ATV) or a music video, as YTM's own
+    /// album buttons do: without it YTM can flip its Song/Video switch to
+    /// Video and play the albums' music videos instead.
+    static func softPlay(videoId: String, playlistId: String, videoType: String) -> String {
+        navigate(endpoint: """
+            { watchEndpoint: { videoId: '\(videoId)', playlistId: '\(playlistId)', \
+            watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: '\(videoType)' } } } }
+            """)
+    }
+
+    static func hardPlay(videoId: String, playlistId: String) -> String {
+        """
+        (() => {
+          location.assign('https://music.youtube.com/watch?v=\(videoId)&list=\(playlistId)');
+          return '1';
+        })();
+        """
+    }
+
     static func hardPlay(videoId: String) -> String {
         """
         (() => {
@@ -298,7 +319,15 @@ enum YTMusicJS {
     /// JSON {ok, current, items:[{key, videoId, title, artist, duration,
     /// artwork, current, autoplay}]}: up to 15 played songs before the one
     /// playing and 60 after it. `current` indexes `items` (-1 = none).
-    static let queue = """
+    static let queue = queueScript(copy: false)
+
+    /// For a mixtape: JSON {ok, name, items:[…]} — every song in Up next
+    /// except autoplay's, and the name of what it's playing from (the
+    /// "Playing from" line over the queue, when YTM shows one).
+    static let queueCopy = queueScript(copy: true)
+
+    private static func queueScript(copy: Bool) -> String {
+    """
     (() => {
       \(queueItemsFunction)
       const text = t => !t ? '' : (t.simpleText || (t.runs || []).map(r => r.text).join(''));
@@ -344,11 +373,23 @@ enum YTMusicJS {
       }
       if (current === -1 && playingId) { current = out.findIndex(i => i.videoId === playingId); }
       if (current !== -1) { out[current].current = true; }
+      if (\(copy)) {
+        let name = '';
+        const header = document.querySelector('ytmusic-queue-header-renderer');
+        const hd = header ? (header.data || (header.__data && header.__data.data) || null) : null;
+        if (hd) { name = text(hd.subtitle) || ''; }
+        if (!name && header) {
+          const sub = header.querySelector('.subtitle, #subtitle, yt-formatted-string.subtitle');
+          if (sub) { name = (sub.textContent || '').trim(); }
+        }
+        return JSON.stringify({ ok: true, name: name, items: out.filter(i => !i.autoplay && i.title) });
+      }
       const from = current === -1 ? 0 : Math.max(0, current - 15);
       const to = Math.min(out.length, (current === -1 ? 0 : current) + 61);
       return JSON.stringify({ ok: true, current: current === -1 ? -1 : current - from, items: out.slice(from, to) });
     })();
     """
+    }
 
     /// Play a queue item the way a click in YTM's queue panel does, so the
     /// rest of the queue stays as it is.
@@ -512,5 +553,58 @@ enum YTMusicJS {
       if (tabs.length) { tabs[0].click(); return '1'; }
       return '0';
     })();
+    """
+
+    /// The albums saved in the signed-in listener's YouTube Music library,
+    /// through YTM's own request helper (it signs the requests; nothing of
+    /// the session leaves the page). An async function body, for
+    /// callAsyncJavaScript. {signedIn, items:[{title,kind,artist,browseId,
+    /// thumb}]} — or {error}.
+    static let libraryAlbums = """
+      const app = document.querySelector('ytmusic-app');
+      const nm = app && (app.networkManager || app.networkManager_);
+      const signedIn = !!(window.ytcfg && ytcfg.get('LOGGED_IN'));
+      if (!signedIn) return JSON.stringify({signedIn: false, items: []});
+      if (!nm || typeof nm.fetch !== 'function') return JSON.stringify({error: 'no request helper'});
+      const text = n => ((n && n.runs) || []).map(r => r.text).join('');
+      const items = [], seen = new Set();
+      let token = null;
+      const take = (node) => {
+        let next = null;
+        (function walk(n) {
+          if (!n || typeof n !== 'object') return;
+          const t = n.musicTwoRowItemRenderer;
+          if (t) {
+            const id = t.navigationEndpoint && t.navigationEndpoint.browseEndpoint
+              && t.navigationEndpoint.browseEndpoint.browseId;
+            if (id && id.startsWith('MPREb_') && !seen.has(id)) {
+              seen.add(id);
+              const runs = (t.subtitle && t.subtitle.runs) || [];
+              const linked = runs.filter(r => r.navigationEndpoint && r.navigationEndpoint.browseEndpoint)
+                                 .map(r => r.text);
+              const parts = text(t.subtitle).split('•').map(x => x.trim()).filter(Boolean);
+              const thumbs = (((t.thumbnailRenderer || {}).musicThumbnailRenderer || {}).thumbnail || {}).thumbnails || [];
+              items.push({title: text(t.title), kind: parts[0] || '',
+                          artist: linked.length ? linked.join(', ') : (parts[1] || ''),
+                          browseId: id, thumb: thumbs.length ? thumbs[thumbs.length - 1].url : ''});
+            }
+          }
+          if (n.nextContinuationData && n.nextContinuationData.continuation) next = n.nextContinuationData.continuation;
+          if (n.continuationCommand && n.continuationCommand.token) next = n.continuationCommand.token;
+          for (const k in n) walk(n[k]);
+        })(node);
+        return next;
+      };
+      try {
+        token = take(await nm.fetch('/browse', {browseId: 'FEmusic_liked_albums'}));
+        for (let page = 0; token && page < 40; page++) {
+          const before = items.length, used = token;
+          token = take(await nm.fetch('/browse', {continuation: used}));
+          if (items.length === before || token === used) break;
+        }
+      } catch (e) {
+        if (!items.length) return JSON.stringify({error: String(e)});
+      }
+      return JSON.stringify({signedIn: true, items});
     """
 }

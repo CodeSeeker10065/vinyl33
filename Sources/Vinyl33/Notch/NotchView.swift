@@ -70,7 +70,8 @@ private struct NotchCollapsedView: View {
     private var topRow: some View {
         HStack {
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !state.isPlaying)) { context in
-                MiniRecord(artwork: state.artwork, angle: spin.angle, diameter: 20)
+                MiniRecord(artwork: state.artwork, angle: spin.angle, diameter: 20,
+                           title: state.title)
                     .onChange(of: context.date) { _, now in
                         spin.tick(now, playing: state.isPlaying)
                     }

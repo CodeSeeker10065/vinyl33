@@ -32,6 +32,12 @@ running underneath, so the music never stops.
 - **The crate**: every track you play stacks a sleeve; click one to spin it
   again — it replays that exact song directly. Plus a "search…" box that
   flips to YouTube Music's search results so you can pick what to play.
+- **Back of the sleeve**: click the deck's sleeve to flip it over and read
+  the back cover: the album the song comes from, its tracklist split into
+  side A and side B, the playing song marked. Click a track to play it. The
+  album is looked up only when you flip the sleeve, by asking YouTube Music
+  (its own web API, anonymously; only the song's ID is sent) which album the
+  song belongs to.
 - **Up next crate**: the deck's **Up next** button opens YouTube Music's
   queue (autoplay included) as a record bin seen from above. Scroll (or
   ↑/↓) to flip through: flipped records tip toward you backs-up, the open
@@ -41,6 +47,27 @@ running underneath, so the music never stops.
   in crate…** (flip to a new spot and slot it in) or **Remove**. Play now
   dims the deck, draws the vinyl out of the sleeve while the song loads,
   then puts the record on the turntable.
+- **Colored vinyl**: each record is pressed in a look taken from its
+  cover's colours, picked per song from 17 real pressings (translucent,
+  opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
+  tri-colour, iridescent, glitter, glow in the dark, picture disc, halo…),
+  the same in the crate, in flight and on the platter. View → **Vinyl
+  Style** forces one look; View → **Colored Vinyl** switches back to black.
+- **The shelf**: your own collection, kept by the app on your Mac. Hit
+  **Keep** next to the song's name while it plays (or right-click a record in
+  the Up next crate) and its cover flies down onto the shelf. Keep's **▾**
+  also keeps the song's **whole album** (any of its songs you'd already kept
+  get filed inside it) or **Up next as a mixtape**: a copy of the playlist or
+  radio as it is now, played back in its own order. Records stand as spines in
+  a frosted glass shelf in the deck's own light, each in a colour from its cover (albums a fatter gatefold,
+  mixtapes a hand-written card), A–Z by artist behind letter dividers or most
+  recently added first. Rest the pointer on a spine and its record tips out of the row to show its cover, click to pull it out,
+  then **Play** it (or any song on an album or mixtape) or **Take off shelf**.
+  The **My shelf | YouTube Music library** switch shows instead the albums
+  saved in your YouTube Music library (read through the signed-in page, synced
+  each time you open it, ↻ to sync now; never changed), with **Keep on my
+  shelf** to copy one here. Albums YouTube Music lists by their music videos
+  play their songs instead.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and
@@ -92,7 +119,7 @@ Render the deck headlessly (no window shown) with fake state:
 ```bash
 open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
-# other views: --env VINYL33_SNAPSHOT_VIEW=queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+# other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
 ```
 
 ## Notes

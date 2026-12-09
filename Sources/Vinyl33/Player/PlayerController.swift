@@ -2,12 +2,14 @@ import AppKit
 
 @MainActor
 final class PlayerController {
-    private let state: PlayerState
-    private let bridge: WebBridge
+    let state: PlayerState
+    let bridge: WebBridge
     private let history: HistoryStore
     private let artworkLoader = ArtworkLoader.shared
     private var loopTask: Task<Void, Never>?
     private var commandTask: Task<Void, Never>?
+    /// A mixtape from the shelf playing in its own order (see +Shelf).
+    var mixtape: MixtapeRun?
     private var lyricsTask: Task<Void, Never>?
     private var lyricsCache: [String: (text: String, source: String, lines: [LyricLine])] = [:]
     /// Who is showing lyrics right now: the deck's panel, the mini player's
@@ -64,11 +66,14 @@ final class PlayerController {
 
     func next() {
         guard state.isReady else { return }
+        if mixtapeStep(by: 1) { return }
         dispatch { await $0.next() }
     }
 
     func previous() {
         guard state.isReady else { return }
+        // Like YTM: a few seconds in, back to the start of the song.
+        if mixtape != nil, state.currentPosition() < 4, mixtapeStep(by: -1) { return }
         dispatch { await $0.previous() }
     }
 
@@ -95,21 +100,55 @@ final class PlayerController {
     /// Crate click: play that exact song. Records saved without a video ID
     /// get theirs looked up once (from YTM's search results) and remembered.
     func playFromCrate(_ entry: HistoryEntry) {
+        playSong(title: entry.title, artist: entry.artist, videoId: entry.videoId) { [history] found in
+            history.setVideoId(found, for: entry.id)
+        }
+    }
+
+    /// Play this exact song (the crate, the shelf). Without a video ID it's
+    /// looked up once from YTM's search results; `resolved` gets to keep it.
+    func playSong(title: String, artist: String, videoId knownId: String?,
+                  playlistId: String? = nil, videoType: String? = nil, keepMixtape: Bool = false,
+                  resolved: @escaping @MainActor (String) -> Void = { _ in }) {
+        if !keepMixtape { mixtape = nil }
         // Works with nothing playing too — that's when the crate matters most.
         commandTask?.cancel()
-        commandTask = Task { [bridge, history, weak self] in
-            var videoId = entry.videoId.flatMap { Self.isValidVideoId($0) ? $0 : nil }
+        commandTask = Task { [bridge, weak self] in
+            var videoId = knownId.flatMap { Self.isValidVideoId($0) ? $0 : nil }
             if videoId == nil,
-               let found = await bridge.resolveVideoId(title: entry.title, artist: entry.artist),
+               let found = await bridge.resolveVideoId(title: title, artist: artist),
                Self.isValidVideoId(found) {
                 videoId = found
-                history.setVideoId(found, for: entry.id)
+                resolved(found)
             }
             guard !Task.isCancelled else { return }
             guard let videoId else {
-                NSLog("Vinyl33: crate — no video found for \(entry.title)")
+                NSLog("Vinyl33: crate — no video found for \(title)")
                 return
             }
+            await bridge.play(videoId: videoId,
+                              playlistId: playlistId.flatMap { Self.isValidListId($0) ? $0 : nil },
+                              videoType: videoType.flatMap { Self.isValidVideoType($0) ? $0 : nil })
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+        }
+    }
+
+    /// Back of the sleeve: play a song off the album's tracklist (its song,
+    /// when YTM lists it by its music video).
+    func playAlbumTrack(_ track: AlbumTrack, artist: String) {
+        guard let listed = track.videoId, Self.isValidVideoId(listed) else { return }
+        mixtape = nil
+        commandTask?.cancel()
+        commandTask = Task { [bridge, weak self] in
+            var videoId = listed
+            if AlbumLookup.isMusicVideo(track.videoType),
+               let song = await AlbumLookup.songVersion(title: track.title, artist: artist),
+               Self.isValidVideoId(song) {
+                videoId = song
+            }
+            guard !Task.isCancelled else { return }
             await bridge.play(videoId: videoId)
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
@@ -172,6 +211,7 @@ final class PlayerController {
 
     /// Crate pick: jump to that song inside the queue (the rest stays).
     func playFromQueue(_ item: QueueItem) {
+        mixtape = nil
         guard state.isReady else { return }
         commandTask?.cancel()
         commandTask = Task { [bridge, weak self] in
@@ -214,6 +254,16 @@ final class PlayerController {
     /// Video IDs are spliced into page scripts, so only accept the real shape.
     static func isValidVideoId(_ id: String) -> Bool {
         id.range(of: #"^[A-Za-z0-9_-]{6,20}$"#, options: .regularExpression) != nil
+    }
+
+    /// "MUSIC_VIDEO_TYPE_ATV" and its kin (spliced into page scripts too).
+    static func isValidVideoType(_ type: String) -> Bool {
+        type.range(of: #"^MUSIC_VIDEO_TYPE_[A-Z_]{2,20}$"#, options: .regularExpression) != nil
+    }
+
+    /// Playlist IDs too (an album's "OLAK5uy_…" is long).
+    static func isValidListId(_ id: String) -> Bool {
+        id.range(of: #"^[A-Za-z0-9_-]{6,64}$"#, options: .regularExpression) != nil
     }
 
     private func dispatch(_ command: @escaping @MainActor (WebBridge) async -> Void) {
@@ -335,6 +385,7 @@ final class PlayerController {
         switch result {
         case .ok(let snapshot):
             state.isReady = true
+            let previousTrack = state.trackID
             state.title = snapshot.title
             state.artist = snapshot.artist
             state.isPlaying = snapshot.isPlaying
@@ -345,9 +396,18 @@ final class PlayerController {
             updateArtwork(with: artwork)
             updateActivity(playing: snapshot.isPlaying)
             nowPlaying.update(title: snapshot.title, artist: snapshot.artist, playing: snapshot.isPlaying)
+            let videoId = snapshot.title.isEmpty ? nil : trustedVideoId(snapshot)
+            // A momentarily unconfirmed ID doesn't unset the song's own;
+            // a new song does.
+            if let videoId {
+                state.videoId = videoId
+            } else if state.trackID != previousTrack {
+                state.videoId = nil
+            }
+            followMixtape()
             if !snapshot.title.isEmpty {
                 history.record(title: snapshot.title, artist: snapshot.artist,
-                               videoId: trustedVideoId(snapshot),
+                               videoId: videoId,
                                artworkURL: Self.upgradedArtworkURL(artwork))
             }
             if lyricsEnabled, state.hasTrack,
@@ -359,6 +419,7 @@ final class PlayerController {
             state.isReady = false
             state.title = ""
             state.artist = ""
+            state.videoId = nil
             state.artworkURL = nil
             state.artwork = nil
             state.isPlaying = false
