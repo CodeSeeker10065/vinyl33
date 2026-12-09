@@ -2,11 +2,12 @@ import AppKit
 import Observation
 import SwiftUI
 
-// Coloured vinyl: each record is pressed in a colour taken from its cover,
-// like a coloured pressing. The colour is worked out once per cover (never
-// in a view's body: the deck redraws 30 times a second) and the style —
-// solid, marble or splatter — is picked from the title, so the same song is
-// the same record in the crate, in flight and on the platter.
+// Coloured vinyl: each record is pressed in a look taken from its cover,
+// like the coloured pressings on a collector's wall. The colours are worked
+// out once per cover and the patterns drawn once per song, off the main
+// thread (the deck redraws 30 times a second: only the turn changes). The
+// look is picked from the title, so the same song is the same record in the
+// crate, in flight and on the platter.
 
 /// A colour as hue / saturation / brightness, all 0...1.
 struct VinylTone: Equatable, Sendable {
@@ -20,47 +21,158 @@ struct VinylTone: Equatable, Sendable {
     }
 
     var color: Color { color() }
+
+    func adjusted(saturation s: Double = 1, brightness b: Double = 1) -> VinylTone {
+        VinylTone(hue: hue, saturation: min(max(saturation * s, 0), 1),
+                  brightness: min(max(brightness * b, 0), 1))
+    }
+
+    /// For texture rendering off the main thread.
+    var rgb: VinylRGB {
+        let h = (hue - floor(hue)) * 6, s = saturation, v = brightness
+        let c = v * s, x = c * (1 - abs(h.truncatingRemainder(dividingBy: 2) - 1)), m = v - c
+        let (r, g, b): (Double, Double, Double) = switch Int(h) {
+        case 0: (c, x, 0)
+        case 1: (x, c, 0)
+        case 2: (0, c, x)
+        case 3: (0, x, c)
+        case 4: (x, 0, c)
+        default: (c, 0, x)
+        }
+        return VinylRGB(r: r + m, g: g + m, b: b + m)
+    }
+
+    /// Cream, a pressing plant's "white".
+    static let cream = VinylTone(hue: 0.11, saturation: 0.10, brightness: 0.95)
+    static let neutral = VinylTone(hue: 0.6, saturation: 0.04, brightness: 0.62)
 }
 
-/// What a cover gives a record: its dominant colour (nil: a greyscale
-/// cover, pressed in classic black) and a second one for marble swirls.
+struct VinylRGB: Equatable, Sendable {
+    var r: Double, g: Double, b: Double
+
+    static let white = VinylRGB(r: 0.95, g: 0.95, b: 0.94)
+    static let black = VinylRGB(r: 0.05, g: 0.05, b: 0.055)
+
+    func mix(_ other: VinylRGB, _ t: Double) -> VinylRGB {
+        VinylRGB(r: r + (other.r - r) * t, g: g + (other.g - g) * t, b: b + (other.b - b) * t)
+    }
+}
+
+/// What a cover gives a record: up to three colours, most dominant first
+/// (none: a greyscale cover).
 struct CoverColors: Equatable, Sendable {
     var base: VinylTone?
     var second: VinylTone?
+    var third: VinylTone?
 
-    static let greyscale = CoverColors(base: nil, second: nil)
+    static let greyscale = CoverColors(base: nil, second: nil, third: nil)
 }
 
-/// How one record is pressed.
-struct VinylPressing: Equatable, Sendable {
-    enum Style: String, Sendable {
-        case solid, marble, splatter
+/// The pressing looks, after a real collector's wall.
+enum VinylLook: String, CaseIterable, Sendable {
+    case black, clear, translucent, opaque, marble, marbleMixed, splatter, multiSplatter
+    case starburst, halfHalf, triColor, smoke, iridescent, glitter, glow, picture, halo
+
+    var title: String {
+        switch self {
+        case .black: "Classic Black"
+        case .clear: "Clear"
+        case .translucent: "Translucent"
+        case .opaque: "Opaque Pastel"
+        case .marble: "Marble Swirl"
+        case .marbleMixed: "Marble Mixed"
+        case .splatter: "Splatter"
+        case .multiSplatter: "Multicolour Splatter"
+        case .starburst: "Starburst"
+        case .halfHalf: "Half & Half"
+        case .triColor: "Tri-Colour"
+        case .smoke: "Smoke"
+        case .iridescent: "Iridescent"
+        case .glitter: "Glitter"
+        case .glow: "Glow in the Dark"
+        case .picture: "Picture Disc"
+        case .halo: "Halo"
+        }
     }
 
-    var style: Style
+    /// Drawn from a precomputed pattern texture (the rest are plain fills).
+    var textured: Bool {
+        switch self {
+        case .marble, .marbleMixed, .splatter, .multiSplatter, .starburst, .smoke, .glitter: true
+        default: false
+        }
+    }
+
+    /// Everyday pressings most of the time, specials now and then (per mille).
+    static let weights: [(VinylLook, Int)] = [
+        (.translucent, 260), (.opaque, 120), (.marble, 90), (.marbleMixed, 60),
+        (.splatter, 60), (.multiSplatter, 40), (.starburst, 60), (.smoke, 40),
+        (.clear, 40), (.black, 30), (.halfHalf, 35), (.triColor, 30), (.iridescent, 25),
+        (.glitter, 25), (.glow, 15), (.picture, 35), (.halo, 35),
+    ]
+    /// A greyscale cover has no colour to press: black, clear, smoke or glitter.
+    static let greyscaleWeights: [(VinylLook, Int)] = [
+        (.black, 500), (.clear, 200), (.smoke, 200), (.glitter, 100),
+    ]
+
+    static func pick(seed: UInt64, greyscale: Bool) -> VinylLook {
+        let table = greyscale ? greyscaleWeights : weights
+        var roll = Int((seed >> 20) % 1000)
+        for (look, weight) in table {
+            if roll < weight { return look }
+            roll -= weight
+        }
+        return table[0].0
+    }
+}
+
+/// How one record is pressed. nil elsewhere means classic black.
+struct VinylPressing: Equatable {
+    var look: VinylLook
     var base: VinylTone
-    /// The swirl / speck colour: the cover's second colour, else a pale
-    /// cream of the base (the classic marble look).
-    var accent: VinylTone
-    /// Stable per title: picks the marble pattern, its turn and the specks.
+    var second: VinylTone
+    var third: VinylTone
+    /// Stable per title: picks the look and its pattern.
     var seed: UInt64
+    /// The cover, for a picture disc.
+    var picture: NSImage?
 
-    init?(colors: CoverColors, title: String) {
-        guard let base = colors.base else { return nil }
-        let seed = Self.seed(for: title)
-        guard let style = Self.style(for: seed) else { return nil }
-        self.style = style
-        self.base = base
-        self.accent = Self.accent(base: base, second: colors.second)
-        self.seed = seed
+    static func == (a: VinylPressing, b: VinylPressing) -> Bool {
+        a.look == b.look && a.base == b.base && a.second == b.second && a.third == b.third
+            && a.seed == b.seed && a.picture === b.picture
     }
 
-    static func accent(base: VinylTone, second: VinylTone?) -> VinylTone {
-        second ?? VinylTone(hue: base.hue, saturation: base.saturation * 0.3, brightness: 0.88)
+    /// `forced`: the View ▸ Vinyl Style choice (nil: from the cover).
+    static func make(colors: CoverColors, title: String, forced: VinylLook?,
+                     picture: NSImage?) -> VinylPressing? {
+        let seed = seed(for: title)
+        var look = ColoredVinylDebug.forcedLook ?? forced
+            ?? VinylLook.pick(seed: seed, greyscale: colors.base == nil)
+        guard look != .black else { return nil }
+        // Until the cover has loaded, a picture disc is pressed in its colour.
+        if look == .picture, picture == nil { look = .translucent }
+        let base = colors.base ?? .neutral
+        let second = colors.second
+            ?? VinylTone(hue: base.hue, saturation: base.saturation * 0.3, brightness: 0.9)
+        let third = colors.third ?? base.adjusted(saturation: 1.1, brightness: 0.6)
+        return VinylPressing(look: look, base: base, second: second, third: third, seed: seed,
+                             picture: look == .picture ? picture : nil)
     }
 
-    /// The marble texture this record uses (a few are made, shared by all).
-    var marbleVariant: Int { Int((seed >> 8) % UInt64(MarbleTexture.variants)) }
+    /// One bit of the seed (a look's variant: which base, which ink…).
+    func bit(_ n: Int) -> Bool { (seed >> UInt64(n)) & 1 == 1 }
+
+    /// Identifies the pattern texture (same song + cover = same texture).
+    var textureKey: String {
+        func q(_ t: VinylTone) -> String {
+            String(format: "%.3f,%.3f,%.3f", t.hue, t.saturation, t.brightness)
+        }
+        return "\(look.rawValue)|\(seed)|\(q(base))|\(q(second))|\(q(third))"
+    }
+
+    var textureSpec: VinylTexture.Spec {
+        VinylTexture.Spec(look: look, base: base, second: second, third: third, seed: seed)
+    }
 
     /// FNV-1a over the normalised title: stable across launches (unlike
     /// `hashValue`), and the crate's and the deck's titles agree.
@@ -69,18 +181,9 @@ struct VinylPressing: Equatable, Sendable {
         for byte in title.lowercased().trimmingCharacters(in: .whitespaces).utf8 {
             hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3
         }
+        // FNV's low bits are weak for short strings: mix before use.
+        hash ^= hash >> 33; hash &*= 0xff51_afd7_ed55_8ccd; hash ^= hash >> 33
         return hash
-    }
-
-    /// Mostly solid, like a real shop's shelf; marble and splatter now and then.
-    /// nil: drawn classic black (debug override only).
-    static func style(for seed: UInt64) -> Style? {
-        if let forced = ColoredVinylDebug.forcedStyle { return forced.style }
-        return switch seed % 20 {
-        case 0..<12: .solid
-        case 12..<17: .marble
-        default: .splatter
-        }
     }
 }
 
@@ -90,9 +193,9 @@ enum CoverAnalysis {
     static let side = 32
     private static let buckets = 24
 
-    /// The cover's dominant colour: downsampled to 32 px, hues bucketed and
-    /// weighted by saturation × count, near-black / near-white / grey pixels
-    /// ignored. Mostly greyscale covers give `.greyscale`.
+    /// The cover's colours: downsampled to 32 px, hues bucketed and weighted
+    /// by saturation × count, near-black / near-white / grey pixels ignored.
+    /// Mostly greyscale covers give `.greyscale`.
     @MainActor
     static func colors(of image: NSImage) -> CoverColors {
         guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
@@ -162,16 +265,21 @@ enum CoverAnalysis {
             return pressable(VinylTone(hue: hue, saturation: merged.saturation / merged.weight,
                                        brightness: merged.brightness / merged.weight))
         }
+        // Further colours: at least 45° of hue from those already taken,
+        // and a real presence on the cover.
+        func next(after taken: [Int]) -> Int? {
+            let others = (0..<buckets).filter { i in
+                taken.allSatisfy { let d = abs(i - $0); return min(d, buckets - d) >= 3 }
+            }
+            return others.max { smoothed($0) < smoothed($1) }
+                .flatMap { smoothed($0) >= smoothed(taken[0]) * 0.12 ? $0 : nil }
+        }
 
         let first = (0..<buckets).max { smoothed($0) < smoothed($1) }!
-        // A second colour at least 45° of hue away, if the cover has a real one.
-        let others = (0..<buckets).filter {
-            let d = abs($0 - first)
-            return min(d, buckets - d) >= 3
-        }
-        let second = others.max { smoothed($0) < smoothed($1) }
-            .flatMap { smoothed($0) >= smoothed(first) * 0.15 ? tone(around: $0) : nil }
-        return CoverColors(base: tone(around: first), second: second)
+        let second = next(after: [first])
+        let third = second.flatMap { next(after: [first, $0]) }
+        return CoverColors(base: tone(around: first), second: second.map(tone(around:)),
+                           third: third.map(tone(around:)))
     }
 
     /// Keep it a colour vinyl could be pressed in: never washed out, never
@@ -199,9 +307,9 @@ enum CoverAnalysis {
 
 // MARK: - Cache
 
-/// Cover colours and marble textures, worked out once and shared by every
-/// view that draws a record (observable, so a record recolours itself the
-/// moment its cover has been analysed).
+/// Cover colours, cover images and pattern textures, worked out once and
+/// shared by every view that draws a record (observable, so a record
+/// redraws itself the moment its pattern is ready).
 @MainActor
 @Observable
 final class VinylPalette {
@@ -212,13 +320,21 @@ final class VinylPalette {
         var colors: CoverColors
     }
 
+    /// A pattern at deck size, and a pre-shrunk one for the small players.
+    struct Texture {
+        let large: CGImage
+        let small: CGImage
+    }
+
     /// By image identity (the deck's cover); the weak reference guards
     /// against a new image reusing a released one's address.
     private var byImage: [ObjectIdentifier: ImageEntry] = [:]
-    /// By the queue's artwork URL string.
+    /// By the queue's artwork URL string, with the cover (picture discs).
     private var byArtwork: [String: CoverColors] = [:]
-    private var masks: [Int: CGImage] = [:]
-    @ObservationIgnored private var masksInFlight: Set<Int> = []
+    @ObservationIgnored private var artworkImages: [String: NSImage] = [:]
+    private var textures: [String: Texture] = [:]
+    @ObservationIgnored private var texturesInFlight: Set<String> = []
+    @ObservationIgnored private var textureOrder: [String] = []
 
     func colors(for image: NSImage) -> CoverColors? {
         guard let entry = byImage[ObjectIdentifier(image)], entry.image === image else { return nil }
@@ -226,8 +342,8 @@ final class VinylPalette {
     }
 
     func colors(forArtwork artwork: String) -> CoverColors? { byArtwork[artwork] }
-
-    func marbleMask(_ variant: Int) -> CGImage? { masks[variant] }
+    func image(forArtwork artwork: String) -> NSImage? { artworkImages[artwork] }
+    func texture(for pressing: VinylPressing) -> Texture? { textures[pressing.textureKey] }
 
     /// Analyse a cover now (cheap: 32×32 pixels) if it hasn't been yet.
     @discardableResult
@@ -246,134 +362,46 @@ final class VinylPalette {
         guard !artwork.isEmpty,
               let url = URL(string: PlayerController.upgradedArtworkURL(artwork)),
               let image = await ArtworkLoader.shared.image(for: url) else { return nil }
-        let colors = analyze(image)
-        if byArtwork.count > 300 { byArtwork.removeAll() }
-        byArtwork[artwork] = colors
-        return colors
+        seed(artwork: artwork, image: image)
+        return byArtwork[artwork]
     }
 
-    /// Debug snapshots: a fake queue cover, analysed on the spot.
+    /// Records a queue cover (also how debug snapshots fake one).
     func seed(artwork: String, image: NSImage) {
+        if artworkImages.count > 60 { artworkImages.removeAll() }
+        artworkImages[artwork] = image
+        if byArtwork.count > 300 { byArtwork.removeAll() }
         byArtwork[artwork] = analyze(image)
     }
 
-    /// Makes a marble texture off the main thread; the record shows solid
-    /// for the moment it takes.
-    func prepareMarble(_ variant: Int) async {
-        guard masks[variant] == nil, !masksInFlight.contains(variant) else { return }
-        masksInFlight.insert(variant)
+    /// Draws a record's pattern off the main thread; until it's ready the
+    /// record shows its plain colour.
+    func prepareTexture(for pressing: VinylPressing) async {
+        let key = pressing.textureKey
+        guard pressing.look.textured, textures[key] == nil, !texturesInFlight.contains(key) else { return }
+        texturesInFlight.insert(key)
+        let spec = pressing.textureSpec
         let pixels = await Task.detached(priority: .userInitiated) {
-            MarbleTexture.pixels(variant: variant)
+            VinylTexture.render(spec)
         }.value
-        masks[variant] = MarbleTexture.image(from: pixels)
-        masksInFlight.remove(variant)
+        store(pixels, for: key)
+        texturesInFlight.remove(key)
     }
 
-    /// Debug snapshots render in one pass: make them all now.
-    func prepareAllMarblesNow() {
-        for variant in 0..<MarbleTexture.variants where masks[variant] == nil {
-            masks[variant] = MarbleTexture.image(from: MarbleTexture.pixels(variant: variant))
+    /// Debug snapshots render in one pass: draw it now.
+    func prepareTextureNow(for pressing: VinylPressing) {
+        guard pressing.look.textured, textures[pressing.textureKey] == nil else { return }
+        store(VinylTexture.render(pressing.textureSpec), for: pressing.textureKey)
+    }
+
+    private func store(_ pixels: VinylTexture.Pixels, for key: String) {
+        guard let large = VinylTexture.image(pixels.large, side: VinylTexture.side),
+              let small = VinylTexture.image(pixels.small, side: VinylTexture.smallSide) else { return }
+        // ~4 MB each: keep the last couple of dozen songs.
+        if textureOrder.count >= 24 {
+            textures[textureOrder.removeFirst()] = nil
         }
-    }
-}
-
-// MARK: - Marble texture
-
-/// A swirl mask (white, alpha = how much of the second colour shows),
-/// independent of colour so a handful serve every record. Domain-warped
-/// noise twisted into a spiral, the way a pressed puck of mixed pellets
-/// smears outward.
-enum MarbleTexture {
-    static let variants = 4
-    static let side = 512
-
-    nonisolated static func pixels(variant: Int) -> [UInt8] {
-        var out = [UInt8](repeating: 0, count: side * side * 4)
-        let offset = Double(variant) * 17.31
-        let twist = 1.3 + Double(variant % 2) * 0.6
-        for py in 0..<side {
-            for px in 0..<side {
-                let u = (Double(px) + 0.5) / Double(side) * 2 - 1
-                let v = (Double(py) + 0.5) / Double(side) * 2 - 1
-                let r = (u * u + v * v).squareRoot()
-                guard r <= 1.01 else { continue }
-                // Swirl: turn each point by an angle growing with the radius.
-                let angle = atan2(v, u) + twist * r
-                let x = cos(angle) * r * 1.9 + offset
-                let y = sin(angle) * r * 1.9 - offset
-                let qx = fbm(x + 1.7, y + 9.2)
-                let qy = fbm(x + 8.3, y + 2.8)
-                let n = fbm(x + 2.6 * qx, y + 2.6 * qy)
-                // Broad soft blooms, plus a thin brighter vein along their edge.
-                let bloom = smoothstep(0.53, 0.66, n)
-                let vein = max(0, 1 - abs(n - 0.50) * 28) * 0.5
-                let alpha = min(1, bloom * 0.92 + vein)
-                let a = UInt8(alpha * 255)
-                let i = (py * side + px) * 4
-                out[i] = a; out[i + 1] = a; out[i + 2] = a; out[i + 3] = a // premultiplied white
-            }
-        }
-        return out
-    }
-
-    static func image(from pixels: [UInt8]) -> CGImage? {
-        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
-        return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32,
-                       bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                       provider: provider, decode: nil, shouldInterpolate: true,
-                       intent: .defaultIntent)
-    }
-
-    // Value noise, fractal sum: smooth, cheap, and deterministic.
-    private nonisolated static func fbm(_ x: Double, _ y: Double) -> Double {
-        var sum = 0.0, amplitude = 0.5, x = x, y = y
-        for _ in 0..<5 {
-            sum += amplitude * noise(x, y)
-            x = x * 2.03 + 3.1; y = y * 2.03 - 1.7
-            amplitude *= 0.5
-        }
-        return sum / 0.96875
-    }
-
-    private nonisolated static func noise(_ x: Double, _ y: Double) -> Double {
-        let xi = Int(x.rounded(.down)), yi = Int(y.rounded(.down))
-        let fx = x - Double(xi), fy = y - Double(yi)
-        let ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy)
-        let a = lattice(xi, yi), b = lattice(xi + 1, yi)
-        let c = lattice(xi, yi + 1), d = lattice(xi + 1, yi + 1)
-        return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy
-    }
-
-    private nonisolated static func lattice(_ x: Int, _ y: Int) -> Double {
-        var h = UInt64(bitPattern: Int64(x)) &* 0x9E37_79B9_7F4A_7C15
-            ^ UInt64(bitPattern: Int64(y)) &* 0xC2B2_AE3D_27D4_EB4F
-        h ^= h >> 29; h &*= 0xBF58_476D_1CE4_E5B9; h ^= h >> 32
-        return Double(h & 0xFFFF) / 65535
-    }
-
-    private nonisolated static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {
-        let t = min(max((x - a) / (b - a), 0), 1)
-        return t * t * (3 - 2 * t)
-    }
-}
-
-/// Small deterministic random numbers (SplitMix64) for the splatter.
-struct SeededRandom {
-    private var state: UInt64
-
-    init(seed: UInt64) { state = seed }
-
-    mutating func next() -> Double {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        z ^= z >> 31
-        return Double(z >> 11) / Double(1 << 53)
-    }
-
-    mutating func next(in range: ClosedRange<Double>) -> Double {
-        range.lowerBound + next() * (range.upperBound - range.lowerBound)
+        textureOrder.append(key)
+        textures[key] = Texture(large: large, small: small)
     }
 }

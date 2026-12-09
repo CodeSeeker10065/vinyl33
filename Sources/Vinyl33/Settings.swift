@@ -45,6 +45,16 @@ final class Settings {
         set { defaults.set(newValue, forKey: Self.coloredVinylKey) }
     }
 
+    /// View ▸ Vinyl Style: "auto" (each record's look from its cover) or a
+    /// VinylLook's raw value, forcing that look on every record.
+    nonisolated static let vinylStyleKey = "vinylStyle"
+    nonisolated static let vinylStyleAuto = "auto"
+
+    var vinylStyle: String {
+        get { defaults.string(forKey: Self.vinylStyleKey) ?? Self.vinylStyleAuto }
+        set { defaults.set(newValue, forKey: Self.vinylStyleKey) }
+    }
+
     /// Size of the mini player / dock pill / notch island, as a scale of
     /// its default size (1 = default).
     func panelScale(for mode: DisplayMode) -> CGFloat {

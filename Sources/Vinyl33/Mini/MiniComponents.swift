@@ -49,6 +49,9 @@ struct MiniRecord: View {
                 ]),
                 center: .center, angle: .degrees(-35))
                 .clipShape(Circle())
+            if let pressing {
+                PressedVinylLight(pressing: pressing, diameter: diameter, angle: angle)
+            }
 
             Circle()
                 .fill(.black.opacity(0.85))

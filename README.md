@@ -41,10 +41,12 @@ running underneath, so the music never stops.
   in crate…** (flip to a new spot and slot it in) or **Remove**. Play now
   dims the deck, draws the vinyl out of the sleeve while the song loads,
   then puts the record on the turntable.
-- **Colored vinyl**: each record is pressed in a colour taken from its
-  cover (solid, marble or splatter, picked per song; greyscale covers stay
-  classic black), the same in the crate, in flight and on the platter.
-  View → **Colored Vinyl** switches back to black.
+- **Colored vinyl**: each record is pressed in a look taken from its
+  cover's colours, picked per song from 17 real pressings (translucent,
+  opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
+  tri-colour, iridescent, glitter, glow in the dark, picture disc, halo…),
+  the same in the crate, in flight and on the platter. View → **Vinyl
+  Style** forces one look; View → **Colored Vinyl** switches back to black.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and

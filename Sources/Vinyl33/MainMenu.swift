@@ -59,6 +59,7 @@ enum MainMenu {
                      action: #selector(AppDelegate.showNotchIsland(_:)), keyEquivalent: "4")
         view.addItem(.separator())
         view.addItem(ColoredVinylMenu.item())
+        view.addItem(ColoredVinylMenu.styleItem())
         addSubmenu(view, titled: "View", to: main)
 
         // Window menu

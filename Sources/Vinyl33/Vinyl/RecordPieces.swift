@@ -176,7 +176,7 @@ struct RecordDiscFace: View {
                 .clipShape(Circle())
                 .allowsHitTesting(false)
             if let pressing {
-                PressedVinylGlow(pressing: pressing, diameter: diameter)
+                PressedVinylLight(pressing: pressing, diameter: diameter, angle: angle)
             }
 
             // Spindle
