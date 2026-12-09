@@ -13,6 +13,7 @@ enum MainMenu {
         appMenu.addItem(withTitle: "About Vinyl 33⅓",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
                         keyEquivalent: "")
+        for item in UpdateMenu.items() { appMenu.addItem(item) }
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Vinyl 33⅓",
                         action: #selector(NSApplication.hide(_:)),

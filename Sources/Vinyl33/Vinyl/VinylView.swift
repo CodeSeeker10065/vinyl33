@@ -688,6 +688,7 @@ private struct TopBar: View {
                 }
                 .buttonStyle(.plain)
                 .help("Back to YouTube Music to browse and search — the music keeps playing")
+                UpdatePill()
                 Spacer()
             }
             .padding(.leading, 84) // clear of the traffic lights
@@ -699,6 +700,48 @@ private struct TopBar: View {
         }
         .padding(.top, 10)
         .padding(.trailing, 20)
+    }
+}
+
+/// A newer release: click for its page, × to hide it until the next one.
+private struct UpdatePill: View {
+    private let checker = UpdateChecker.shared
+    @State private var hovering = false
+
+    var body: some View {
+        if let release = checker.pill {
+            HStack(spacing: 0) {
+                Button { checker.openRelease() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("Update \(release.version)")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.leading, 11)
+                    .padding(.trailing, 6)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Vinyl 33⅓ \(release.version) is out — open its release page to download it")
+                Button { withAnimation(.easeOut(duration: 0.2)) { checker.dismissPill() } } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .opacity(hovering ? 0.9 : 0.5)
+                        .frame(width: 20, height: 28)
+                        .padding(.trailing, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Hide until the next version")
+            }
+            .foregroundStyle(Color(red: 0.16, green: 0.09, blue: 0.07))
+            .background(Capsule().fill(Color(red: 0.98, green: 0.72, blue: 0.55)))
+            .onHover { hovering = $0 }
+            .padding(.leading, 6)
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        }
     }
 }
 
