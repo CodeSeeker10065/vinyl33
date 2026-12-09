@@ -149,11 +149,13 @@ struct ShelfView: View {
         let pulled = model.pulled?.id == record.id
         return ZStack {
             SpineView(record: record, height: height, pulled: pulled)
-                // Under the pointer: nudged up a touch, catching more light;
-                // tipped out, its cover swings from it and the spine turns
-                // away from the light.
+                // Under the pointer: nudged up a touch, catching more light.
+                // Pulled out, it's drawn coming out (see PulledPeek): the
+                // slot behind it is empty.
                 .offset(y: hovered && !tipped ? -6 : 0)
-                .brightness(tipped ? -0.12 : hovered ? 0.08 : 0)
+                .brightness(hovered ? 0.08 : 0)
+                .opacity(tipped ? 0 : 1)
+                .animation(nil, value: tipped)
                 .animation(.easeOut(duration: 0.15), value: hovered)
                 .animation(.easeOut(duration: 0.12), value: tipped)
             // The pointer is tracked on the slot itself, which never moves
@@ -458,16 +460,12 @@ struct ShelfView: View {
         if model.pulled == nil, let id = model.tipped,
            let record = store.shown.first(where: { $0.id == id }),
            let slot = model.tippedSlot {
-            let side = slot.height
-            let reach = side * TippedOut.reach + 8
-            let right = slot.maxX + reach <= cabinet.interior.maxX - 4
-            // Stood on the shelf, swung from its spine's outer edge (the
-            // spine stays, as the sleeve's thickness).
-            let center = CGPoint(x: right ? slot.maxX + side / 2 : slot.minX - side / 2,
-                                 y: slot.maxY - side / 2)
-            // Tips itself out as it appears. (Not a .modifier transition: SwiftUI
-            // also applied that to the whole stage, tipping it twice.)
-            TippingRecord(record: record, side: side, opensRight: right, center: center)
+            let reach = slot.height * PulledPeek.reach + 8
+            let right = slot.minX + reach <= cabinet.interior.maxX - 4
+            // Comes out of its slot and turns as it appears. (Not a
+            // .modifier transition: SwiftUI also applied that to the whole
+            // stage, tipping it twice.)
+            TippingRecord(record: record, slot: slot, opensRight: right)
                 .id(id)
                 // Solid as it swings out (it starts edge-on, a hairline);
                 // it fades only as it goes.
@@ -1223,47 +1221,75 @@ private struct TippedSleeve: View {
 /// A tipped-out record: appears edge-on in its slot and tips out.
 private struct TippingRecord: View {
     let record: ShelfRecord
-    let side: CGFloat
+    let slot: CGRect
     let opensRight: Bool
-    let center: CGPoint
     @State private var progress = 0.0
 
     var body: some View {
-        TippedSleeve(record: record, side: side, opensRight: opensRight)
-            .frame(width: side, height: side)
-            .modifier(TippedOut(progress: progress, opensRight: opensRight, center: center, side: side))
-            .onAppear { withAnimation(.easeOut(duration: 0.24)) { progress = 1 } }
+        PulledPeek(record: record, slot: slot, opensRight: opensRight, progress: progress)
+            .onAppear { withAnimation(.easeInOut(duration: 0.55)) { progress = 1 } }
     }
 }
 
-/// Edge-on in the row (progress 0) to tipped out (1): turned on its spine
-/// edge so the cover shows, the free edge nearer you (so a little taller),
-/// its foot on the shelf, its shadow falling on the records beside it.
-private struct TippedOut: ViewModifier {
-    let progress: Double
+/// A record pulled part way out of the row, seen from the front, as you'd
+/// pull one out to look at it: first it slides out toward you (its spine
+/// growing as it comes nearer), then it turns on its spine edge until its
+/// cover nearly faces you, standing in front of the records beside it.
+private struct PulledPeek: View, @preconcurrency Animatable {
+    let record: ShelfRecord
+    let slot: CGRect
     let opensRight: Bool
-    let center: CGPoint
-    let side: CGFloat
+    var progress: Double
 
-    /// How far it stays turned from facing you, tipped out (degrees).
-    static let angle: Double = 66
-    /// Eye distance, in sleeve widths (smaller is a stronger perspective).
-    static let eye: CGFloat = 11
-    /// How far past its spine it reaches, in sleeve widths.
-    static var reach: CGFloat {
-        let a = angle * .pi / 180
-        return cos(a) * eye / (eye - sin(a))
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
     }
 
-    func body(content: Content) -> some View {
-        content
-            .modifier(Hinged(turn: 90 - (90 - Self.angle) * progress, opensRight: opensRight, eye: Self.eye))
-            .shadow(color: .black.opacity(0.5 * progress), radius: 10, x: opensRight ? 8 : -8, y: 2)
-            .position(center)
-            // Its foot stays behind the ledge (the near edge grows a touch).
-            .mask(alignment: .top) {
-                Rectangle().frame(height: center.y + side / 2 + 1)
-            }
+    /// Out, how far it's still turned from facing you (degrees): a little.
+    static let angle: Double = 30
+    /// How much nearer than the row it comes (scale).
+    static let forward: CGFloat = 0.08
+    /// Eye distance for the turn, in sleeve widths.
+    static let eye: CGFloat = 11
+    /// How far past its spine edge it reaches, in sleeve heights.
+    static var reach: CGFloat {
+        let a = angle * .pi / 180
+        return cos(a) * eye / (eye - sin(a)) * (1 + forward)
+    }
+
+    private static func beat(_ p: Double, _ start: Double, _ end: Double) -> Double {
+        let t = min(max((p - start) / (end - start), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    var body: some View {
+        let slide = Self.beat(progress, 0, 0.45)
+        let open = Self.beat(progress, 0.3, 1)
+        let side = slot.height
+        let grow = 1 + Self.forward * slide
+        let hingeX = opensRight ? slot.minX : slot.maxX
+        ZStack {
+            // The spine, coming out toward you.
+            SpineView(record: record, height: slot.height, pulled: false)
+                .frame(width: slot.width, height: slot.height, alignment: .bottom)
+                .scaleEffect(grow, anchor: .bottom)
+                .shadow(color: .black.opacity(0.5 * slide), radius: 8, y: 4)
+                .position(x: slot.midX, y: slot.midY)
+
+            // Then its cover comes round from the spine's edge.
+            TippedSleeve(record: record, side: side, opensRight: opensRight)
+                .frame(width: side, height: side)
+                .modifier(Hinged(turn: 90 - (90 - Self.angle) * open, opensRight: opensRight, eye: Self.eye))
+                .scaleEffect(grow, anchor: opensRight ? .bottomLeading : .bottomTrailing)
+                .shadow(color: .black.opacity(0.55 * open), radius: 16, x: opensRight ? 10 : -10, y: 8)
+                .opacity(open > 0.001 ? 1 : 0)
+                .position(x: hingeX + (opensRight ? side / 2 : -side / 2), y: slot.maxY - side / 2)
+        }
+        // Its foot on the ledge (the nearer edge grows a touch).
+        .mask(alignment: .top) {
+            Rectangle().frame(height: slot.maxY + 7)
+        }
     }
 }
 
