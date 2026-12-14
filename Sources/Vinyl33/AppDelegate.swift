@@ -287,22 +287,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                                   artworkURL: "", addedAt: .now),
                                       artwork: state.artwork, at: progress)
         }
-        let content = ZStack(alignment: .top) {
-            VinylView(state: state, history: history, commands: controller, onBrowse: {},
-                      onChangeMode: { _ in }, initialDrop: view.hasPrefix("drop") ? dropped : nil)
-            if view.hasPrefix("queue") {
-                QueueCrateView(state: state, commands: controller, initialPull: pull,
-                               onClose: {}, onPlay: { _, _ in })
-                    .frame(width: size.width, height: size.height - 88) // above the bottom bar
+        func render(to path: String) {
+            let content = ZStack(alignment: .top) {
+                VinylView(state: state, history: history, commands: controller, onBrowse: {},
+                          onChangeMode: { _ in }, initialDrop: view.hasPrefix("drop") ? dropped : nil)
+                if view.hasPrefix("queue") {
+                    QueueCrateView(state: state, commands: controller, initialPull: pull,
+                                   onClose: {}, onPlay: { _, _ in })
+                        .frame(width: size.width, height: size.height - 88) // above the bottom bar
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: content)
+            renderer.scale = 2
+            if let cg = renderer.cgImage {
+                try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: path))
             }
         }
-        .frame(width: size.width, height: size.height)
-        .environment(\.colorScheme, .dark)
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        if let cg = renderer.cgImage {
-            try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?
-                .write(to: URL(fileURLWithPath: path))
+        // VINYL33_SNAPSHOT_FILM = a folder: the crate's shuffle (or, with
+        // VINYL33_SNAPSHOT_NUDGE = wave | hop, that jolt) as 30 fps frames.
+        let env = ProcessInfo.processInfo.environment
+        if let folder = env["VINYL33_SNAPSHOT_FILM"], view.hasPrefix("queue") {
+            let nudge = env["VINYL33_SNAPSHOT_NUDGE"] != nil
+            let start = nudge ? -0.2 : -0.3
+            let end = nudge ? 1.4 : CrateModel.debugLandingTime + 1.0
+            var frame = 0
+            var time = start
+            while time <= end {
+                CrateModel.debugClock = nudge ? (nil, max(time, 0)) : (time, nil)
+                render(to: (folder as NSString).appendingPathComponent(String(format: "f%03d.png", frame)))
+                frame += 1
+                time += 1.0 / 30
+            }
+        } else {
+            render(to: path)
         }
         NSApp.terminate(nil)
     }
