@@ -63,6 +63,15 @@ enum MainMenu {
         view.addItem(ColoredVinylMenu.styleItem())
         addSubmenu(view, titled: "View", to: main)
 
+        // Song menu: like / not for me (also on the sleeve's and record's
+        // right-click menu)
+        let song = NSMenu(title: "Song")
+        song.addItem(withTitle: "Like",
+                     action: #selector(AppDelegate.likeSong(_:)), keyEquivalent: "l")
+        song.addItem(withTitle: "Not for Me",
+                     action: #selector(AppDelegate.dislikeSong(_:)), keyEquivalent: "")
+        addSubmenu(song, titled: "Song", to: main)
+
         // Window menu
         let window = NSMenu(title: "Window")
         window.addItem(withTitle: "Minimize",

@@ -63,6 +63,14 @@ enum YTMusicJS {
           }
         } catch (e) {}
       }
+      // The song's thumbs (signed in only: signed out, YTM's buttons just
+      // ask you to sign in). '' = no like control to show.
+      let likeStatus = '';
+      if (window.ytcfg && typeof ytcfg.get === 'function' && ytcfg.get('LOGGED_IN')) {
+        \(likeFunctions)
+        const lr = vinylLikeRenderer();
+        if (lr) { likeStatus = vinylLikeStatus(lr); }
+      }
       let urlVideoId = '';
       if (location.pathname === '/watch') {
         urlVideoId = new URLSearchParams(location.search).get('v') || '';
@@ -74,6 +82,7 @@ enum YTMusicJS {
         videoTitle: videoTitle,
         albumArt: albumArt,
         urlVideoId: urlVideoId,
+        likeStatus: likeStatus,
         artist: (md && md.artist) || domArtist,
         artworkURL: art,
         isPlaying: !!(v && !v.paused && !v.ended),
@@ -84,6 +93,67 @@ enum YTMusicJS {
       });
     })();
     """
+
+    // MARK: Like / dislike (the player bar's own thumbs)
+
+    /// The player bar's like control, its two buttons, and the song's
+    /// status: 'LIKE' | 'DISLIKE' | 'INDIFFERENT' ('' when unreadable).
+    /// Read from the renderer's reflected attribute, else its data, else
+    /// which button is pressed.
+    private static let likeFunctions = """
+    const vinylLikeRenderer = () =>
+      document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer');
+    const vinylLikeButtons = r => {
+      const pick = sels => { for (const s of sels) { const b = r.querySelector(s); if (b) { return b; } } return null; };
+      return {
+        like: pick(['#button-shape-like button', '#button-shape-like', 'tp-yt-paper-icon-button.like', '.like']),
+        dislike: pick(['#button-shape-dislike button', '#button-shape-dislike', 'tp-yt-paper-icon-button.dislike', '.dislike'])
+      };
+    };
+    const vinylLikeStatus = r => {
+      const known = s => (s === 'LIKE' || s === 'DISLIKE' || s === 'INDIFFERENT') ? s : '';
+      let s = known(String(r.getAttribute('like-status') || '').toUpperCase());
+      if (s) { return s; }
+      const d = r.data || (r.__data && r.__data.data) || (r.polymerController && r.polymerController.data);
+      s = known(String(r.likeStatus || (d && d.likeStatus) || '').toUpperCase());
+      if (s) { return s; }
+      const b = vinylLikeButtons(r);
+      const pressed = el => !!el && (el.getAttribute('aria-pressed') === 'true'
+        || !!(el.querySelector && el.querySelector('[aria-pressed="true"]')));
+      if (pressed(b.like)) { return 'LIKE'; }
+      if (pressed(b.dislike)) { return 'DISLIKE'; }
+      return (b.like || b.dislike) ? 'INDIFFERENT' : '';
+    };
+    """
+
+    /// Set the playing song's thumbs to `status` (LIKE | DISLIKE |
+    /// INDIFFERENT) by clicking YTM's own button, as a listener would: the
+    /// wanted thumb to set it, the lit one to clear it. Only when the song
+    /// playing is still `videoId` ('' = don't check). '1' done (or already
+    /// so), 'moved' the song changed, '0' no button to click.
+    static func setLike(_ status: String, videoId: String) -> String {
+        """
+        (() => {
+          \(likeFunctions)
+          const want = \(jsString(status)), expect = \(jsString(videoId));
+          const mp = document.querySelector('#movie_player');
+          if (expect && mp && typeof mp.getVideoData === 'function') {
+            try { if (((mp.getVideoData() || {}).video_id || '') !== expect) { return 'moved'; } } catch (e) {}
+          }
+          const r = vinylLikeRenderer();
+          if (!r) { return '0'; }
+          const cur = vinylLikeStatus(r);
+          if (cur === want) { return '1'; }
+          const which = want === 'INDIFFERENT' ? cur : want;
+          if (which !== 'LIKE' && which !== 'DISLIKE') { return '1'; }
+          const b = vinylLikeButtons(r);
+          const target = which === 'LIKE' ? b.like : b.dislike;
+          if (!target) { return '0'; }
+          target.click();
+          return '1';
+        })();
+        """
+    }
 
     static let playPause = """
     (() => {

@@ -160,7 +160,8 @@ struct DeckSleeveBack: View {
                 TrackRow(number: 1,
                          track: AlbumTrack(title: state.title, duration: Self.time(state.duration),
                                            videoId: state.videoId),
-                         isCurrent: true, fontSize: fontSize, onPlay: { _ in })
+                         isCurrent: true, liked: state.likeStatus == .like,
+                         fontSize: fontSize, onPlay: { _ in })
                 Text(state.artist.isEmpty ? "7\" · 45 RPM" : "Performed by \(state.artist)")
                     .font(.system(size: fontSize * 0.75, design: .serif).italic())
                     .foregroundStyle(.white.opacity(0.4))
@@ -269,7 +270,7 @@ struct DeckSleeveBack: View {
                 .padding(.bottom, fontSize * 0.2)
             ForEach(tracks, id: \.offset) { index, track in
                 TrackRow(number: index + 1, track: track, isCurrent: index == current,
-                         fontSize: fontSize,
+                         liked: state.likeStatus == .like, fontSize: fontSize,
                          onPlay: { _ in commands.playAlbumTrack(track, artist: state.artist) })
             }
         }
@@ -302,6 +303,8 @@ private struct TrackRow: View {
     let number: Int
     let track: AlbumTrack
     let isCurrent: Bool
+    /// The playing song is liked: a pen tick beside it.
+    var liked = false
     let fontSize: CGFloat
     let onPlay: (String) -> Void
 
@@ -338,6 +341,13 @@ private struct TrackRow: View {
             }
             .padding(.vertical, fontSize * 0.18)
             .padding(.trailing, fontSize * 0.4)
+            .overlay(alignment: .trailing) {
+                if isCurrent {
+                    PenMark(shape: PenTickShape(), marked: liked, width: fontSize * 0.2)
+                        .frame(width: fontSize * 1.6, height: fontSize * 1.3)
+                        .offset(x: fontSize * 1.1, y: -fontSize * 0.15)
+                }
+            }
             .background(RoundedRectangle(cornerRadius: 3)
                 .fill(.white.opacity(isCurrent ? 0.08 : hovering && playable ? 0.04 : 0)))
             .contentShape(Rectangle())

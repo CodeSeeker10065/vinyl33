@@ -19,6 +19,17 @@ final class PlayerState {
     var duration: TimeInterval = 0
     var fetchedAt = Date.distantPast
 
+    /// The song's thumbs on YouTube Music. `unavailable` while there's no
+    /// like control to drive (signed out, page not ready): the UI hides it.
+    enum LikeStatus: String {
+        case unavailable = ""
+        case indifferent = "INDIFFERENT"
+        case like = "LIKE"
+        case dislike = "DISLIKE"
+    }
+
+    var likeStatus: LikeStatus = .unavailable
+
     enum LyricsStatus: Equatable {
         case idle, loading, loaded, unavailable
     }
