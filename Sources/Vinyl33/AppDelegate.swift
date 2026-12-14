@@ -64,7 +64,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func showDockPill(_ sender: Any?) { modes?.switchTo(.pill) }
     @objc func showNotchIsland(_ sender: Any?) { modes?.switchTo(.notch) }
 
+    // MARK: Liking (Song menu: ⌘L)
+
+    @objc func likeSong(_ sender: Any?) { toggleLike(.like) }
+    @objc func dislikeSong(_ sender: Any?) { toggleLike(.dislike) }
+
+    private func toggleLike(_ thumb: PlayerState.LikeStatus) {
+        guard let controller, state.hasTrack, state.likeStatus != .unavailable else { return }
+        LikeActions.toggle(thumb, state: state, commands: controller)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let thumb: PlayerState.LikeStatus? = switch item.action {
+        case #selector(likeSong(_:)): .like
+        case #selector(dislikeSong(_:)): .dislike
+        default: nil
+        }
+        if let thumb {
+            item.state = state.likeStatus == thumb ? .on : .off
+            return controller != nil && state.hasTrack && state.likeStatus != .unavailable
+        }
         let target: DisplayMode? = switch item.action {
         case #selector(showFullPlayer(_:)): .full
         case #selector(showMiniPlayer(_:)): .mini
@@ -150,6 +169,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         // The back of the sleeve, with its album filled in (no network).
         fakeState.videoId = "fakeLover01"
+        // VINYL33_SNAPSHOT_LIKE = like | dislike | none (default) | off (signed out)
+        fakeState.likeStatus = switch ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_LIKE"] {
+        case "like": .like
+        case "dislike": .dislike
+        case "off": .unavailable
+        default: .indifferent
+        }
+        // VINYL33_SNAPSHOT_PEN = drawn,rub[,lift] (0…1 each): every pen mark held
+        // at that point of its drawing (pen in hand until drawn = 1, then lifting
+        // away by `lift`) / rub-out, for frame strips.
+        if let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_PEN"] {
+            let parts = raw.split(separator: ",").compactMap { Double($0) }
+            if parts.count >= 2 {
+                LikeHeartDebug.shared.pose = (parts[0], parts[1], parts.count > 2 ? parts[2] : 1)
+            }
+        }
+        // VINYL33_SNAPSHOT_HOVER = sleeve | sleeve-first | heart: the deck sleeve's
+        // heart as with the pointer on the sleeve (first time) / on the heart.
+        LikeHeartDebug.shared.hover = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_HOVER"]
+            .flatMap(LikeHeartDebug.Hover.init(rawValue:))
         let fakeAlbumBack = AlbumBackModel()
         let fakeTracks = [
             ("Intro: Pressing Play", "1:12"), ("Midnight Static", "3:41"),

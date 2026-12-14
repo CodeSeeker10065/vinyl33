@@ -84,6 +84,46 @@ final class PlayerController {
         dispatch { await $0.seek(to: seconds) }
     }
 
+    // MARK: Like / dislike
+
+    private var likeTask: Task<Void, Never>?
+    /// A thumb just clicked: shown until YTM reports it (or for a moment,
+    /// if it never does), so a poll taken before the click lands can't
+    /// flick it back.
+    private var likeHold: (status: PlayerState.LikeStatus, trackID: String, until: Date)?
+
+    /// Thumbs up / down for the song playing: the same thumb again clears
+    /// it, as on YouTube Music.
+    func toggleLike(_ thumb: PlayerState.LikeStatus) {
+        guard state.isReady, state.hasTrack, state.likeStatus != .unavailable,
+              thumb == .like || thumb == .dislike else { return }
+        let target: PlayerState.LikeStatus = state.likeStatus == thumb ? .indifferent : thumb
+        state.likeStatus = target
+        likeHold = (target, state.trackID, Date.now.addingTimeInterval(2.5))
+        let expected = state.videoId ?? ""
+        likeTask?.cancel()
+        likeTask = Task { [bridge, weak self] in
+            let done = await bridge.setLike(target, videoId: expected)
+            if !done { self?.likeHold = nil } // the next poll puts it right
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+        }
+    }
+
+    /// The polled thumbs, unless a click is still on its way to the page.
+    private func applyLike(_ raw: String?) {
+        let polled = PlayerState.LikeStatus(rawValue: raw ?? "") ?? .unavailable
+        if let hold = likeHold {
+            if hold.trackID == state.trackID, Date.now < hold.until, polled != hold.status {
+                state.likeStatus = hold.status
+                return
+            }
+            likeHold = nil
+        }
+        if state.likeStatus != polled { state.likeStatus = polled }
+    }
+
     /// Deck search box: open the search results in the web player (the
     /// caller flips the window to browse so the user can pick one).
     func showSearch(_ query: String) {
@@ -404,6 +444,7 @@ final class PlayerController {
             } else if state.trackID != previousTrack {
                 state.videoId = nil
             }
+            applyLike(snapshot.title.isEmpty ? nil : snapshot.likeStatus)
             followMixtape()
             if !snapshot.title.isEmpty {
                 history.record(title: snapshot.title, artist: snapshot.artist,
@@ -420,6 +461,7 @@ final class PlayerController {
             state.title = ""
             state.artist = ""
             state.videoId = nil
+            state.likeStatus = .unavailable
             state.artworkURL = nil
             state.artwork = nil
             state.isPlaying = false

@@ -7,6 +7,8 @@ struct TrackSnapshot: Decodable, Sendable {
     var videoTitle: String?
     var albumArt: String?
     var urlVideoId: String?
+    /// LIKE | DISLIKE | INDIFFERENT, or '' with no like control (signed out).
+    var likeStatus: String?
     var artworkURL: String
     var isPlaying: Bool
     var position: Double
@@ -53,6 +55,12 @@ final class WebBridge {
     func next() async { _ = await eval(YTMusicJS.next) }
     func previous() async { _ = await eval(YTMusicJS.previous) }
     func seek(to seconds: Double) async { _ = await eval(YTMusicJS.seek(to: seconds)) }
+
+    /// Thumbs for the song playing, if it is still `videoId` ('' = any).
+    /// False when YTM's button couldn't be clicked or the song moved on.
+    func setLike(_ status: PlayerState.LikeStatus, videoId: String) async -> Bool {
+        await eval(YTMusicJS.setLike(status.rawValue, videoId: videoId)) == "1"
+    }
 
     /// Crate replay: play this exact video. Tries YTM's in-app router
     /// first (no page reload); falls back to loading the watch page.

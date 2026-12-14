@@ -238,12 +238,17 @@ struct VinylView: View {
                         .transition(.opacity)
                 } else {
                     FlippingSleeve(flipped: $sleeveFlipped) {
-                        AlbumSleeve(artwork: state.artwork, size: sleeveSize)
+                        AlbumSleeve(artwork: state.artwork, size: sleeveSize,
+                                    like: state.hasTrack ? state.likeStatus : .unavailable,
+                                    onToggleLike: {
+                                        LikeActions.toggle(.like, state: state, commands: commands)
+                                    })
                     } back: {
                         DeckSleeveBack(state: state, model: initialAlbumBack ?? albumBack,
                                        commands: commands, size: sleeveSize,
                                        shown: sleeveFlipped)
                     }
+                        .contextMenu { LikeMenuItems(state: state, commands: commands) }
                         .modifier(LiftedOff(lifted: deckCleared))
                         .shelfAnchor("sleeve") // where "put on shelf" lifts off
                         .position(sleeveCenter)
@@ -251,6 +256,7 @@ struct VinylView: View {
                 }
 
                 RecordView(state: state, angle: spin.angle, diameter: discDiameter)
+                    .contextMenu { LikeMenuItems(state: state, commands: commands) }
                     .modifier(LiftedOff(lifted: deckCleared))
                     .position(discCenter)
 
@@ -392,6 +398,12 @@ struct BackgroundView: View {
 private struct AlbumSleeve: View {
     let artwork: NSImage?
     let size: CGFloat
+    /// Liked: a heart in silver paint pen low on the cover's right; with
+    /// the pointer on the sleeve, a sketch of it to click.
+    var like: PlayerState.LikeStatus = .unavailable
+    var onToggleLike: () -> Void = {}
+
+    @State private var hovered = false
 
     var body: some View {
         Group {
@@ -415,6 +427,13 @@ private struct AlbumSleeve: View {
             RoundedRectangle(cornerRadius: 6)
                 .stroke(.white.opacity(0.10), lineWidth: 1)
         )
+        .overlay {
+            SleeveLikeHeart(status: like, sleeveSize: size, sleeveHovered: hovered,
+                            onToggle: onToggleLike)
+        }
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.18)) { hovered = inside }
+        }
         .rotationEffect(.degrees(-3.5))
         .shadow(color: .black.opacity(0.55), radius: 26, x: -6, y: 14)
     }
