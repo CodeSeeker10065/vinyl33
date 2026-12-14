@@ -34,6 +34,8 @@ final class PenCue {
     private var at = Date.distantPast
     func liked() { at = Date() }
     var isFresh: Bool { Date().timeIntervalSince(at) < 0.5 }
+    /// The pen may still be drawing what that like started.
+    var isDrawing: Bool { Date().timeIntervalSince(at) < PenTiming.total }
 }
 
 /// A mark that draws itself if it appeared because of a like just now:
@@ -80,6 +82,9 @@ struct PenMark<S: Shape>: View {
 
     var body: some View {
         ZStack {
+            // Always full size, so nothing grows into place (and drags the
+            // mark with it) when the mark appears inside a like's animation.
+            Color.clear
             if let pose = LikeHeartDebug.shared.pose {
                 // Snapshot hook: the mark held at one point of its animation.
                 PenStroke(shape: shape, width: width, progress: pose.drawn,
@@ -93,6 +98,10 @@ struct PenMark<S: Shape>: View {
                                            identity: RubOut(width: width, rub: 0))))
             }
         }
+        // Appearing, the mark is only ever drawn in place by the pen: none of
+        // the like's animation reaches it (no slide, scale or fade in). Going,
+        // the like's animation carries the rub-out.
+        .transaction { if marked { $0.animation = nil } }
         .allowsHitTesting(false)
     }
 }
@@ -144,7 +153,7 @@ struct SleeveLikeHeart: View {
         let debug = LikeHeartDebug.shared.hover
         let overSleeve = usable && (sleeveHovered || debug != nil)
         let overHeart = usable && (hovering || debug == .heart)
-        let lifts = liked && overHeart && settled
+        let lifts = liked && overHeart && settled && !PenCue.shared.isDrawing
         let showHint = (overHeart && (!liked || settled)) || (overSleeve && !liked && !(debug == nil ? hintSeen : debug != .sleeveFirst))
 
         ZStack {
