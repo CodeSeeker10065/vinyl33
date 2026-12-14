@@ -79,11 +79,14 @@ running underneath, so the music never stops.
   each time you open it, ↻ to sync now; never changed), with **Keep on my
   shelf** to copy one here. Albums YouTube Music lists by their music videos
   play their songs instead.
-- **Like / dislike**: thumbs up and down beside the song's name on the deck
-  (and at the end of the artist's line in the mini player) like or dislike
-  the song on YouTube Music itself, exactly as its own thumbs do, and follow
-  them: a like made in the web player lights up here too. Click a lit thumb
-  to take it back. Shown while you're signed in.
+- **Like / dislike**: a tiny hype sticker and a tiny REJECT stamp beside the
+  song's name on the deck (and at the end of the artist's line in the mini
+  player) like or dislike the song on YouTube Music itself, exactly as its
+  own thumbs do. A liked record gets an amber LIKED sticker pressed onto its
+  sleeve's corner (unlike it and the sticker peels off); a disliked one gets
+  a REJECT stamp in white ink (it fades when cleared). They follow YouTube
+  Music too: a like made in the web player sticks here as well. Shown while
+  you're signed in.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and

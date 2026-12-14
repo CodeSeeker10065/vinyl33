@@ -45,7 +45,7 @@ struct MiniPlayerView: View {
         return VStack(spacing: 12) {
             HStack(spacing: 12) {
                 SleeveWithRecord(artwork: state.artwork, angle: spin.angle, size: 84,
-                                 title: state.title)
+                                 title: state.title, like: state.likeStatus)
                     .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(state.hasTrack ? state.title : "Vinyl 33⅓")
@@ -62,9 +62,9 @@ struct MiniPlayerView: View {
                             .lineLimit(1)
                             .allowsHitTesting(false)
                         Spacer(minLength: 0)
-                        LikeButtons(state: state, commands: commands, size: 10.5,
+                        LikeButtons(state: state, commands: commands, sticker: 13,
                                     width: 20, height: 15)
-                            .padding(.trailing, -5) // glyph flush with the bar's end
+                            .padding(.trailing, -2) // stamp flush with the bar's end
                     }
                     Spacer(minLength: 4)
                     if state.duration > 0 {

@@ -238,7 +238,8 @@ struct VinylView: View {
                         .transition(.opacity)
                 } else {
                     FlippingSleeve(flipped: $sleeveFlipped) {
-                        AlbumSleeve(artwork: state.artwork, size: sleeveSize)
+                        AlbumSleeve(artwork: state.artwork, size: sleeveSize,
+                                    like: state.likeStatus)
                     } back: {
                         DeckSleeveBack(state: state, model: initialAlbumBack ?? albumBack,
                                        commands: commands, size: sleeveSize,
@@ -392,6 +393,8 @@ struct BackgroundView: View {
 private struct AlbumSleeve: View {
     let artwork: NSImage?
     let size: CGFloat
+    /// Liked: a hype sticker on the corner; disliked: a REJECT stamp.
+    var like: PlayerState.LikeStatus = .unavailable
 
     var body: some View {
         Group {
@@ -415,6 +418,7 @@ private struct AlbumSleeve: View {
             RoundedRectangle(cornerRadius: 6)
                 .stroke(.white.opacity(0.10), lineWidth: 1)
         )
+        .overlay { SleeveLikeMark(status: like, sleeveSize: size) }
         .rotationEffect(.degrees(-3.5))
         .shadow(color: .black.opacity(0.55), radius: 26, x: -6, y: 14)
     }

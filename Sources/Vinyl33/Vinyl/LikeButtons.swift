@@ -1,35 +1,44 @@
 import SwiftUI
 
-/// Thumbs up / down for the song playing, right beside its name: plain
-/// glyphs in the text's own grey, filled and bright when lit. They drive
-/// YouTube Music's own like / dislike, and follow it (a like made in the web
-/// player shows here too). Hidden while there's nothing to drive (signed
-/// out): the name keeps the room.
+/// Like / dislike for the song playing, right beside its name: a tiny hype
+/// sticker and a tiny REJECT stamp (see LikeMarks). Unlit they're outlines
+/// in the text's own grey; lit, the real thing — amber sticker, inked stamp
+/// — and the same mark lands on the sleeve. They drive YouTube Music's own
+/// like / dislike, and follow it (a like made in the web player shows here
+/// too). Hidden while there's nothing to drive (signed out): the name keeps
+/// the room.
 struct LikeButtons: View {
     let state: PlayerState
     let commands: PlayerController
-    /// Glyph size (the text beside it sets it).
-    var size: CGFloat = 11
-    /// Each thumb's hit area.
+    /// The sticker's diameter (the stamp is sized from it).
+    var sticker: CGFloat = 15
+    /// Each control's hit area.
     var width: CGFloat = 20
     var height: CGFloat = 28
-    /// Unlit thumbs: the opacity of the text beside them.
+    /// Unlit controls: the opacity of the text beside them.
     var dim: Double = 0.55
 
     var body: some View {
         if state.hasTrack, state.likeStatus != .unavailable {
+            let liked = state.likeStatus == .like
+            let disliked = state.likeStatus == .dislike
             HStack(spacing: 0) {
-                Thumb(symbol: "hand.thumbsup", lit: state.likeStatus == .like,
-                      size: size, width: width, height: height, dim: dim,
-                      help: state.likeStatus == .like ? "Liked — click to take the like back"
-                          : "Like this song on YouTube Music") {
-                    commands.toggleLike(.like)
+                MarkButton(lit: liked, width: width, height: height,
+                           help: liked ? "Liked — click to peel the sticker off (takes the like back)"
+                                       : "Like this song on YouTube Music") {
+                    // Sticker on (or off): the sleeve's mark animates with it.
+                    withAnimation(.linear(duration: 0.5)) { commands.toggleLike(.like) }
+                } label: {
+                    HypeSticker(diameter: sticker, outline: !liked, tint: dim)
+                        .rotationEffect(.degrees(LikeMarkStyle.stickerTilt))
                 }
-                Thumb(symbol: "hand.thumbsdown", lit: state.likeStatus == .dislike,
-                      size: size, width: width, height: height, dim: dim,
-                      help: state.likeStatus == .dislike ? "Disliked — click to take it back"
-                          : "Dislike this song on YouTube Music (it plays less like it)") {
-                    commands.toggleLike(.dislike)
+                MarkButton(lit: disliked, width: width, height: height,
+                           help: disliked ? "Rejected — click to take the dislike back"
+                                          : "Dislike this song on YouTube Music (it plays less like it)") {
+                    withAnimation(.linear(duration: 0.36)) { commands.toggleLike(.dislike) }
+                } label: {
+                    RejectStamp(width: sticker * 1.25, outline: !disliked, tint: dim)
+                        .rotationEffect(.degrees(LikeMarkStyle.stampTilt))
                 }
             }
             .fixedSize()
@@ -38,25 +47,26 @@ struct LikeButtons: View {
     }
 }
 
-private struct Thumb: View {
-    let symbol: String
+/// One mark control: lifts a touch under the pointer (like the Keep
+/// record) and gives a small press when it lights up, as if stamped.
+private struct MarkButton<Label: View>: View {
     let lit: Bool
-    let size: CGFloat
     let width: CGFloat
     let height: CGFloat
-    let dim: Double
     let help: String
     let action: () -> Void
+    @ViewBuilder let label: Label
 
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: lit ? symbol + ".fill" : symbol)
-                .font(.system(size: size, weight: .bold))
-                .foregroundStyle(.white.opacity(lit ? 0.9 : hovered ? 0.8 : dim))
-                .contentTransition(.symbolEffect(.replace))
+            label
+                .brightness(!lit && hovered ? 0.25 : 0)
                 .scaleEffect(hovered ? 1.08 : 1)
+                .phaseAnimator([1.0, 0.8, 1.0], trigger: lit) { view, press in
+                    view.scaleEffect(lit ? press : 1)
+                } animation: { _ in .spring(response: 0.18, dampingFraction: 0.6) }
                 .frame(width: width, height: height)
                 .contentShape(Rectangle())
         }
@@ -64,6 +74,5 @@ private struct Thumb: View {
         .onHover { hovered = $0 }
         .help(help)
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovered)
-        .animation(.easeInOut(duration: 0.2), value: lit)
     }
 }
