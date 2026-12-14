@@ -51,9 +51,11 @@ running underneath, so the music never stops.
   next crate, **SHUFFLE** and **REPEAT**, their tabs showing the state on a
   little stamp (on / off, all / one / off). Click a tab to press YouTube
   Music's own shuffle or repeat; a change made in the web player shows here
-  too. Shuffle lifts the records out of the bin, cuts and riffles them in
-  the air and drops them back in their new order; repeat all riffles a wave
-  through the crate; repeat one clips a clothes peg on the open record.
+  too. Shuffle flips through the crate once, fast, front to back, each
+  record coming back up as the song YouTube Music's new order puts there;
+  repeat all thumbs through the crate and swings it back (round once) while
+  the REPEAT tab's arrows turn; repeat one snaps a clothes peg onto the open
+  record, and it springs off when repeat one is turned off.
 - **Colored vinyl**: each record is pressed in a look taken from its
   cover's colours, picked per song from 17 real pressings (translucent,
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
@@ -139,7 +141,8 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
 # other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
 # crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
-# shuffle mid-air: --env VINYL33_SNAPSHOT_SHUFFLE_TIME=<seconds> | repeat nudge: --env VINYL33_SNAPSHOT_NUDGE=wave:<s> | hop:<s> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs)
+# a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | round | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n>
+# live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
 ```
 
 ## Notes

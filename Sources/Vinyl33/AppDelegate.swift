@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
         controller.start()
         UpdateChecker.shared.start()
+        DemoScript.runIfAsked(state: state, controller: controller, webView: webView, history: history)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -140,9 +141,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ("Pink + White", "Frank Ocean", "3:04"), ("The Less I Know the Better", "Tame Impala", "3:36"),
             ("Sunflower", "Rex Orange County", "4:12"),
         ]
-        fakeState.queue = fakeQueue.enumerated().map { index, song in
-            QueueItem(key: "fakevideo\(index)#1", videoId: "fakevideo\(index)", title: song.0, artist: song.1,
-                      duration: song.2, artwork: "", current: index == 1, autoplay: index > 4)
+        // VINYL33_SNAPSHOT_QUEUE = how many records (a radio's ~50; default 11).
+        let queueLength = Int(ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_QUEUE"] ?? "") ?? fakeQueue.count
+        fakeState.queue = (0..<queueLength).map { index in
+            let song = fakeQueue[index % fakeQueue.count]
+            let round = index / fakeQueue.count
+            return QueueItem(key: "fakevideo\(index)#1", videoId: "fakevideo\(index)",
+                             title: round == 0 ? song.0 : "\(song.0) (Take \(round + 1))", artist: song.1,
+                             duration: song.2, artwork: "", current: index == 1, autoplay: index > 4)
         }
         fakeState.queueCurrentIndex = 1
         fakeState.queueLoaded = true
@@ -306,17 +312,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     .write(to: URL(fileURLWithPath: path))
             }
         }
-        // VINYL33_SNAPSHOT_FILM = a folder: the crate's shuffle (or, with
-        // VINYL33_SNAPSHOT_NUDGE = wave | hop, that jolt) as 30 fps frames.
+        // VINYL33_SNAPSHOT_FILM = a folder: the crate's trick (VINYL33_SNAPSHOT_TRICK =
+        // shuffle | round | clip | unclip) as 30 fps frames.
         let env = ProcessInfo.processInfo.environment
         if let folder = env["VINYL33_SNAPSHOT_FILM"], view.hasPrefix("queue") {
-            let nudge = env["VINYL33_SNAPSHOT_NUDGE"] != nil
-            let start = nudge ? -0.2 : -0.3
-            let end = nudge ? 1.4 : CrateModel.debugLandingTime + 1.0
+            let end = CrateModel.debugFilmLength(env["VINYL33_SNAPSHOT_TRICK"] ?? "shuffle")
             var frame = 0
-            var time = start
+            var time = -0.2
             while time <= end {
-                CrateModel.debugClock = nudge ? (nil, max(time, 0)) : (time, nil)
+                CrateModel.debugClock = max(time, 0)
                 render(to: (folder as NSString).appendingPathComponent(String(format: "f%03d.png", frame)))
                 frame += 1
                 time += 1.0 / 30

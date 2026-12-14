@@ -58,6 +58,9 @@ struct VinylView: View {
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .vinyl33DemoOpenCrate)) { _ in
+            withAnimation(.easeInOut(duration: 0.3)) { showQueue = true }
+        }
         .onChange(of: state.title) { placeDropIfReady() }
         .onChange(of: state.artwork) { placeDropIfReady() }
     }
@@ -294,6 +297,7 @@ struct VinylView: View {
                                        withAnimation(.easeInOut(duration: 0.3)) { showQueue = false }
                                    },
                                    onPlay: { item, origin in startDrop(item, from: origin) })
+                        .equatable()
                         .transition(.opacity)
                 }
 

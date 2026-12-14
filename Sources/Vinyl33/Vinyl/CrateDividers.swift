@@ -108,6 +108,8 @@ struct DividerFace: View {
     let status: DividerStatus
     let size: CGFloat
     let tabHeight: CGFloat
+    /// The symbol turning (repeat all going round), degrees.
+    var symbolTurn: Double = 0
 
     private static let kraft = Color(red: 0.56, green: 0.44, blue: 0.30)
     private static let kraftShade = Color(red: 0.30, green: 0.22, blue: 0.14)
@@ -138,6 +140,7 @@ struct DividerFace: View {
         return HStack(spacing: s * 0.014) {
             Image(systemName: divider.symbol)
                 .font(.system(size: s * 0.03, weight: .heavy))
+                .rotationEffect(.degrees(symbolTurn))
             Text(divider.title)
                 .font(.system(size: s * 0.03, weight: .heavy, design: .monospaced))
                 .kerning(s * 0.005)
@@ -201,6 +204,7 @@ struct ProjectedDivider: View, @preconcurrency Animatable {
     let divider: CrateDivider
     let status: DividerStatus
     let tabHeight: CGFloat
+    var symbolTurn: Double = 0
 
     var animatableData: RecordPose {
         get { pose }
@@ -208,7 +212,8 @@ struct ProjectedDivider: View, @preconcurrency Animatable {
     }
 
     var body: some View {
-        DividerFace(divider: divider, status: status, size: camera.size, tabHeight: tabHeight)
+        DividerFace(divider: divider, status: status, size: camera.size, tabHeight: tabHeight,
+                    symbolTurn: symbolTurn)
             .frame(width: camera.size, height: camera.size)
             .projectionEffect(camera.transform(pose))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -216,29 +221,68 @@ struct ProjectedDivider: View, @preconcurrency Animatable {
 }
 
 /// Repeat one: a wooden clothes peg clipped on the top edge of the record
-/// spinning now: hold this one.
+/// spinning now: hold this one. Its two jaws open about the spring.
 struct RepeatPeg: View {
     let size: CGFloat
+    /// Jaws apart (0 shut, 1 wide open).
+    var open: Double = 0
 
     var body: some View {
         let w = size * 0.05, h = size * 0.2
+        let wood = LinearGradient(colors: [Color(red: 0.86, green: 0.70, blue: 0.48),
+                                           Color(red: 0.66, green: 0.48, blue: 0.30)],
+                                  startPoint: .leading, endPoint: .trailing)
+        // Squeezing the top opens the jaws at the bottom (on the sleeve).
+        let angle = 9 * open
+        let pivot = UnitPoint(x: 0.5, y: 0.47)
         ZStack {
-            // Two jaws, the spring between them.
-            RoundedRectangle(cornerRadius: w * 0.3)
-                .fill(LinearGradient(colors: [Color(red: 0.86, green: 0.70, blue: 0.48),
-                                              Color(red: 0.66, green: 0.48, blue: 0.30)],
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(width: w, height: h)
-            Rectangle()
-                .fill(.black.opacity(0.35))
-                .frame(width: w * 0.08, height: h * 0.92)
+            HStack(spacing: w * 0.08) {
+                UnevenRoundedRectangle(topLeadingRadius: w * 0.3, bottomLeadingRadius: w * 0.3)
+                    .fill(wood)
+                    .frame(width: w * 0.46, height: h)
+                    .rotationEffect(.degrees(angle), anchor: UnitPoint(x: 1, y: pivot.y))
+                UnevenRoundedRectangle(bottomTrailingRadius: w * 0.3, topTrailingRadius: w * 0.3)
+                    .fill(wood)
+                    .brightness(-0.06)
+                    .frame(width: w * 0.46, height: h)
+                    .rotationEffect(.degrees(-angle), anchor: UnitPoint(x: 0, y: pivot.y))
+            }
             Capsule()
                 .fill(LinearGradient(colors: [Color(white: 0.85), Color(white: 0.5)],
                                      startPoint: .top, endPoint: .bottom))
                 .frame(width: w * 1.25, height: h * 0.09)
                 .offset(y: h * 0.02)
         }
+        .frame(width: w * 1.3, height: h)
         .shadow(color: .black.opacity(0.5), radius: size * 0.01, y: size * 0.006)
+    }
+}
+
+/// The peg where it is on the record (in the sleeve's own coordinates),
+/// with the snap's little burst as it shuts.
+struct PlacedPeg: View {
+    let peg: PegPose
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let snap = peg.snap {
+                // Three short strokes flicking out from the jaws.
+                ForEach(0..<3, id: \.self) { i in
+                    Capsule()
+                        .fill(Color(red: 1, green: 0.93, blue: 0.78))
+                        .frame(width: size * 0.008, height: size * 0.035 * (1 - snap * 0.5))
+                        .offset(y: -size * (0.055 + 0.05 * snap))
+                        .rotationEffect(.degrees(Double(i - 1) * 38))
+                        .offset(y: size * 0.04)
+                        .opacity(1 - snap)
+                }
+            }
+            RepeatPeg(size: size, open: peg.open)
+                .rotationEffect(.degrees(peg.angle))
+        }
+        .opacity(peg.opacity)
+        .position(x: size * (0.74 + peg.dx), y: size * (0.02 + peg.dy))
     }
 }
 

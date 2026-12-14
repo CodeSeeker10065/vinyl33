@@ -240,14 +240,22 @@ final class PlayerController {
         state.shuffleMode = target
         shuffleHold = (target, Date.now.addingTimeInterval(2.5))
         shuffleTask?.cancel()
+        let before = state.queue.map(\.key)
         shuffleTask = Task { [bridge, weak self] in
             let done = await bridge.setShuffle(target)
             if !done { self?.shuffleHold = nil } // the next poll puts it right
-            // The queue reorders: give YTM a moment, then read it again.
-            try? await Task.sleep(for: .milliseconds(450))
+            // The queue reorders: give YTM a moment, then read it again
+            // (the crate's records wait in the air for the new order, so
+            // keep reading a little while until it shows).
+            try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             await self?.tick()
-            if self?.queueTask != nil { await self?.refreshQueue() }
+            for _ in 0..<8 {
+                guard let self, !Task.isCancelled, self.queueTask != nil else { return }
+                await self.refreshQueue()
+                if self.state.queue.map(\.key) != before { return }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
     }
 
