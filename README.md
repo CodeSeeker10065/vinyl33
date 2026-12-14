@@ -53,8 +53,8 @@ running underneath, so the music never stops.
   Music's own shuffle or repeat; a change made in the web player shows here
   too. A press shows at once (the tab and the animation don't wait for
   YouTube Music; if it doesn't take the press, the tab is put right
-  quietly). Shuffle lifts the records on view out of the crate into a fan in
-  the air, riffles it once, holds it swaying until YouTube Music's new order
+  quietly). Shuffle lifts the records on view out of the crate into a wide fan
+  in the air, a clear gap between every two covers, riffles it once, holds it swaying until YouTube Music's new order
   is in, then drops the records back in that order one after another, the
   open record last; turning repeat all on, a loop arrow (↻) is drawn round
   the REPEAT tab's ALL stamp in silver paint pen, in one stroke behind a

@@ -963,6 +963,7 @@ final class CrateModel {
     @ObservationIgnored private(set) var debugTime: Double?
     static var debugClock: Double?
     private static var debugQueueBeforeShuffle: [QueueItem]?
+    private static var debugOpenBeforeShuffle: Int?
 
     /// Seconds into a trick that started at `start`.
     func time(since start: Date, at date: Date) -> Double {
@@ -1526,7 +1527,10 @@ final class CrateModel {
             let original = Self.debugQueueBeforeShuffle ?? state.queue
             Self.debugQueueBeforeShuffle = original
             let current = max(original.firstIndex(where: \.current) ?? 0, 0)
-            let view = onView(original, focus: current)
+            // The records on view round the open one (as a real shuffle).
+            let open = Self.debugOpenBeforeShuffle ?? original.firstIndex { $0.key == focusKey } ?? current
+            Self.debugOpenBeforeShuffle = open
+            let view = onView(original, focus: open)
             var flight = ShuffleFlight(lifted: flightRecords(view),
                                        open: view.firstIndex { $0.depth == 0 } ?? 0, seed: 33)
             var queue = original

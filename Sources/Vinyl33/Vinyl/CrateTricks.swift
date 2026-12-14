@@ -9,10 +9,11 @@ import SwiftUI
 // is laid out or redrawn frame by frame.
 //
 // · Shuffle: the moment it's pressed, the records on view lift up out of
-//   the crate and fan out in the air like a hand of cards, are riffled once
-//   and held (swaying a little) until YouTube Music's new order is in, then
-//   drop back into the crate in that order one after another, the back
-//   first, the open record last.
+//   the crate and fan out in the air in a wide arc, a clear gap between
+//   every two covers, are riffled once (one half riding round outside the
+//   other) and held (swaying a little) until YouTube Music's new order is
+//   in, then drop back into the crate in that order one after another, the
+//   back first, the open record last. Up in the air no cover lies on another.
 // · Repeat all: no record moves; a loop arrow is drawn on the REPEAT tab in
 //   silver paint pen (see CrateDividers), and rubbed out when it goes off.
 // · Repeat one: a clothes peg comes down onto the record spinning and
@@ -108,9 +109,10 @@ struct ShuffleFlight {
     init(lifted: [Record], open: Int, seed: UInt64) {
         self.lifted = lifted
         self.open = open
-        let n = lifted.count
-        // As lifted: the crate's front record on top of the hand.
-        let fan = Array((0..<n).reversed())
+        // Into the hand left to right as they were stacked in the crate
+        // (the one underneath first), so the hand keeps the crate's
+        // overlaps as it opens out and no record jumps over another.
+        let fan = lifted.indices.sorted { (lifted[$0].slot.z, $0) < (lifted[$1].slot.z, $1) }
         var generator = SeededGenerator(seed: seed)
         let riffle = Self.riffle(fan, using: &generator)
         fanBefore = fan
@@ -119,11 +121,14 @@ struct ShuffleFlight {
     }
 
     /// A riffle: cut the hand, and drop the two halves into one another (as
-    /// cards fall from two thumbs), keeping each half's own order.
+    /// cards fall from two thumbs), keeping each half's own order. The
+    /// right half is carried over the left.
     private static func riffle(_ fan: [Int], using generator: inout SeededGenerator)
         -> (fan: [Int], carried: Set<Int>) {
         let n = fan.count
-        guard n > 2 else { return (fan.reversed(), Set(fan.suffix(1))) }
+        // Too few to riffle (or no luck): the last card round to the front.
+        let rotated = (fan: Array(fan.suffix(1) + fan.dropLast()), carried: Set(fan.suffix(1)))
+        guard n > 2 else { return n == 2 ? rotated : (fan, []) }
         for _ in 0..<6 {
             let cut = min(max(n / 2 + Int.random(in: -1...1, using: &generator), 1), n - 1)
             var left = Array(fan[..<cut]), right = Array(fan[cut...])
@@ -136,12 +141,15 @@ struct ShuffleFlight {
             }
             if out != fan { return (out, Set(fan[cut...])) }
         }
-        return (fan.reversed(), Set(fan))
+        return rotated
     }
 
     /// When the last record has settled (once it's dropping).
     var duration: Double? {
-        dropAt.map { $0 + Self.landGap * Double(max(landing.count - 1, 0)) + Self.landTime }
+        dropAt.map {
+            $0 + max(Self.landGap * Double(max(landing.count - 1, 0)) + Self.landTime,
+                     Self.landGap * 0.5 * Double(max(lifted.count - 1, 0)) + 0.5)
+        }
     }
 
     /// The order is known at `time` (the new one, or the old one if none
@@ -151,19 +159,68 @@ struct ShuffleFlight {
         landing = records
     }
 
-    // MARK: Poses
+    // MARK: The hand
 
-    /// Card `rank` (0 = the back) of a hand of `count`, held up over the bin
-    /// facing you, pivoting a little below the cards' feet.
-    static func fanPose(rank: Int, count: Int) -> RecordPose {
-        let n = max(count, 1)
-        // The front card nearly upright, the hand spread out to its left.
-        let spread = min(9 * Double(n - 1), 60)
-        let angle = n > 1 ? 10 - spread + spread * Double(rank) / Double(n - 1) : 6
-        let a = angle * .pi / 180
-        let pivot = 0.42
-        return RecordPose(x: 0.16 + sin(a) * pivot, y: 0.30 - (1 - cos(a)) * pivot,
-                          z: 0.40 + 0.022 * Double(rank), tilt: 36, turn: 10, spin: angle, scale: 0.9)
+    // The records are held up over the bin in a wide fan: each on its own
+    // spoke round one pivot, a clear gap to the next, all in one plane
+    // turned to face you. Shapes in one plane that don't touch never
+    // overlap on screen, so while the hand is up no cover lies on another.
+
+    /// The hand's plane: leaned back and turned to face the camera.
+    private static let handTilt = 40.0, handTurn = 11.0
+    /// Where in the plane the fan's pivot is (record sizes from the plane's
+    /// origin, which sits over the open record's hinge), and how far out
+    /// from it anything may reach (a carried record out on its lane), so the
+    /// whole hand stays on screen.
+    private static let pivot = (a: 0.2, b: -0.62)
+    private static let reach = 2.1
+    /// The widest the fan opens, and the biggest a record gets in it.
+    private static let maxSpread = 160 * Double.pi / 180
+    private static let maxSize = 0.46
+    /// Gap between neighbours, as a share of a record.
+    private static let gap = 0.15
+
+    /// For a hand of `count`: the angle between neighbouring spokes, each
+    /// record's size, and the spokes' length. The records are as big as
+    /// fits: spokes far enough apart for the gaps, and the carried
+    /// records' lane still within reach.
+    static func handLayout(count: Int) -> (step: Double, size: Double, radius: Double) {
+        let lanes = 2 + gap
+        var step = count > 1 ? maxSpread / Double(count - 1) : 1
+        var size = min(maxSize, reach * step / (1 + gap + lanes * step))
+        let radius = reach - size * lanes
+        step = min(step, size * (1 + gap) / radius)
+        if count < 2 { size = maxSize }
+        return (step, size, radius)
+    }
+
+    /// How far out a carried record rides: clear past the others' tops.
+    static func lane(count: Int) -> Double { handLayout(count: count).size * (1 + gap) }
+
+    /// A point of the hand's plane, as a record's hinge, spun `spin` degrees
+    /// in the plane and scaled.
+    private static func planePose(a: Double, b: Double, spin: Double, scale: Double) -> RecordPose {
+        let t = handTilt * .pi / 180, u = handTurn * .pi / 180
+        // The plane's right and up, in the world.
+        let right = (x: cos(u), y: 0.0, z: -sin(u))
+        let up = (x: -sin(t) * sin(u), y: cos(t), z: -sin(t) * cos(u))
+        let origin = (x: 0.06, y: 0.02, z: 0.5)
+        return RecordPose(x: origin.x + a * right.x + b * up.x,
+                          y: origin.y + a * right.y + b * up.y,
+                          z: origin.z + a * right.z + b * up.z,
+                          tilt: handTilt, turn: handTurn, spin: spin, scale: scale)
+    }
+
+    /// Place `place` (0 = far left; fractional while sliding) in a hand of
+    /// `count`, `out` further out along its spoke, the whole hand turned by
+    /// `sway` radians and raised `bob`.
+    static func handPose(place: Double, count: Int, out: Double = 0, sway: Double = 0,
+                         bob: Double = 0) -> RecordPose {
+        let layout = handLayout(count: count)
+        let angle = (place - Double(count - 1) / 2) * layout.step + sway
+        let r = layout.radius + out
+        return planePose(a: pivot.a + r * sin(angle), b: pivot.b + bob + r * cos(angle),
+                         spin: angle * 180 / .pi, scale: layout.size)
     }
 
     /// Down at the back of the crate, out of sight (where records that left
@@ -172,7 +229,10 @@ struct ShuffleFlight {
         RecordPose(x: pose.x * 0.6, y: 0.04, z: -0.36, tilt: CrateDivider.lean, turn: 0, spin: 0, scale: 0.96)
     }
 
-    private static func airZ(_ pose: RecordPose) -> Double { 110 + pose.z * 40 }
+    /// Stacking in the hand: the crate's own order before the riffle, the
+    /// new hand's after it (switched at the riffle's middle, when the
+    /// carried records are out on their lane and nothing touches).
+    private static func handZ(_ place: Int) -> Double { 140 + Double(place) }
 
     /// Every record in the trick `time` seconds in.
     func records(at time: Double) -> [TrickRecord] {
@@ -181,80 +241,100 @@ struct ShuffleFlight {
             let record = lifted[i]
             if time < Self.fanAt {
                 let lift = liftPose(i, at: time)
-                return TrickRecord(item: record.item, pose: lift.pose,
-                                   z: lift.u < 0.12 ? record.slot.z : Self.airZ(lift.pose),
+                return TrickRecord(item: record.item, pose: lift.pose, z: lift.z,
                                    brightness: mixValue(record.slot.brightness, -0.001, Ease.clamp(lift.u * 2.5)),
                                    played: record.played)
             }
-            let pose = airPose(i, at: time)
-            return TrickRecord(item: record.item, pose: pose, z: Self.airZ(pose), played: record.played)
+            let air = airPose(i, at: time)
+            return TrickRecord(item: record.item, pose: air.pose, z: air.z, played: record.played)
         }
     }
 
-    /// Up out of the crate (straight up first), then out into the hand.
-    private func liftPose(_ i: Int, at time: Double) -> (pose: RecordPose, u: Double) {
+    /// Up out of the crate as one neat stack (the crate's order kept, the
+    /// open record leading), then opened out along the arc like a fan,
+    /// every record to its own place, none passing another.
+    private func liftPose(_ i: Int, at time: Double) -> (pose: RecordPose, u: Double, z: Double) {
+        let n = lifted.count
         let start = lifted[i].slot.pose
-        let fan = Self.fanPose(rank: fanBefore.firstIndex(of: i) ?? 0, count: lifted.count)
-        // The open record first, then outwards from it.
-        let delay = 0.03 * Double(abs(i - open))
-        let u = Ease.inOut((time - delay) / (Self.fanAt - delay))
-        var up = start
-        up.y += 0.62
-        up.z = start.z * 0.4 + 0.18
-        up.tilt = start.tilt * 0.35 + 18
-        up.turn = 4
-        return (RecordPose.bezier(start, up, fan, u), u)
+        let place = fanBefore.firstIndex(of: i) ?? 0
+        let delay = 0.02 * Double(abs(i - open))
+        let u = Ease.clamp((time - delay) / (Self.fanAt - delay))
+        let rise = Ease.out(u / 0.5)
+        let middle = Double(n - 1) / 2
+        let spread = Ease.inOut((u - 0.38) / 0.62)
+        let fan = Self.handPose(place: mixValue(middle, Double(place), spread), count: n)
+        var up = RecordPose.mix(start, fan, 0.3)
+        up.y = max(start.y, fan.y) + 0.3
+        up.scale = (start.scale + fan.scale) / 2
+        return (RecordPose.bezier(start, up, fan, rise), u, Self.handZ(place))
     }
 
-    /// In the hand: riffled once (the cards carried over arc up and over
-    /// into the gaps), then held, swaying gently while it waits.
-    private func airPose(_ i: Int, at time: Double) -> RecordPose {
+    /// In the hand: riffled once, then held, swaying gently while it waits.
+    /// The riffle: the carried half rides out along its spokes clear of the
+    /// others, both halves slide round (each keeping its own order, so no
+    /// two records cross), and the carried records come down into the gaps.
+    private func airPose(_ i: Int, at time: Double) -> (pose: RecordPose, z: Double) {
         let n = lifted.count
         let from = fanBefore.firstIndex(of: i) ?? 0
         let to = fanAfter.firstIndex(of: i) ?? 0
-        let travel = Self.pass * 0.78
-        let delay = (Self.pass - travel) * (n > 1 ? Double(to) / Double(n - 1) : 0)
-        let u = Ease.clamp((time - Self.fanAt - delay) / travel)
-        var pose = RecordPose.mix(Self.fanPose(rank: from, count: n), Self.fanPose(rank: to, count: n),
-                                  Ease.inOut(u))
-        let over = carried.contains(i)
-        let arc = Ease.bump(u)
-        pose.y += (over ? 0.16 : 0.025) * arc
-        pose.z += (over ? 0.22 : 0.0) * arc
-        pose.tilt -= (over ? 8 : 2) * arc
-        pose.spin += (over ? 4 : 0) * arc
+        let u = Ease.clamp((time - Self.fanAt) / Self.pass)
+        let slide = Ease.inOut((u - 0.3) / 0.4)
+        let out = carried.contains(i)
+            ? Self.lane(count: n) * (Ease.inOut(u / 0.3) - Ease.inOut((u - 0.7) / 0.3))
+            : 0
+        // The whole hand sways as one, so the gaps stay as they are.
+        var sway = 0.0, bob = 0.0
         let held = time - Self.riffled
         if held > 0 {
-            let sway = Ease.clamp(held / 0.8)
-            let phase = 2 * .pi * held / 1.9 + Double(to) * 0.4
-            pose.y += 0.014 * sway * sin(phase)
-            pose.spin += 1.4 * sway * sin(phase + 1.1)
+            let amount = Ease.clamp(held / 0.8)
+            let phase = 2 * .pi * held / 1.9
+            sway = 0.022 * amount * sin(phase + 1.1)
+            bob = 0.014 * amount * sin(phase)
         }
-        return pose
+        let pose = Self.handPose(place: mixValue(Double(from), Double(to), slide), count: n,
+                                 out: out, sway: sway, bob: bob)
+        return (pose, Self.handZ(u < 0.5 ? from : to))
     }
 
     /// Back into the crate one after another, each from where it hangs in
     /// the hand (records new to the view come up from the back of the bin;
-    /// lifted ones no longer on view go down it).
+    /// lifted ones no longer on view go down it). On the way down a record
+    /// already stacks as it will in the crate, under the hand still up, so
+    /// none jumps over another as it lands.
     private func dropRecords(at time: Double, from dropAt: Double) -> [TrickRecord] {
         var out: [TrickRecord] = []
         let landingKeys = Set(landing.map(\.item.key))
-        for i in lifted.indices where !landingKeys.contains(lifted[i].item.key) {
-            let from = airPose(i, at: dropAt)
-            let u = Ease.inOut((time - dropAt) / 0.5)
-            var lift = from
+        // Leaving: one after another from the ends of the hand inwards, each
+        // sinking back from its own place and gone before their ways meet.
+        let middle = Double(lifted.count - 1) / 2
+        let leaving = lifted.indices
+            .filter { !landingKeys.contains(lifted[$0].item.key) }
+            .map { (i: $0, place: fanAfter.firstIndex(of: $0) ?? 0) }
+            .sorted { abs(Double($0.place) - middle) > abs(Double($1.place) - middle) }
+        for (k, record) in leaving.enumerated() {
+            let i = record.i
+            let at = dropAt + Self.landGap * 0.5 * Double(k)
+            let hanging = airPose(i, at: min(time, at))
+            guard time >= at else {
+                out.append(TrickRecord(item: lifted[i].item, pose: hanging.pose, z: hanging.z,
+                                       played: lifted[i].played))
+                continue
+            }
+            let u = Ease.inOut((time - at) / 0.5)
+            var lift = hanging.pose
             lift.y += 0.15
             lift.z -= 0.15
-            let pose = RecordPose.bezier(from, lift, Self.backPose(near: from), u)
-            out.append(TrickRecord(item: lifted[i].item, pose: pose, z: Self.airZ(pose) - 20,
-                                   opacity: 1 - Ease.inOut((u - 0.2) / 0.7), played: lifted[i].played))
+            let pose = RecordPose.bezier(hanging.pose, lift, Self.backPose(near: hanging.pose), u)
+            out.append(TrickRecord(item: lifted[i].item, pose: pose, z: 60 + Double(record.place),
+                                   opacity: 1 - Ease.inOut(u / 0.55), played: lifted[i].played))
         }
         for (j, record) in landing.enumerated() {
             let at = dropAt + Self.landGap * Double(j)
             let i = lifted.firstIndex { $0.item.key == record.item.key }
-            let source = i.map { airPose($0, at: min(time, at)) } ?? Self.backPose(near: record.slot.pose)
+            let hanging = i.map { airPose($0, at: min(time, at)) }
+            let source = hanging?.pose ?? Self.backPose(near: record.slot.pose)
             guard time >= at else {
-                out.append(TrickRecord(item: record.item, pose: source, z: Self.airZ(source),
+                out.append(TrickRecord(item: record.item, pose: source, z: hanging?.z ?? 80,
                                        opacity: i == nil ? 0 : 1, played: record.played))
                 continue
             }
@@ -268,8 +348,7 @@ struct ShuffleFlight {
             var pose = RecordPose.bezier(source, over, target, e)
             // A little settle as it lands.
             pose.y -= 0.016 * Ease.bump((p - 0.8) / 0.2)
-            out.append(TrickRecord(item: record.item, pose: pose,
-                                   z: e < 0.6 ? Self.airZ(pose) : record.slot.z,
+            out.append(TrickRecord(item: record.item, pose: pose, z: record.slot.z,
                                    opacity: i == nil ? Ease.inOut(p / 0.4) : 1,
                                    brightness: mixValue(-0.001, record.slot.brightness, Ease.clamp((e - 0.5) / 0.5)),
                                    played: record.played))
