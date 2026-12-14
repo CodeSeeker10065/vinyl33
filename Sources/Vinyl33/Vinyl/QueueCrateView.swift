@@ -243,6 +243,12 @@ struct QueueCrateView: View {
                 .background(Capsule().fill(.white.opacity(0.10)))
             }
             .buttonStyle(.plain)
+            // Shuffle and repeat, 12 pt to its left on the same row.
+            .overlay(alignment: .leading) {
+                QueueModeButtons(state: state, commands: commands)
+                    .fixedSize()
+                    .alignmentGuide(.leading) { $0[.trailing] + 12 }
+            }
         }
     }
 

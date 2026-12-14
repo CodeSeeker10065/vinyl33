@@ -146,6 +146,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         fakeState.queueCurrentIndex = 1
         fakeState.queueLoaded = true
+        // VINYL33_SNAPSHOT_SHUFFLE = on | off (default) | none (no button)
+        // VINYL33_SNAPSHOT_REPEAT = all | one | off (default) | none
+        let env = ProcessInfo.processInfo.environment
+        fakeState.shuffleMode = switch env["VINYL33_SNAPSHOT_SHUFFLE"] {
+        case "on": .on
+        case "none": .unavailable
+        default: .off
+        }
+        fakeState.repeatMode = switch env["VINYL33_SNAPSHOT_REPEAT"] {
+        case "all": .all
+        case "one": .one
+        case "none": .unavailable
+        default: .off
+        }
         ColoredVinylDebug.prepare(fakeState)
 
         // The back of the sleeve, with its album filled in (no network).

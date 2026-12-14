@@ -47,6 +47,10 @@ running underneath, so the music never stops.
   in crate…** (flip to a new spot and slot it in) or **Remove**. Play now
   dims the deck, draws the vinyl out of the sleeve while the song loads,
   then puts the record on the turntable.
+- **Shuffle & repeat**: beside **Close crate** in the Up next crate, the
+  shuffle and repeat buttons press YouTube Music's own, and follow them: a
+  change made in the web player shows here too. Repeat steps off → all →
+  one, as on the web; a lit button is on.
 - **Colored vinyl**: each record is pressed in a look taken from its
   cover's colours, picked per song from 17 real pressings (translucent,
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
@@ -131,6 +135,7 @@ Render the deck headlessly (no window shown) with fake state:
 open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
 # other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+# crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
 ```
 
 ## Notes

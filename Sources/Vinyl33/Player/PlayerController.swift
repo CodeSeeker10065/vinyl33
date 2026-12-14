@@ -223,6 +223,68 @@ final class PlayerController {
         }
     }
 
+    // MARK: Shuffle / repeat (YouTube Music's own)
+
+    private var shuffleTask: Task<Void, Never>?
+    private var repeatTask: Task<Void, Never>?
+    /// A press just made: shown until YTM reports it (or for a moment, if
+    /// it never does), so a poll taken before the click lands can't flick
+    /// it back.
+    private var shuffleHold: (mode: PlayerState.ShuffleMode, until: Date)?
+    private var repeatHold: (mode: PlayerState.RepeatMode, until: Date)?
+
+    /// Shuffle on / off, as YTM's own button does it.
+    func toggleShuffle() {
+        guard state.isReady, state.shuffleMode != .unavailable else { return }
+        let target: PlayerState.ShuffleMode = state.shuffleMode == .on ? .off : .on
+        state.shuffleMode = target
+        shuffleHold = (target, Date.now.addingTimeInterval(2.5))
+        shuffleTask?.cancel()
+        shuffleTask = Task { [bridge, weak self] in
+            let done = await bridge.setShuffle(target)
+            if !done { self?.shuffleHold = nil } // the next poll puts it right
+            // The queue reorders: give YTM a moment, then read it again.
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+            if self?.queueTask != nil { await self?.refreshQueue() }
+        }
+    }
+
+    /// Repeat's next step, as on YouTube Music: off → all → one → off.
+    func cycleRepeat() {
+        guard state.isReady, state.repeatMode != .unavailable else { return }
+        let target = state.repeatMode.next
+        state.repeatMode = target
+        repeatHold = (target, Date.now.addingTimeInterval(2.5))
+        repeatTask?.cancel()
+        repeatTask = Task { [bridge, weak self] in
+            let done = await bridge.setRepeat(target)
+            if !done { self?.repeatHold = nil }
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+        }
+    }
+
+    /// The polled shuffle and repeat, unless a press is still on its way.
+    private func applyModes(_ snapshot: TrackSnapshot) {
+        let shuffle = PlayerState.ShuffleMode(rawValue: snapshot.shuffle ?? "") ?? .unavailable
+        if let hold = shuffleHold, Date.now < hold.until, shuffle != hold.mode {
+            state.shuffleMode = hold.mode
+        } else {
+            shuffleHold = nil
+            if state.shuffleMode != shuffle { state.shuffleMode = shuffle }
+        }
+        let repeatMode = PlayerState.RepeatMode(rawValue: snapshot.repeatMode ?? "") ?? .unavailable
+        if let hold = repeatHold, Date.now < hold.until, repeatMode != hold.mode {
+            state.repeatMode = hold.mode
+        } else {
+            repeatHold = nil
+            if state.repeatMode != repeatMode { state.repeatMode = repeatMode }
+        }
+    }
+
     private var videoIdCandidate: (trackID: String, videoId: String, polls: Int)?
 
     /// The player's video ID updates a moment apart from the track title on
@@ -392,6 +454,7 @@ final class PlayerController {
             state.position = snapshot.position
             state.duration = snapshot.duration
             state.fetchedAt = .now
+            applyModes(snapshot)
             let artwork = Self.preferredArtworkURL(snapshot)
             updateArtwork(with: artwork)
             updateActivity(playing: snapshot.isPlaying)
@@ -425,6 +488,8 @@ final class PlayerController {
             state.isPlaying = false
             state.position = 0
             state.duration = 0
+            state.shuffleMode = .unavailable
+            state.repeatMode = .unavailable
             updateActivity(playing: false)
             nowPlaying.update(title: "", artist: "", playing: false)
 

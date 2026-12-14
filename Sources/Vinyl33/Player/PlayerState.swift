@@ -41,6 +41,34 @@ final class PlayerState {
     /// False until the queue has been read once (shows "digging…").
     var queueLoaded = false
 
+    /// YouTube Music's own shuffle and repeat, followed on every poll.
+    /// `unavailable` while its player bar has no such button to drive: the
+    /// crate hides it.
+    enum ShuffleMode: String {
+        case unavailable = ""
+        case off = "OFF"
+        case on = "ON"
+    }
+
+    enum RepeatMode: String {
+        case unavailable = ""
+        case off = "NONE"
+        case all = "ALL"
+        case one = "ONE"
+
+        /// The next press, as on YouTube Music: off → all → one → off.
+        var next: RepeatMode {
+            switch self {
+            case .off: .all
+            case .all: .one
+            case .one, .unavailable: .off
+            }
+        }
+    }
+
+    var shuffleMode: ShuffleMode = .unavailable
+    var repeatMode: RepeatMode = .unavailable
+
     var hasTrack: Bool { !title.isEmpty }
 
     var trackID: String { title + "|" + artist }

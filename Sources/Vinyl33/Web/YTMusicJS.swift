@@ -29,6 +29,9 @@ enum YTMusicJS {
         }
       }
       const title = (md && md.title) || domTitle;
+      // YTM's own shuffle and repeat ('' = no such button to drive).
+      \(modeFunctions)
+      const shuffle = vinylShuffleStatus(bar), repeatMode = vinylRepeatStatus(bar);
       // The video behind this track (so the crate can replay it directly):
       // the player's own data, else the watch page URL. Swift checks it
       // belongs to this title before trusting it.
@@ -75,7 +78,9 @@ enum YTMusicJS {
         artworkURL: art,
         isPlaying: !!(v && !v.paused && !v.ended),
         position: position,
-        duration: duration
+        duration: duration,
+        shuffle: shuffle,
+        repeatMode: repeatMode
       });
     })();
     """
@@ -507,6 +512,85 @@ enum YTMusicJS {
           const count = items.length;
           s.dispatch({ type: 'REMOVE_ITEM', payload: index });
           return ((vinylStoreItems(s) || []).length === count - 1) ? '1' : '0';
+        })();
+        """
+    }
+
+    // MARK: Shuffle / repeat (the player bar's own buttons)
+
+    /// The player bar's shuffle and repeat buttons, and their state:
+    /// shuffle 'ON' | 'OFF', repeat 'NONE' | 'ALL' | 'ONE' ('' with no
+    /// button). Read from the bar's reflected attributes, else its data or
+    /// the queue's store, else the button itself (pressed, then its label).
+    private static let modeFunctions = """
+    \(queueStoreFunctions)
+    const vinylModeButtons = bar => {
+      const pick = sels => { for (const s of sels) { const b = bar.querySelector(s); if (b) { return b; } } return null; };
+      return {
+        shuffle: pick(['.right-controls-buttons .shuffle', 'tp-yt-paper-icon-button.shuffle', 'yt-icon-button.shuffle', '.shuffle']),
+        repeat: pick(['.right-controls-buttons .repeat', 'tp-yt-paper-icon-button.repeat', 'yt-icon-button.repeat', '.repeat'])
+      };
+    };
+    const vinylPressed = el => !!el && (el.getAttribute('aria-pressed') === 'true'
+      || !!(el.querySelector && el.querySelector('[aria-pressed="true"]')));
+    const vinylShuffleStatus = bar => {
+      const b = vinylModeButtons(bar).shuffle;
+      if (!b) { return ''; }
+      if (bar.hasAttribute('shuffle-on') || bar.shuffleOn === true || vinylPressed(b)) { return 'ON'; }
+      return 'OFF';
+    };
+    const vinylRepeatStatus = bar => {
+      const b = vinylModeButtons(bar).repeat;
+      if (!b) { return ''; }
+      const known = s => (s === 'NONE' || s === 'ALL' || s === 'ONE') ? s : '';
+      let s = known(String(bar.getAttribute('repeat-mode_') || bar.getAttribute('repeat-mode') || '').toUpperCase());
+      if (s) { return s; }
+      s = known(String(bar.repeatMode_ || bar.repeatMode || '').toUpperCase());
+      if (s) { return s; }
+      try {
+        const st = vinylQueueStore() && vinylQueueStore().getState();
+        s = known(String((st && st.queue && st.queue.repeatMode) || '').toUpperCase());
+        if (s) { return s; }
+      } catch (e) {}
+      const label = String(b.getAttribute('title') || b.getAttribute('aria-label') || '').toLowerCase();
+      if (/\\bone\\b|\\b1\\b/.test(label)) { return 'ONE'; }
+      if (/\\ball\\b/.test(label)) { return 'ALL'; }
+      return 'NONE';
+    };
+    """
+
+    /// Turn YTM's shuffle 'ON' or 'OFF' by clicking its own button, as a
+    /// listener would. '1' done (or already so), '0' no button to click.
+    static func setShuffle(_ status: String) -> String {
+        """
+        (() => {
+          const bar = document.querySelector('ytmusic-player-bar');
+          if (!bar) { return '0'; }
+          \(modeFunctions)
+          const b = vinylModeButtons(bar).shuffle;
+          if (!b) { return '0'; }
+          if (vinylShuffleStatus(bar) !== \(jsString(status))) { b.click(); }
+          return '1';
+        })();
+        """
+    }
+
+    /// Set YTM's repeat to 'NONE' | 'ALL' | 'ONE': its button steps off →
+    /// all → one → off, so click it as many times as it takes from where it
+    /// is. '1' done (or already so), '0' no button to click.
+    static func setRepeat(_ status: String) -> String {
+        """
+        (() => {
+          const bar = document.querySelector('ytmusic-player-bar');
+          if (!bar) { return '0'; }
+          \(modeFunctions)
+          const b = vinylModeButtons(bar).repeat;
+          if (!b) { return '0'; }
+          const order = ['NONE', 'ALL', 'ONE'];
+          const from = order.indexOf(vinylRepeatStatus(bar)), to = order.indexOf(\(jsString(status)));
+          if (from < 0 || to < 0) { return '0'; }
+          for (let i = 0; i < (to - from + 3) % 3; i++) { b.click(); }
+          return '1';
         })();
         """
     }
