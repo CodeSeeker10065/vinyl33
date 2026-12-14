@@ -150,6 +150,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         // The back of the sleeve, with its album filled in (no network).
         fakeState.videoId = "fakeLover01"
+        // VINYL33_SNAPSHOT_LIKE = like | dislike | none (default) | off (signed out)
+        fakeState.likeStatus = switch ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_LIKE"] {
+        case "like": .like
+        case "dislike": .dislike
+        case "off": .unavailable
+        default: .indifferent
+        }
         let fakeAlbumBack = AlbumBackModel()
         let fakeTracks = [
             ("Intro: Pressing Play", "1:12"), ("Midnight Static", "3:41"),

@@ -48,17 +48,24 @@ struct MiniPlayerView: View {
                                  title: state.title)
                     .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 3) {
-                    Group {
-                        Text(state.hasTrack ? state.title : "Vinyl 33⅓")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
+                    Text(state.hasTrack ? state.title : "Vinyl 33⅓")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .allowsHitTesting(false)
+                    // The thumbs at the end of the artist's line, in its grey;
+                    // the line keeps its height.
+                    HStack(spacing: 4) {
                         Text(state.hasTrack ? state.artist : "nothing on the platter")
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.55))
                             .lineLimit(1)
+                            .allowsHitTesting(false)
+                        Spacer(minLength: 0)
+                        LikeButtons(state: state, commands: commands, size: 10.5,
+                                    width: 20, height: 15)
+                            .padding(.trailing, -5) // glyph flush with the bar's end
                     }
-                    .allowsHitTesting(false)
                     Spacer(minLength: 4)
                     if state.duration > 0 {
                         SeekBar(fraction: fraction) { commands.seek(to: $0 * state.duration) }

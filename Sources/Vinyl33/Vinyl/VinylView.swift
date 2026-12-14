@@ -808,11 +808,15 @@ private struct BottomBar: View {
             }
 
             if state.hasTrack {
-                Text("\(state.title) — \(state.artist)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
-                    .frame(maxWidth: 190, alignment: .leading)
+                // The thumbs share the name's slot, so nothing after moves.
+                HStack(spacing: 4) {
+                    Text("\(state.title) — \(state.artist)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                    LikeButtons(state: state, commands: commands)
+                }
+                .frame(maxWidth: 190, alignment: .leading)
                 KeepButton(state: state, commands: commands, albumBack: albumBack)
             }
 

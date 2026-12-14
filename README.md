@@ -79,6 +79,11 @@ running underneath, so the music never stops.
   each time you open it, ↻ to sync now; never changed), with **Keep on my
   shelf** to copy one here. Albums YouTube Music lists by their music videos
   play their songs instead.
+- **Like / dislike**: thumbs up and down beside the song's name on the deck
+  (and at the end of the artist's line in the mini player) like or dislike
+  the song on YouTube Music itself, exactly as its own thumbs do, and follow
+  them: a like made in the web player lights up here too. Click a lit thumb
+  to take it back. Shown while you're signed in.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and
@@ -130,6 +135,7 @@ Render the deck headlessly (no window shown) with fake state:
 ```bash
 open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
+# thumbs: --env VINYL33_SNAPSHOT_LIKE=like | dislike | none | off
 # other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
 ```
 
