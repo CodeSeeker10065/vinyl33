@@ -141,7 +141,7 @@ Render the deck headlessly (no window shown) with fake state:
 open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
 # like: --env VINYL33_SNAPSHOT_LIKE=like | dislike | none | off
-#   pen heart / tick mid-animation: --env VINYL33_SNAPSHOT_PEN=<drawn 0…1>,<rub 0…1>
+#   pen heart / tick mid-animation: --env VINYL33_SNAPSHOT_PEN=<drawn 0…1>,<rub 0…1>[,<pen lift 0…1>]
 #   pointer on the sleeve / on the heart: --env VINYL33_SNAPSHOT_HOVER=sleeve | sleeve-first | heart
 # other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
 ```

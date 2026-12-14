@@ -4,91 +4,75 @@ import SwiftUI
 // the sleeve with a silver paint pen (and a tick beside the song on the back
 // of the sleeve). Taking the like back rubs it out. Disliking leaves no
 // mark. Both live in the right-click menu on the sleeve and the record, and
-// in the Record menu (⌘L likes).
+// in the Song menu (⌘L likes).
 
-/// A heart drawn in one go: from the bottom tip round both lobes and a
-/// little past the start, a touch uneven, as by hand.
-struct PenHeartShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let steps = 160
-        let start = Double.pi, end = 3 * Double.pi + 0.28
-        for i in 0...steps {
-            let theta = start + (end - start) * Double(i) / Double(steps)
-            let wobble = 1 + 0.035 * sin(5 * theta + 1.2) + 0.02 * sin(9 * theta)
-            let x = 16 * pow(sin(theta), 3) * wobble
-            let y = -(13 * cos(theta) - 5 * cos(2 * theta) - 2 * cos(3 * theta) - cos(4 * theta)) * wobble
-            // The curve spans about -17…17 across and -12…17 down.
-            let point = CGPoint(x: rect.midX + CGFloat(x) / 34 * rect.width,
-                                y: rect.midY + CGFloat(y - 2.5) / 30 * rect.height)
-            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        return path
-    }
-}
-
-/// A quick tick, as beside a favourite on a tracklist.
-struct PenTickShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.midY + rect.height * 0.05))
-        path.addQuadCurve(to: CGPoint(x: rect.minX + rect.width * 0.36, y: rect.maxY),
-                          control: CGPoint(x: rect.minX + rect.width * 0.2, y: rect.maxY - rect.height * 0.1))
-        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY),
-                          control: CGPoint(x: rect.minX + rect.width * 0.55, y: rect.midY - rect.height * 0.2))
-        return path
-    }
-}
-
-/// Silver paint pen: bright, slightly metallic, a hair of shadow so it
-/// reads on light covers too. `drawn` runs the pen along the shape; `rub`
-/// smears it sideways, thins it, and it's gone.
-struct PenInk<S: Shape>: View {
-    let shape: S
-    let drawn: Double
+/// Rubbing a mark out: smeared sideways, thinned, and gone.
+private struct RubOut: ViewModifier, @preconcurrency Animatable {
     let width: CGFloat
-    var rub: Double = 0
-
-    var body: some View {
-        ZStack {
-            shape.trim(from: 0, to: drawn)
-                .stroke(LinearGradient(colors: [.white, Color(white: 0.78), .white.opacity(0.92)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-            // The paint's wet highlight.
-            shape.trim(from: 0, to: drawn)
-                .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: width * 0.35, lineCap: .round))
-                .offset(x: -width * 0.15, y: -width * 0.15)
-        }
-        .shadow(color: .black.opacity(0.35), radius: width * 0.3, y: width * 0.15)
-        .blur(radius: width * 0.9 * rub)
-        .scaleEffect(x: 1 + 0.12 * rub, y: 1 - 0.04 * rub)
-        .offset(x: width * 2 * sin(rub * .pi * 3) * rub)
-        .opacity(1 - rub)
-    }
-}
-
-/// One pose of a pen mark, for its transitions: drawn on when it appears,
-/// rubbed out when it goes.
-private struct PenPose<S: Shape>: ViewModifier, @preconcurrency Animatable {
-    let shape: S
-    let width: CGFloat
-    var drawn: Double
     var rub: Double
 
-    var animatableData: AnimatablePair<Double, Double> {
-        get { AnimatablePair(drawn, rub) }
-        set { drawn = newValue.first; rub = newValue.second }
+    var animatableData: Double {
+        get { rub }
+        set { rub = newValue }
     }
 
     func body(content: Content) -> some View {
-        content.overlay { PenInk(shape: shape, drawn: drawn, width: width, rub: rub) }
+        content
+            .blur(radius: width * 0.9 * rub)
+            .scaleEffect(x: 1 + 0.12 * rub, y: 1 - 0.04 * rub)
+            .offset(x: width * 2 * sin(rub * .pi * 3) * rub)
+            .opacity(1 - rub)
     }
 }
 
-/// A pen mark that's there while `marked`. It's drawn on / rubbed out only
-/// when the change comes in an animation (a click, the menu, ⌘L); a new
-/// song's mark is simply there.
+/// Set the moment the listener likes a song, so the marks that appear
+/// because of it are drawn by hand; marks that appear for any other reason
+/// (a new song, a like made in the web player) are simply there.
+@MainActor
+final class PenCue {
+    static let shared = PenCue()
+    private var at = Date.distantPast
+    func liked() { at = Date() }
+    var isFresh: Bool { Date().timeIntervalSince(at) < 0.5 }
+}
+
+/// A mark that draws itself if it appeared because of a like just now:
+/// the pen traces the line and lifts away. Otherwise it's simply there.
+private struct PenDrawing<S: Shape>: View {
+    let shape: S
+    let width: CGFloat
+    @State private var start: Date?
+    @State private var done = false
+
+    init(shape: S, width: CGFloat) {
+        self.shape = shape
+        self.width = width
+        // Decided as the mark is made, so the first frame is already right.
+        _start = State(initialValue: PenCue.shared.isFresh ? Date() : nil)
+    }
+
+    var body: some View {
+        Group {
+            if let start, !done {
+                TimelineView(.animation) { timeline in
+                    let t = timeline.date.timeIntervalSince(start)
+                    PenStroke(shape: shape, width: width, progress: PenTiming.progress(t),
+                              pen: PenTiming.penLift(t))
+                }
+            } else {
+                PenStroke(shape: shape, width: width)
+            }
+        }
+        .onAppear {
+            guard start != nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + PenTiming.total + 0.05) { done = true }
+        }
+    }
+}
+
+/// A pen mark that's there while `marked`: drawn by hand when it comes from
+/// a like (a click, the menu, ⌘L), rubbed out when the like is taken back.
+/// A new song's mark is simply there.
 struct PenMark<S: Shape>: View {
     let shape: S
     let marked: Bool
@@ -98,15 +82,15 @@ struct PenMark<S: Shape>: View {
         ZStack {
             if let pose = LikeHeartDebug.shared.pose {
                 // Snapshot hook: the mark held at one point of its animation.
-                Color.clear.modifier(PenPose(shape: shape, width: width, drawn: pose.drawn, rub: pose.rub))
+                PenStroke(shape: shape, width: width, progress: pose.drawn,
+                          pen: pose.drawn < 1 ? 0 : pose.lift)
+                    .modifier(RubOut(width: width, rub: pose.rub))
             } else if marked {
-                Color.clear
-                    .modifier(PenPose(shape: shape, width: width, drawn: 1, rub: 0))
+                PenDrawing(shape: shape, width: width)
                     .transition(.asymmetric(
-                        insertion: .modifier(active: PenPose(shape: shape, width: width, drawn: 0, rub: 0),
-                                             identity: PenPose(shape: shape, width: width, drawn: 1, rub: 0)),
-                        removal: .modifier(active: PenPose(shape: shape, width: width, drawn: 1, rub: 1),
-                                           identity: PenPose(shape: shape, width: width, drawn: 1, rub: 0))))
+                        insertion: .identity,
+                        removal: .modifier(active: RubOut(width: width, rub: 1),
+                                           identity: RubOut(width: width, rub: 0))))
             }
         }
         .allowsHitTesting(false)
@@ -145,6 +129,10 @@ struct SleeveLikeHeart: View {
     let onToggle: () -> Void
 
     @State private var hovering = false
+    /// Off from a click on the heart until the pointer next leaves it, so a
+    /// heart that's just been drawn isn't lifted for unliking under the
+    /// pointer that drew it.
+    @State private var settled = true
     /// "Like" is spelled out on every hover of the sleeve until the heart
     /// has been used once; after that only over the heart itself.
     @AppStorage("likeHeartHintSeen") private var hintSeen = false
@@ -156,7 +144,8 @@ struct SleeveLikeHeart: View {
         let debug = LikeHeartDebug.shared.hover
         let overSleeve = usable && (sleeveHovered || debug != nil)
         let overHeart = usable && (hovering || debug == .heart)
-        let showHint = overHeart || (overSleeve && !liked && !(debug == nil ? hintSeen : debug != .sleeveFirst))
+        let lifts = liked && overHeart && settled
+        let showHint = (overHeart && (!liked || settled)) || (overSleeve && !liked && !(debug == nil ? hintSeen : debug != .sleeveFirst))
 
         ZStack {
             if overSleeve && !liked {
@@ -170,8 +159,8 @@ struct SleeveLikeHeart: View {
             }
             PenMark(shape: PenHeartShape(), marked: liked, width: max(width * 0.068, 1.2))
                 // Over a drawn heart: it lifts, ready to be rubbed out.
-                .opacity(liked && overHeart ? 0.72 : 1)
-                .scaleEffect(liked && overHeart ? 1.06 : 1)
+                .opacity(lifts ? 0.72 : 1)
+                .scaleEffect(lifts ? 1.06 : 1)
         }
         .frame(width: width, height: width * 0.9)
         .overlay(alignment: .leading) {
@@ -190,10 +179,14 @@ struct SleeveLikeHeart: View {
         }
         .contentShape(Rectangle())
         .onHover { inside in
-            withAnimation(.easeOut(duration: 0.15)) { hovering = inside }
+            withAnimation(.easeOut(duration: 0.15)) {
+                hovering = inside
+                if !inside { settled = true }
+            }
         }
         .onTapGesture {
             hintSeen = true
+            settled = false
             onToggle()
         }
         .pointerStyle(usable ? .link : nil)
@@ -216,6 +209,7 @@ enum LikeActions {
         let liking = thumb == .like && state.likeStatus != .like
         let unliking = state.likeStatus == .like
         if liking {
+            PenCue.shared.liked()
             withAnimation(.easeInOut(duration: 0.8)) { commands.toggleLike(thumb) }
         } else if unliking {
             withAnimation(.easeOut(duration: 0.55)) { commands.toggleLike(thumb) }
@@ -250,7 +244,7 @@ struct LikeMenuItems: View {
 @Observable
 final class LikeHeartDebug {
     static let shared = LikeHeartDebug()
-    var pose: (drawn: Double, rub: Double)?
+    var pose: (drawn: Double, rub: Double, lift: Double)?
     /// Holds the deck sleeve's heart as if the pointer were on it.
     enum Hover: String { case sleeve, sleeveFirst = "sleeve-first", heart }
     var hover: Hover?

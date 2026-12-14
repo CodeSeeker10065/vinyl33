@@ -176,11 +176,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "off": .unavailable
         default: .indifferent
         }
-        // VINYL33_SNAPSHOT_PEN = drawn,rub (0…1 each): every pen mark held at
-        // that point of its draw-on / rub-out, for frame strips.
+        // VINYL33_SNAPSHOT_PEN = drawn,rub[,lift] (0…1 each): every pen mark held
+        // at that point of its drawing (pen in hand until drawn = 1, then lifting
+        // away by `lift`) / rub-out, for frame strips.
         if let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_PEN"] {
             let parts = raw.split(separator: ",").compactMap { Double($0) }
-            if parts.count == 2 { LikeHeartDebug.shared.pose = (parts[0], parts[1]) }
+            if parts.count >= 2 {
+                LikeHeartDebug.shared.pose = (parts[0], parts[1], parts.count > 2 ? parts[2] : 1)
+            }
         }
         // VINYL33_SNAPSHOT_HOVER = sleeve | sleeve-first | heart: the deck sleeve's
         // heart as with the pointer on the sleeve (first time) / on the heart.
