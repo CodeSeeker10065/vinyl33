@@ -64,7 +64,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func showDockPill(_ sender: Any?) { modes?.switchTo(.pill) }
     @objc func showNotchIsland(_ sender: Any?) { modes?.switchTo(.notch) }
 
+    // MARK: Liking (Song menu: ⌘L)
+
+    @objc func likeSong(_ sender: Any?) { toggleLike(.like) }
+    @objc func dislikeSong(_ sender: Any?) { toggleLike(.dislike) }
+
+    private func toggleLike(_ thumb: PlayerState.LikeStatus) {
+        guard let controller, state.hasTrack, state.likeStatus != .unavailable else { return }
+        LikeActions.toggle(thumb, state: state, commands: controller)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let thumb: PlayerState.LikeStatus? = switch item.action {
+        case #selector(likeSong(_:)): .like
+        case #selector(dislikeSong(_:)): .dislike
+        default: nil
+        }
+        if let thumb {
+            item.state = state.likeStatus == thumb ? .on : .off
+            return controller != nil && state.hasTrack && state.likeStatus != .unavailable
+        }
         let target: DisplayMode? = switch item.action {
         case #selector(showFullPlayer(_:)): .full
         case #selector(showMiniPlayer(_:)): .mini
@@ -100,7 +119,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func renderDeckSnapshot(to path: String) {
         if ColoredVinylDebug.renderGalleryIfAsked(to: path) { return }
         if VinylLooksPicker.renderIfAsked(to: path) { return }
-        if LikeMarkDebug.renderFramesIfAsked(to: path) { return }
         let fakeState = PlayerState()
         fakeState.isReady = true
         fakeState.title = "Less than a Lover"
@@ -157,6 +175,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "dislike": .dislike
         case "off": .unavailable
         default: .indifferent
+        }
+        // VINYL33_SNAPSHOT_PEN = drawn,rub (0…1 each): every pen mark held at
+        // that point of its draw-on / rub-out, for frame strips.
+        if let raw = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_PEN"] {
+            let parts = raw.split(separator: ",").compactMap { Double($0) }
+            if parts.count == 2 { LikeHeartDebug.shared.pose = (parts[0], parts[1]) }
         }
         let fakeAlbumBack = AlbumBackModel()
         let fakeTracks = [

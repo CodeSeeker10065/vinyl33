@@ -79,14 +79,14 @@ running underneath, so the music never stops.
   each time you open it, ↻ to sync now; never changed), with **Keep on my
   shelf** to copy one here. Albums YouTube Music lists by their music videos
   play their songs instead.
-- **Like / dislike**: a tiny hype sticker and a tiny REJECT stamp beside the
-  song's name on the deck (and at the end of the artist's line in the mini
-  player) like or dislike the song on YouTube Music itself, exactly as its
-  own thumbs do. A liked record gets an amber LIKED sticker pressed onto its
-  sleeve's corner (unlike it and the sticker peels off); a disliked one gets
-  a REJECT stamp in white ink (it fades when cleared). They follow YouTube
-  Music too: a like made in the web player sticks here as well. Shown while
-  you're signed in.
+- **Like / dislike**: right-click the sleeve or the record for **Like** /
+  **Not for Me** (or press ⌘L, also in the Song menu); they like or dislike
+  the song on YouTube Music itself, exactly as its own thumbs do. A liked
+  song gets a small heart drawn on its sleeve in silver paint pen (on the
+  mini player's sleeve too) and a pen tick beside it on the back of the
+  sleeve; take the like back and the heart is rubbed out. Not for Me leaves
+  no mark. They follow YouTube Music too: a like made in the web player
+  shows here as well. Available while you're signed in.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and
@@ -138,7 +138,8 @@ Render the deck headlessly (no window shown) with fake state:
 ```bash
 open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
-# thumbs: --env VINYL33_SNAPSHOT_LIKE=like | dislike | none | off
+# like: --env VINYL33_SNAPSHOT_LIKE=like | dislike | none | off
+#   pen heart / tick mid-animation: --env VINYL33_SNAPSHOT_PEN=<drawn 0…1>,<rub 0…1>
 # other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
 ```
 

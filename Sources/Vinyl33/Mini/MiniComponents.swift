@@ -84,8 +84,8 @@ struct SleeveWithRecord: View {
     let angle: Double
     let size: CGFloat
     var title = ""
-    /// The song's like mark on the sleeve's corner (as on the deck).
-    var like: PlayerState.LikeStatus = .unavailable
+    /// Liked: the deck's pen heart, scaled down to this sleeve.
+    var liked = false
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -109,7 +109,7 @@ struct SleeveWithRecord: View {
             .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(.white.opacity(0.12), lineWidth: 1))
-            .overlay { SleeveLikeMark(status: like, sleeveSize: size) }
+            .overlay { SleeveHeart(liked: liked, sleeveSize: size, fraction: 0.27, inset: (0.09, 0.09)) }
             .shadow(color: .black.opacity(0.5), radius: 8, x: -1, y: 4)
         }
         .frame(width: size * 1.34, height: size, alignment: .leading)

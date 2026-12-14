@@ -239,12 +239,13 @@ struct VinylView: View {
                 } else {
                     FlippingSleeve(flipped: $sleeveFlipped) {
                         AlbumSleeve(artwork: state.artwork, size: sleeveSize,
-                                    like: state.likeStatus)
+                                    liked: state.likeStatus == .like)
                     } back: {
                         DeckSleeveBack(state: state, model: initialAlbumBack ?? albumBack,
                                        commands: commands, size: sleeveSize,
                                        shown: sleeveFlipped)
                     }
+                        .contextMenu { LikeMenuItems(state: state, commands: commands) }
                         .modifier(LiftedOff(lifted: deckCleared))
                         .shelfAnchor("sleeve") // where "put on shelf" lifts off
                         .position(sleeveCenter)
@@ -252,6 +253,7 @@ struct VinylView: View {
                 }
 
                 RecordView(state: state, angle: spin.angle, diameter: discDiameter)
+                    .contextMenu { LikeMenuItems(state: state, commands: commands) }
                     .modifier(LiftedOff(lifted: deckCleared))
                     .position(discCenter)
 
@@ -393,8 +395,8 @@ struct BackgroundView: View {
 private struct AlbumSleeve: View {
     let artwork: NSImage?
     let size: CGFloat
-    /// Liked: a hype sticker on the corner; disliked: a REJECT stamp.
-    var like: PlayerState.LikeStatus = .unavailable
+    /// Liked: a heart in silver paint pen low on the cover's right.
+    var liked = false
 
     var body: some View {
         Group {
@@ -418,7 +420,7 @@ private struct AlbumSleeve: View {
             RoundedRectangle(cornerRadius: 6)
                 .stroke(.white.opacity(0.10), lineWidth: 1)
         )
-        .overlay { SleeveLikeMark(status: like, sleeveSize: size) }
+        .overlay { SleeveHeart(liked: liked, sleeveSize: size) }
         .rotationEffect(.degrees(-3.5))
         .shadow(color: .black.opacity(0.55), radius: 26, x: -6, y: 14)
     }
@@ -812,15 +814,11 @@ private struct BottomBar: View {
             }
 
             if state.hasTrack {
-                // The thumbs share the name's slot, so nothing after moves.
-                HStack(spacing: 4) {
-                    Text("\(state.title) — \(state.artist)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
-                    LikeButtons(state: state, commands: commands)
-                }
-                .frame(maxWidth: 190, alignment: .leading)
+                Text("\(state.title) — \(state.artist)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+                    .frame(maxWidth: 190, alignment: .leading)
                 KeepButton(state: state, commands: commands, albumBack: albumBack)
             }
 
