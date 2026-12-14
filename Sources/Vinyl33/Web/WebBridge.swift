@@ -13,6 +13,10 @@ struct TrackSnapshot: Decodable, Sendable {
     var isPlaying: Bool
     var position: Double
     var duration: Double
+    /// YTM's shuffle 'ON' | 'OFF' and repeat 'NONE' | 'ALL' | 'ONE'
+    /// ('' with no such button).
+    var shuffle: String?
+    var repeatMode: String?
 }
 
 enum BridgeResult: Sendable {
@@ -174,6 +178,16 @@ final class WebBridge {
         if PlayerController.isValidVideoId(videoId) {
             await play(videoId: videoId)
         }
+    }
+
+    /// YTM's own shuffle and repeat. False when its button couldn't be
+    /// clicked.
+    func setShuffle(_ mode: PlayerState.ShuffleMode) async -> Bool {
+        await eval(YTMusicJS.setShuffle(mode.rawValue)) == "1"
+    }
+
+    func setRepeat(_ mode: PlayerState.RepeatMode) async -> Bool {
+        await eval(YTMusicJS.setRepeat(mode.rawValue)) == "1"
     }
 
     enum QueueEdit { case done, failed, unsupported }

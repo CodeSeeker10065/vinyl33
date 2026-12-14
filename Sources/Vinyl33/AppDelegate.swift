@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
         controller.start()
         UpdateChecker.shared.start()
+        DemoScript.runIfAsked(state: state, controller: controller, webView: webView, history: history)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -159,12 +160,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ("Pink + White", "Frank Ocean", "3:04"), ("The Less I Know the Better", "Tame Impala", "3:36"),
             ("Sunflower", "Rex Orange County", "4:12"),
         ]
-        fakeState.queue = fakeQueue.enumerated().map { index, song in
-            QueueItem(key: "fakevideo\(index)#1", videoId: "fakevideo\(index)", title: song.0, artist: song.1,
-                      duration: song.2, artwork: "", current: index == 1, autoplay: index > 4)
+        // VINYL33_SNAPSHOT_QUEUE = how many records (a radio's ~50; default 11).
+        let queueLength = Int(ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_QUEUE"] ?? "") ?? fakeQueue.count
+        fakeState.queue = (0..<queueLength).map { index in
+            let song = fakeQueue[index % fakeQueue.count]
+            let round = index / fakeQueue.count
+            return QueueItem(key: "fakevideo\(index)#1", videoId: "fakevideo\(index)",
+                             title: round == 0 ? song.0 : "\(song.0) (Take \(round + 1))", artist: song.1,
+                             duration: song.2, artwork: "", current: index == 1, autoplay: index > 4)
         }
         fakeState.queueCurrentIndex = 1
         fakeState.queueLoaded = true
+        // VINYL33_SNAPSHOT_SHUFFLE = on | off (default) | none (no button)
+        // VINYL33_SNAPSHOT_REPEAT = all | one | off (default) | none
+        let env = ProcessInfo.processInfo.environment
+        fakeState.shuffleMode = switch env["VINYL33_SNAPSHOT_SHUFFLE"] {
+        case "on": .on
+        case "none": .unavailable
+        default: .off
+        }
+        fakeState.repeatMode = switch env["VINYL33_SNAPSHOT_REPEAT"] {
+        case "all": .all
+        case "one": .one
+        case "none": .unavailable
+        default: .off
+        }
         ColoredVinylDebug.prepare(fakeState)
 
         // The back of the sleeve, with its album filled in (no network).
@@ -312,22 +332,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                                   artworkURL: "", addedAt: .now),
                                       artwork: state.artwork, at: progress)
         }
-        let content = ZStack(alignment: .top) {
-            VinylView(state: state, history: history, commands: controller, onBrowse: {},
-                      onChangeMode: { _ in }, initialDrop: view.hasPrefix("drop") ? dropped : nil)
-            if view.hasPrefix("queue") {
-                QueueCrateView(state: state, commands: controller, initialPull: pull,
-                               onClose: {}, onPlay: { _, _ in })
-                    .frame(width: size.width, height: size.height - 88) // above the bottom bar
+        func render(to path: String) {
+            let content = ZStack(alignment: .top) {
+                VinylView(state: state, history: history, commands: controller, onBrowse: {},
+                          onChangeMode: { _ in }, initialDrop: view.hasPrefix("drop") ? dropped : nil)
+                if view.hasPrefix("queue") {
+                    QueueCrateView(state: state, commands: controller, initialPull: pull,
+                                   onClose: {}, onPlay: { _, _ in })
+                        .frame(width: size.width, height: size.height - 88) // above the bottom bar
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: content)
+            renderer.scale = 2
+            if let cg = renderer.cgImage {
+                try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: path))
             }
         }
-        .frame(width: size.width, height: size.height)
-        .environment(\.colorScheme, .dark)
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        if let cg = renderer.cgImage {
-            try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?
-                .write(to: URL(fileURLWithPath: path))
+        // VINYL33_SNAPSHOT_FILM = a folder: the crate's trick (VINYL33_SNAPSHOT_TRICK =
+        // shuffle | loop | unloop | clip | unclip) as 30 fps frames.
+        let env = ProcessInfo.processInfo.environment
+        if let folder = env["VINYL33_SNAPSHOT_FILM"], view.hasPrefix("queue") {
+            let end = CrateModel.debugFilmLength(env["VINYL33_SNAPSHOT_TRICK"] ?? "shuffle")
+            var frame = 0
+            var time = -0.2
+            while time <= end {
+                CrateModel.debugClock = max(time, 0)
+                render(to: (folder as NSString).appendingPathComponent(String(format: "f%03d.png", frame)))
+                frame += 1
+                time += 1.0 / 30
+            }
+        } else {
+            render(to: path)
         }
         NSApp.terminate(nil)
     }

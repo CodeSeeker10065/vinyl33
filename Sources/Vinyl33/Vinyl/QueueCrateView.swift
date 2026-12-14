@@ -38,7 +38,12 @@ struct QueueCrateView: View {
             let bin = CrateBin(size: geo.size)
             let list = model.crateList
             let focus = model.focusIndex
-            let entries = entries(list: list, focus: focus, bin: bin)
+            // No live records while the crate is shuffled (pictures of them
+            // move instead): the new order coming in rebuilds nothing mid-way.
+            let entries = model.shuffling ? [] : decorated(entries(list: list, focus: focus, bin: bin))
+            let dividers = shownDividers
+            let dividerFit = CrateDivider.fit(camera: bin.camera)
+            let _ = CratePerf.shared.countBody()
 
             ZStack {
                 // Scrim: the deck stays faintly visible behind the bin.
@@ -48,12 +53,30 @@ struct QueueCrateView: View {
                 BinBackView(bin: bin)
                     .zIndex(0)
 
+                // Shuffle and repeat: dividers standing at the back.
+                ForEach(dividers, id: \.divider) { shown in
+                    divider(shown.divider, status: shown.status, bin: bin, fit: dividerFit)
+                        .brightness(shown.divider == .shuffle ? -0.03 : -0.07)
+                        .animation(.spring(response: 0.3, dampingFraction: 0.6),
+                                   value: dividerLift(shown.divider))
+                        .animation(.easeOut(duration: 0.25), value: shown.status)
+                        .allowsHitTesting(false)
+                        .zIndex(shown.divider == .shuffle ? 2 : 1)
+                        .transition(.opacity)
+                }
+
+                // Shuffling: the crate acts it out with pictures of its
+                // records, frame by frame.
+                if let run = model.trick, model.shuffling {
+                    trickLayer(run, bin: bin)
+                        .allowsHitTesting(false)
+                        .zIndex(50)
+                }
+
                 ForEach(entries) { entry in
-                    ProjectedRecord(pose: entry.pose, camera: bin.camera, item: entry.item,
-                                    vinylOut: entry.item.key == model.heldKey && model.pull == .out,
-                                    played: isPlayed(entry.item))
+                    liveRecord(entry, bin: bin)
                         .brightness(entry.brightness)
-                        .opacity(entry.opacity)
+                        .opacity(model.trick == nil ? entry.opacity : 0)
                         .allowsHitTesting(false)
                         .zIndex(entry.z)
                         .transition(.asymmetric(insertion: .opacity,
@@ -92,13 +115,21 @@ struct QueueCrateView: View {
                     }
                     .zIndex(260)
 
+                // The dividers' tabs: hover lifts one, a click presses it.
+                if model.pull == .none, !model.shuffling {
+                    ForEach(dividers, id: \.divider) { shown in
+                        tabTarget(shown.divider, bin: bin, fit: dividerFit)
+                            .zIndex(270)
+                    }
+                }
+
                 if model.pull == .out, let held = model.heldItem {
                     details(held, bin: bin)
                         .zIndex(400)
                         .transition(.opacity.combined(with: .offset(x: 24)))
                 }
 
-                if model.pull == .none || model.pull == .lifting,
+                if model.pull == .none || model.pull == .lifting, !model.cardHidden,
                    list.indices.contains(focus), bin.cardWidth >= 170 {
                     focusCard(list[focus], position: focus, count: list.count)
                         .frame(width: bin.cardWidth, alignment: .leading)
@@ -125,8 +156,14 @@ struct QueueCrateView: View {
                     .position(x: geo.size.width / 2, y: geo.size.height - 14)
                     .zIndex(500)
             }
-            .onAppear { model.playOrigin = bin.dropOrigin }
-            .onChange(of: geo.size) { model.playOrigin = bin.dropOrigin }
+            .onAppear {
+                model.playOrigin = bin.dropOrigin
+                model.recordSize = bin.camera.size
+            }
+            .onChange(of: geo.size) {
+                model.playOrigin = bin.dropOrigin
+                model.recordSize = bin.camera.size
+            }
         }
         .onAppear {
             model.installMonitor()
@@ -136,21 +173,53 @@ struct QueueCrateView: View {
             model.removeMonitor()
             commands.setQueueVisible(false)
         }
+        // Switched here or in the web player: the crate acts it out.
+        // (A press YouTube Music didn't take is put right quietly.)
+        .onChange(of: state.shuffleMode) { old, new in
+            if state.quietShuffleChange {
+                state.quietShuffleChange = false
+                return
+            }
+            if old != .unavailable, new != .unavailable, old != new { model.shuffleCrate() }
+        }
+        .onChange(of: state.repeatMode) { old, new in
+            if state.quietRepeatChange {
+                state.quietRepeatChange = false
+                model.repeatCorrected()
+                return
+            }
+            if old != .unavailable, new != .unavailable, old != new { model.repeatChanged(from: old, to: new) }
+        }
     }
 
-    private func isPlayed(_ item: QueueItem) -> Bool {
-        state.queue.firstIndex { $0.key == item.key }.map { $0 < state.queueCurrentIndex } ?? false
-    }
+    private func isPlayed(_ item: QueueItem) -> Bool { model.isPlayed(item) }
 
     // MARK: Records
 
     private struct Entry: Identifiable {
         let item: QueueItem
-        let pose: RecordPose
-        let z: Double
+        var pose: RecordPose
+        var z: Double
         var opacity: Double = 1
         var brightness: Double = 0
+        /// Repeat one: the peg on the record spinning.
+        var pegged = false
         var id: String { item.key }
+    }
+
+    /// Where a record rests by its depth in the crate: tipped toward you
+    /// (<0), open (0) or packed behind (>0), and whether it's drawn.
+    nonisolated static func slot(depth: Int) -> CrateSlot {
+        let z: Double = depth < 0
+            // Flipped toward you: each one lands on top of the ones
+            // flipped before it, so the latest is uppermost.
+            ? 100 + Double(depthFront + 2 + depth)
+            : 100 - Double(depth)
+        // The near-zero filter keeps every record on the same render
+        // path (the headless snapshot misplaces unfiltered 3D layers).
+        let brightness = depth > 0 ? -0.045 * Double(depth) : (depth < 0 ? -0.08 : -0.001)
+        return CrateSlot(pose: CrateBin.pose(depth: depth, pull: .none), z: z, brightness: brightness,
+                         hidden: depth < -depthFront || depth >= depthBehind)
     }
 
     /// The records on screen: a window of the bin around the open one,
@@ -165,33 +234,141 @@ struct QueueCrateView: View {
                 let depth = index - focus
                 let item = list[index]
                 let isHeld = item.key == model.heldKey && depth == 0
-                let pose = bin.pose(depth: depth, pull: isHeld ? model.pull : .none)
+                let slot = Self.slot(depth: depth)
+                let pose = isHeld ? bin.pose(depth: depth, pull: model.pull) : slot.pose
                 let z: Double = if isHeld {
                     switch model.pull {
                     case .out: 300
                     case .lifting: 140
                     default: 100
                     }
-                } else if depth < 0 {
-                    // Flipped toward you: each one lands on top of the ones
-                    // flipped before it, so the latest is uppermost.
-                    100 + Double(Self.depthFront + 2 + depth)
                 } else {
-                    100 - Double(depth)
+                    slot.z
                 }
-                let hidden = depth < -Self.depthFront || depth >= Self.depthBehind
-                    || (isHeld && model.handedOff)
-                // The near-zero filter keeps every record on the same render
-                // path (the headless snapshot misplaces unfiltered 3D layers).
-                let brightness = depth > 0 ? -0.045 * Double(depth) : (depth < 0 ? -0.08 : -0.001)
+                let hidden = slot.hidden || (isHeld && model.handedOff)
                 out.append(Entry(item: item, pose: pose, z: z,
-                                 opacity: hidden ? 0 : 1, brightness: brightness))
+                                 opacity: hidden ? 0 : 1, brightness: slot.brightness))
             }
         }
         if model.pull == .holding, let held = model.heldItem {
             out.append(Entry(item: held, pose: CrateBin.holdingPose, z: 300, brightness: -0.001))
         }
         return out
+    }
+
+    /// A record as the crate draws it, its peg clipping on or coming off
+    /// (repeat one) frame by frame.
+    @ViewBuilder
+    private func liveRecord(_ entry: Entry, bin: CrateBin) -> some View {
+        let vinylOut = entry.item.key == model.heldKey && model.pull == .out
+        if let clip = model.pegClip, clip.key == entry.id {
+            TimelineView(.animation) { context in
+                let t = model.time(since: model.pegStart, at: context.date)
+                ProjectedRecord(pose: entry.pose + clip.jolt(at: t), camera: bin.camera,
+                                item: entry.item, vinylOut: vinylOut, played: isPlayed(entry.item),
+                                peg: clip.peg(at: t))
+            }
+        } else {
+            ProjectedRecord(pose: entry.pose, camera: bin.camera, item: entry.item,
+                            vinylOut: vinylOut, played: isPlayed(entry.item),
+                            peg: entry.pegged ? .clipped : nil)
+        }
+    }
+
+    /// The trick running, drawn from pictures of the records.
+    private func trickLayer(_ run: CrateModel.TrickRun, bin: CrateBin) -> some View {
+        TimelineView(.animation) { context in
+            let t = model.time(since: run.start, at: context.date)
+            let pegKey = state.repeatMode == .one ? state.queue.first(where: \.current)?.key : nil
+            ZStack {
+                ForEach(run.records(at: t)) { record in
+                    let back = !bin.camera.facesFront(record.pose)
+                    SnapshotRecord(image: model.snapshots.image(for: record.item, size: bin.camera.size,
+                                                                back: back, played: record.played),
+                                   pose: record.pose, camera: bin.camera,
+                                   peg: record.item.key == pegKey && !back ? .clipped : nil)
+                        .brightness(record.brightness)
+                        .opacity(record.opacity)
+                        .zIndex(record.z)
+                }
+            }
+        }
+    }
+
+    // MARK: Shuffle / repeat
+
+    private var shownDividers: [(divider: CrateDivider, status: DividerStatus)] {
+        CrateDivider.allCases.compactMap { divider in
+            DividerStatus.of(divider, state: state).map { (divider, $0) }
+        }
+    }
+
+    /// A divider in the bin (repeat all: REPEAT's tab has its loop drawn on).
+    private func divider(_ divider: CrateDivider, status: DividerStatus, bin: CrateBin,
+                         fit: CrateDivider.Fit) -> some View {
+        ProjectedDivider(pose: divider.pose(lift: dividerLift(divider), fit: fit),
+                         camera: bin.camera, divider: divider, status: status,
+                         tabHeight: fit.tabHeight)
+    }
+
+    /// A hovered tab rises a little; a pressed one dips.
+    private func dividerLift(_ divider: CrateDivider) -> Double {
+        if model.pressedDivider == divider { return -0.02 }
+        let idle = model.pull == .none && model.trick == nil
+        return idle && model.hoveredDivider == divider ? Self.tabHoverLift : 0
+    }
+
+    private static let tabHoverLift = 0.035
+
+    /// The tab's click and hover area (raised and resting, so it doesn't
+    /// slip out from under the pointer as it rises).
+    private func tabTarget(_ divider: CrateDivider, bin: CrateBin,
+                           fit: CrateDivider.Fit) -> some View {
+        let resting = divider.tabQuad(camera: bin.camera, lift: 0, fit: fit)
+        let raised = divider.tabQuad(camera: bin.camera, lift: Self.tabHoverLift, fit: fit)
+        let quad = [raised[0], raised[1], resting[2], resting[3]]
+        let minX = quad.map(\.x).min() ?? 0, maxX = quad.map(\.x).max() ?? 0
+        let minY = quad.map(\.y).min() ?? 0, maxY = quad.map(\.y).max() ?? 0
+        let local = quad.map { CGPoint(x: $0.x - minX, y: $0.y - minY) }
+        return Color.clear
+            .frame(width: maxX - minX, height: maxY - minY)
+            .contentShape(QuadShape(points: local))
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point): model.hoverDivider(divider, CrateCamera.contains(local, point))
+                case .ended: model.hoverDivider(divider, false)
+                }
+            }
+            .onTapGesture { model.pressDivider(divider) }
+            .help(dividerHint(divider))
+            .accessibilityElement()
+            .accessibilityLabel(divider == .shuffle ? "Shuffle" : "Repeat")
+            .accessibilityValue(DividerStatus.of(divider, state: state)?.text ?? "")
+            .accessibilityAddTraits(.isButton)
+            .position(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
+    }
+
+    private func dividerHint(_ divider: CrateDivider) -> String {
+        if divider == .shuffle {
+            return state.shuffleMode == .on
+                ? "shuffle is on · click the tab to put Up next back in order"
+                : "click the tab to shuffle Up next (YouTube Music's own shuffle)"
+        }
+        switch state.repeatMode {
+        case .all: return "repeating the whole crate · click the tab to repeat just the record spinning"
+        case .one: return "repeating the record spinning · click the tab to turn repeat off"
+        default: return "repeat is off · click the tab to repeat the whole crate"
+        }
+    }
+
+    /// Records in the crate: the peg for repeat one (once it has clipped on).
+    private func decorated(_ entries: [Entry]) -> [Entry] {
+        let repeatOne = state.repeatMode == .one && !model.pegWaiting
+        return entries.map { entry in
+            var e = entry
+            e.pegged = repeatOne && e.item.current
+            return e
+        }
     }
 
     // MARK: Chrome
@@ -210,7 +387,11 @@ struct QueueCrateView: View {
     }
 
     private var hint: String {
-        switch model.pull {
+        if model.shuffling { return "shuffling the crate…" }
+        if model.pull == .none, let divider = model.hoveredDivider {
+            return dividerHint(divider)
+        }
+        return switch model.pull {
         case .out: "esc or click outside to put it back"
         case .holding: "swipe or ↑ ↓ to pick a spot · click the open record or ⏎ to slot it in · esc to cancel"
         default: "swipe down or ↓ to flip forward · click the open record to pull it out · esc to close"
@@ -458,7 +639,7 @@ struct QueueCrateView: View {
 
 // MARK: - The bin (geometry, poses, where things go on screen)
 
-private struct CrateBin {
+struct CrateBin {
     let size: CGSize
     let camera: CrateCamera
 
@@ -671,6 +852,7 @@ private struct ProjectedRecord: View, @preconcurrency Animatable {
     let item: QueueItem
     let vinylOut: Bool
     let played: Bool
+    var peg: PegPose?
 
     var animatableData: RecordPose {
         get { pose }
@@ -680,6 +862,9 @@ private struct ProjectedRecord: View, @preconcurrency Animatable {
     var body: some View {
         RecordFace(item: item, size: camera.size, showBack: !camera.facesFront(pose),
                    vinylOut: vinylOut, played: played)
+            .overlay(alignment: .topLeading) {
+                if let peg { PlacedPeg(peg: peg, size: camera.size) }
+            }
             .frame(width: camera.size, height: camera.size)
             .projectionEffect(camera.transform(pose))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -733,6 +918,58 @@ final class CrateModel {
     @ObservationIgnored private var pullTask: Task<Void, Never>?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
 
+    /// A trick the crate is acting out (shuffling), and when it started.
+    /// While one runs, the records on view are drawn by it, as pictures.
+    struct TrickRun {
+        enum Trick {
+            case shuffle(ShuffleFlight)
+        }
+
+        var trick: Trick
+        let start: Date
+
+        func records(at time: Double) -> [TrickRecord] {
+            switch trick {
+            case .shuffle(let flight): flight.records(at: time)
+            }
+        }
+    }
+
+    private(set) var trick: TrickRun?
+    /// Repeat one: the peg clipping on (or coming off) the record spinning.
+    private(set) var pegClip: PegClip?
+    @ObservationIgnored private(set) var pegStart = Date()
+    /// Repeat one is on, and the peg is on its way (the crate is flipping
+    /// to the record spinning first).
+    private(set) var pegWaiting = false
+    /// The open record's title card steps aside while the crate is shuffled.
+    private(set) var cardHidden = false
+
+    /// Records are up in the air, being shuffled.
+    var shuffling: Bool {
+        if case .shuffle = trick?.trick { true } else { false }
+    }
+    private(set) var hoveredDivider: CrateDivider?
+    private(set) var pressedDivider: CrateDivider?
+    @ObservationIgnored private var trickTask: Task<Void, Never>?
+    @ObservationIgnored private var pegTask: Task<Void, Never>?
+    @ObservationIgnored private var pressTask: Task<Void, Never>?
+    /// Pictures of the records, for tricks.
+    @ObservationIgnored let snapshots = RecordSnapshots()
+    /// The crate's record size on screen (for the pictures).
+    @ObservationIgnored var recordSize: CGFloat = 0
+    /// Snapshot/debug: every trick held this many seconds in (the static
+    /// lets one run render a film, frame by frame).
+    @ObservationIgnored private(set) var debugTime: Double?
+    static var debugClock: Double?
+    private static var debugQueueBeforeShuffle: [QueueItem]?
+    private static var debugOpenBeforeShuffle: Int?
+
+    /// Seconds into a trick that started at `start`.
+    func time(since start: Date, at date: Date) -> Double {
+        debugTime ?? date.timeIntervalSince(start)
+    }
+
     init(state: PlayerState, commands: PlayerController, initialPull: Pull,
          onClose: @escaping () -> Void,
          onPlay: @escaping (QueueItem, RecordDropOrigin?) -> Void) {
@@ -758,6 +995,7 @@ final class CrateModel {
                let index = Int(raw), queue.indices.contains(index) {
                 focusKey = queue[index].key
             }
+            prepareDebugTricks()
         }
     }
 
@@ -820,7 +1058,7 @@ final class CrateModel {
     private static let flipAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8)
 
     func flip(by delta: Int) {
-        guard pull == .none || pull == .holding else { return }
+        guard pull == .none || pull == .holding, trick == nil else { return }
         let list = crateList
         guard !list.isEmpty else { return }
         // Holding: one extra slot past the last record (the back of the crate).
@@ -865,6 +1103,7 @@ final class CrateModel {
     /// A click in the bin: on a record (topmost under the pointer), or on
     /// nothing.
     func tapped(key: String?) {
+        guard trick == nil else { return }
         if let key {
             if pull == .out {
                 if key != heldKey { putBack() }
@@ -889,7 +1128,7 @@ final class CrateModel {
     /// Up out of the crate first (behind the wall), then out to the front.
     func pullOut() {
         let list = crateList
-        guard pull == .none, list.indices.contains(focusIndex) else { return }
+        guard pull == .none, trick == nil, list.indices.contains(focusIndex) else { return }
         heldKey = list[focusIndex].key
         focusKey = heldKey
         pullTask?.cancel()
@@ -1040,6 +1279,305 @@ final class CrateModel {
         onPlay(item, playOrigin)
     }
 
+    // MARK: Shuffle / repeat (the dividers at the back of the crate)
+
+    func hoverDivider(_ divider: CrateDivider, _ inside: Bool) {
+        if inside {
+            guard hoveredDivider != divider else { return }
+            hoveredDivider = divider
+            // About to shuffle, maybe: picture the records on view now.
+            if divider == .shuffle, trick == nil, pull == .none {
+                picture(flightPictures(flightRecords(onView(crateList, focus: focusIndex))))
+            }
+        } else if hoveredDivider == divider {
+            hoveredDivider = nil
+        }
+    }
+
+    /// A tab clicked: it dips under your finger, and YouTube Music's own
+    /// button is pressed (the crate acts out the change when it comes).
+    func pressDivider(_ divider: CrateDivider) {
+        guard pull == .none, trick == nil else { return }
+        pressedDivider = divider
+        pressTask?.cancel()
+        pressTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            self?.pressedDivider = nil
+        }
+        switch divider {
+        case .shuffle: commands.toggleShuffle()
+        case .repeatMode: commands.cycleRepeat()
+        }
+    }
+
+    /// The deck window's view (the crate is drawn in it), key or not.
+    private static var deckView: NSView? {
+        (NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && !($0 is NSPanel) })?.contentView
+    }
+
+    /// Played already (before the record spinning).
+    func isPlayed(_ item: QueueItem) -> Bool {
+        state.queue.firstIndex { $0.key == item.key }.map { $0 < state.queueCurrentIndex } ?? false
+    }
+
+    /// The records on view, by depth (0 = the open one), as they rest now.
+    private func onView(_ list: [QueueItem], focus: Int) -> [(item: QueueItem, depth: Int)] {
+        list.indices.compactMap { index in
+            let depth = index - focus
+            return QueueCrateView.slot(depth: depth).hidden ? nil : (list[index], depth)
+        }
+    }
+
+    private func flightRecords(_ entries: [(item: QueueItem, depth: Int)]) -> [ShuffleFlight.Record] {
+        entries.map {
+            ShuffleFlight.Record(item: $0.item, slot: QueueCrateView.slot(depth: $0.depth),
+                                 played: isPlayed($0.item))
+        }
+    }
+
+    /// The order the records on view drop back in: the back of the crate
+    /// first, then the ones tipped toward you, the open record last.
+    private func landingOrder() -> [ShuffleFlight.Record] {
+        let entries = onView(crateList, focus: focusIndex).sorted { a, b in
+            func key(_ depth: Int) -> (Int, Int) {
+                depth > 0 ? (0, -depth) : depth < 0 ? (1, depth) : (2, 0)
+            }
+            return key(a.depth) < key(b.depth)
+        }
+        return flightRecords(entries)
+    }
+
+    /// The pictures a shuffle shows of these records: the front up in the
+    /// air, and the back too of one resting tipped toward you.
+    private func flightPictures(_ records: [ShuffleFlight.Record])
+        -> [(item: QueueItem, played: Bool, front: Bool, back: Bool)] {
+        records.map { ($0.item, $0.played, true, $0.slot.pose.tilt < 0) }
+    }
+
+    /// Pictures of these records, the sides a trick will show.
+    private func picture(_ items: [(item: QueueItem, played: Bool, front: Bool, back: Bool)]) {
+        guard recordSize > 0 else { return }
+        snapshots.scale = Self.deckView?.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        for entry in items {
+            if entry.front { _ = snapshots.image(for: entry.item, size: recordSize, back: false, played: entry.played) }
+            if entry.back { _ = snapshots.image(for: entry.item, size: recordSize, back: true, played: entry.played) }
+        }
+    }
+
+    private func pictured(_ entry: (item: QueueItem, played: Bool, front: Bool, back: Bool)) -> Bool {
+        (!entry.front || snapshots.has(entry.item, size: recordSize, back: false, played: entry.played))
+            && (!entry.back || snapshots.has(entry.item, size: recordSize, back: true, played: entry.played))
+    }
+
+    /// Covers for the whole queue: any of it may come into view shuffled.
+    private func fetchCovers(_ items: [QueueItem]? = nil) {
+        for item in items ?? state.queue where !item.artwork.isEmpty
+            && !coversAsked.contains(item.artwork)
+            && ArtworkLoader.shared.cachedImage(forArtwork: item.artwork) == nil {
+            let artwork = item.artwork
+            coversAsked.insert(artwork)
+            guard let url = URL(string: PlayerController.upgradedArtworkURL(artwork)) else { continue }
+            Task { [weak self] in
+                _ = await ArtworkLoader.shared.image(for: url)
+                self?.coversTried.insert(artwork)
+            }
+        }
+    }
+
+    /// Covers asked for that came back (a failed one too: no use waiting).
+    private var coversTried = Set<String>()
+    private var coversAsked = Set<String>()
+
+    private func endTrick() {
+        trick = nil
+        CratePerf.shared.finish()
+        if cardHidden { withAnimation(.easeOut(duration: 0.25)) { cardHidden = false } }
+    }
+
+    /// Shuffle switched (here or in the web player): at once, the records
+    /// on view lift out of the crate into the air and are riffled, on and
+    /// on, until YouTube Music's new order is in, then drop back into the
+    /// crate in it, one after another, the open record last (in the old
+    /// order if none comes in time).
+    func shuffleCrate() {
+        guard pull == .none, trick == nil else { return }
+        let view = onView(crateList, focus: focusIndex)
+        guard view.count > 1 else { return }
+        CratePerf.shared.event("shuffle: records lift")
+        let lifted = flightRecords(view)
+        let before = state.queue.map(\.key)
+        picture(flightPictures(lifted))
+        fetchCovers()
+        var flight = ShuffleFlight(lifted: lifted, open: view.firstIndex { $0.depth == 0 } ?? 0,
+                                   seed: .random(in: 1...UInt64.max))
+        let start = Date.now
+        trickTask?.cancel()
+        trick = TrickRun(trick: .shuffle(flight), start: start)
+        withAnimation(.easeOut(duration: 0.2)) { cardHidden = true }
+        CratePerf.shared.begin("shuffle: \(state.queue.count) in the queue, \(lifted.count) lifted",
+                               in: Self.deckView)
+        trickTask = Task { @MainActor [weak self] in
+            // In the air while YouTube Music's new order comes in.
+            while !Task.isCancelled {
+                guard let self else { return }
+                if self.state.queue.map(\.key) != before
+                    || Date.now.timeIntervalSince(start) >= ShuffleFlight.timeout { break }
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            guard let self, !Task.isCancelled else { return }
+            CratePerf.shared.mark(self.state.queue.map(\.key) != before ? "new order" : "no new order")
+            // Pictures of the records that will drop in, one every other
+            // frame (each once its cover is in, waiting a moment at most).
+            var waiting = self.flightPictures(self.landingOrder()).filter { !self.pictured($0) }
+            self.fetchCovers(waiting.map(\.item))
+            let latest = Date.now.addingTimeInterval(0.6)
+            while !waiting.isEmpty, !Task.isCancelled {
+                if let ready = waiting.firstIndex(where: { self.coverReady($0.item) })
+                    ?? (Date.now >= latest ? 0 : nil) {
+                    self.picture([waiting.remove(at: ready)])
+                }
+                try? await Task.sleep(for: .milliseconds(33))
+            }
+            guard !Task.isCancelled else { return }
+            let landing = self.landingOrder()
+            self.picture(self.flightPictures(landing))
+            CratePerf.shared.mark("drop")
+            flight.drop(landing, at: Date.now.timeIntervalSince(start))
+            self.trick = TrickRun(trick: .shuffle(flight), start: start)
+            let left = (flight.duration ?? 0) - Date.now.timeIntervalSince(start)
+            try? await Task.sleep(for: .seconds(max(left, 0)))
+            guard !Task.isCancelled else { return }
+            self.endTrick()
+        }
+    }
+
+    private func coverReady(_ item: QueueItem) -> Bool {
+        item.artwork.isEmpty || coversTried.contains(item.artwork)
+            || ArtworkLoader.shared.cachedImage(forArtwork: item.artwork) != nil
+    }
+
+    /// Repeat switched: all sends the crate round once; one flips to the
+    /// record spinning and clips the peg on it; off takes the peg off.
+    func repeatChanged(from old: PlayerState.RepeatMode, to mode: PlayerState.RepeatMode) {
+        CratePerf.shared.event("repeat: crate acts out \(mode.rawValue)")
+        guard pull == .none, !shuffling else {
+            pegWaiting = false
+            return
+        }
+        if old == .one { clipPeg(on: false) }
+        switch mode {
+        case .all:
+            break // the REPEAT tab draws its loop
+        case .one:
+            let onCurrent = crateList.indices.contains(focusIndex) && crateList[focusIndex].current
+            pegWaiting = true
+            if !onCurrent {
+                withAnimation(Self.flipAnimation) {
+                    focusKey = nil
+                    focusAtEnd = false
+                }
+            }
+            pegTask?.cancel()
+            pegTask = Task { @MainActor [weak self] in
+                if !onCurrent { try? await Task.sleep(for: .milliseconds(380)) }
+                guard let self, !Task.isCancelled else { return }
+                self.clipPeg(on: true)
+            }
+        case .off, .unavailable:
+            break
+        }
+    }
+
+    /// Repeat put right quietly (a press YouTube Music didn't take): the
+    /// peg just is where the real mode says, no peg on its way.
+    func repeatCorrected() {
+        pegTask?.cancel()
+        pegWaiting = false
+        pegClip = nil
+    }
+
+    private func clipPeg(on: Bool) {
+        pegWaiting = false
+        guard let current = crateList.first(where: \.current) else { return }
+        let clip = PegClip(key: current.key, on: on)
+        pegStart = .now
+        pegClip = clip
+        if trick == nil { CratePerf.shared.begin(on ? "repeat one: peg on" : "repeat off: peg off", in: Self.deckView) }
+        pegTask?.cancel()
+        pegTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(clip.duration))
+            guard let self, !Task.isCancelled else { return }
+            self.pegClip = nil
+            if self.trick == nil { CratePerf.shared.finish() }
+        }
+    }
+
+    /// Snapshot/debug: VINYL33_SNAPSHOT_TRICK = shuffle | loop | unloop | clip |
+    /// unclip, held VINYL33_SNAPSHOT_TRICK_TIME seconds in (a film sets
+    /// `debugClock` frame by frame). Shuffling, YouTube Music's new order
+    /// comes in 1.6 s in: the upcoming songs in a fixed shuffled order.
+    private func prepareDebugTricks() {
+        let env = ProcessInfo.processInfo.environment
+        guard let kind = env["VINYL33_SNAPSHOT_TRICK"] else { return }
+        let time = Self.debugClock ?? env["VINYL33_SNAPSHOT_TRICK_TIME"].flatMap(Double.init) ?? 0.5
+        debugTime = time
+        switch kind {
+        case "shuffle":
+            let original = Self.debugQueueBeforeShuffle ?? state.queue
+            Self.debugQueueBeforeShuffle = original
+            let current = max(original.firstIndex(where: \.current) ?? 0, 0)
+            // The records on view round the open one (as a real shuffle).
+            let open = Self.debugOpenBeforeShuffle ?? original.firstIndex { $0.key == focusKey } ?? current
+            Self.debugOpenBeforeShuffle = open
+            let view = onView(original, focus: open)
+            var flight = ShuffleFlight(lifted: flightRecords(view),
+                                       open: view.firstIndex { $0.depth == 0 } ?? 0, seed: 33)
+            var queue = original
+            var rest = Array(queue[(current + 1)...])
+            var generator = SeededGenerator(seed: 33)
+            rest.shuffle(using: &generator)
+            queue.replaceSubrange((current + 1)..., with: rest)
+            if state.queue != queue { state.queue = queue }
+            // The new order comes in while the hand riffles (at
+            // VINYL33_SNAPSHOT_ORDER_AT seconds; 1.6 by default).
+            flight.drop(landingOrder(), at: Self.debugOrderAt)
+            if time < flight.duration ?? 0 {
+                trick = TrickRun(trick: .shuffle(flight), start: .now)
+                cardHidden = true
+            }
+        case "loop", "unloop":
+            // The REPEAT tab's loop being drawn on / rubbed out.
+            let drawing = kind == "loop"
+            let span = drawing ? LoopPen.drawTime : LoopPen.rubTime
+            let u = min(max(time / span, 0), 1)
+            let eased = u < 0.5 ? 2 * u * u : 1 - pow(-2 * u + 2, 2) / 2
+            LoopPen.debugPose = drawing ? (eased, 0) : (1, eased)
+        case "clip", "unclip":
+            if let current = crateList.first(where: \.current) {
+                let clip = PegClip(key: current.key, on: kind == "clip")
+                if time < clip.duration { pegClip = clip }
+            }
+        default:
+            break
+        }
+    }
+
+    /// How long a trick's film runs (VINYL33_SNAPSHOT_FILM).
+    nonisolated static var debugOrderAt: Double {
+        ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_ORDER_AT"].flatMap(Double.init) ?? 1.6
+    }
+
+    nonisolated static func debugFilmLength(_ kind: String) -> Double {
+        switch kind {
+        case "shuffle": max(3.0, min(debugOrderAt, ShuffleFlight.timeout) + 1.8)
+        case "loop": 1.0
+        case "unloop": 0.75
+        case "clip": 1.1
+        default: 0.9
+        }
+    }
+
     // MARK: Scroll wheel / trackpad and keys
 
     func installMonitor() {
@@ -1060,6 +1598,10 @@ final class CrateModel {
         monitor = nil
         pullTask?.cancel()
         noticeTask?.cancel()
+        trickTask?.cancel()
+        pegTask?.cancel()
+        pressTask?.cancel()
+        CratePerf.shared.finish()
     }
 
     /// True when the crate used the event.
@@ -1122,5 +1664,14 @@ final class CrateModel {
             flip(by: dy > 0 ? 1 : -1) // mouse wheel: one notch, one record
         }
         return true
+    }
+}
+
+/// The deck redraws ~30 times a second (the platter turning) and builds
+/// the crate afresh each time; the crate follows its own state, so a
+/// rebuild with the same player and controller changes nothing.
+extension QueueCrateView: @MainActor Equatable {
+    static func == (lhs: QueueCrateView, rhs: QueueCrateView) -> Bool {
+        lhs.state === rhs.state && lhs.commands === rhs.commands
     }
 }

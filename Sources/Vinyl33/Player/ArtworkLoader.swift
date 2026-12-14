@@ -6,6 +6,14 @@ final class ArtworkLoader {
 
     private var cache: [URL: NSImage] = [:]
 
+    /// A queue song's cover if it's loaded already (no waiting).
+    func cachedImage(forArtwork artwork: String) -> NSImage? {
+        guard !artwork.isEmpty, let url = URL(string: PlayerController.upgradedArtworkURL(artwork)) else {
+            return nil
+        }
+        return cache[url]
+    }
+
     func image(for url: URL) async -> NSImage? {
         if let cached = cache[url] { return cached }
         let image: NSImage?
@@ -15,7 +23,7 @@ final class ArtworkLoader {
             image = await fetch(url)
         }
         guard let image else { return nil }
-        if cache.count > 80 { cache.removeAll() } // deck + crate + queue
+        if cache.count > 160 { cache.removeAll() } // deck + crate + queue (a radio is ~50)
         cache[url] = image
         return image
     }

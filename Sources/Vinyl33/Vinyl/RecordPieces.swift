@@ -29,6 +29,15 @@ struct SleeveFront: View {
 
     @State private var image: NSImage?
 
+    init(item: QueueItem, size: CGFloat, played: Bool = false, deckStyle: Bool = false) {
+        self.item = item
+        self.size = size
+        self.played = played
+        self.deckStyle = deckStyle
+        // A cover already loaded shows at once (no placeholder flash).
+        _image = State(initialValue: ArtworkLoader.shared.cachedImage(forArtwork: item.artwork))
+    }
+
     var body: some View {
         let corner: CGFloat = deckStyle ? 6 : 3
         return ZStack {

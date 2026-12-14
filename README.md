@@ -47,6 +47,22 @@ running underneath, so the music never stops.
   in crate…** (flip to a new spot and slot it in) or **Remove**. Play now
   dims the deck, draws the vinyl out of the sleeve while the song loads,
   then puts the record on the turntable.
+- **Shuffle & repeat**: two kraft divider cards stand at the back of the Up
+  next crate, **SHUFFLE** and **REPEAT**, their tabs showing the state on a
+  little stamp (on / off, all / one / off). Click a tab to press YouTube
+  Music's own shuffle or repeat; a change made in the web player shows here
+  too. A press shows at once (the tab and the animation don't wait for
+  YouTube Music; if it doesn't take the press, the tab is put right
+  quietly). Shuffle lifts the records on view out of the crate into a wide fan
+  in the air, a clear gap between every two covers, and riffles it, once
+  briskly and then slowly over and over, until YouTube Music's new order is
+  in, then drops the records straight back in that order one after another, the
+  open record last; turning repeat all on, a loop arrow (↻) is drawn round
+  the REPEAT tab's ALL stamp in silver paint pen, in one stroke behind a
+  small pen tip, stays while repeat all is on and is rubbed out when it's
+  turned off; repeat one
+  snaps a clothes peg onto the open record, and it springs off when repeat
+  one is turned off.
 - **Colored vinyl**: each record is pressed in a look taken from its
   cover's colours, picked per song from 17 real pressings (translucent,
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
@@ -144,6 +160,9 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 #   pen heart / tick mid-animation: --env VINYL33_SNAPSHOT_PEN=<drawn 0…1>,<rub 0…1>[,<pen lift 0…1>]
 #   pointer on the sleeve / on the heart: --env VINYL33_SNAPSHOT_HOVER=sleeve | sleeve-first | heart
 # other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+# crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
+# a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> (default 1.6)
+# live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
 ```
 
 ## Notes
