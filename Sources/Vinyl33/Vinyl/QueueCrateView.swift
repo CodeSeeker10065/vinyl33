@@ -174,10 +174,20 @@ struct QueueCrateView: View {
             commands.setQueueVisible(false)
         }
         // Switched here or in the web player: the crate acts it out.
+        // (A press YouTube Music didn't take is put right quietly.)
         .onChange(of: state.shuffleMode) { old, new in
+            if state.quietShuffleChange {
+                state.quietShuffleChange = false
+                return
+            }
             if old != .unavailable, new != .unavailable, old != new { model.shuffleCrate() }
         }
         .onChange(of: state.repeatMode) { old, new in
+            if state.quietRepeatChange {
+                state.quietRepeatChange = false
+                model.repeatCorrected()
+                return
+            }
             if old != .unavailable, new != .unavailable, old != new { model.repeatChanged(from: old, to: new) }
         }
     }
@@ -924,9 +934,7 @@ final class CrateModel {
     /// drawn by it, as pictures.
     struct TrickRun {
         enum Trick {
-            /// Shuffled: the crate as it was, held still until the new order is in.
-            case hold([TrickRecord])
-            case shuffle(CrateRiffle)
+            case shuffle(ShuffleFlight)
             case loop(CrateLoop)
         }
 
@@ -935,8 +943,7 @@ final class CrateModel {
 
         func records(at time: Double) -> [TrickRecord] {
             switch trick {
-            case .hold(let records): records
-            case .shuffle(let riffle): riffle.records(at: time)
+            case .shuffle(let flight): flight.records(at: time)
             case .loop(let loop): loop.records(at: time)
             }
         }
@@ -952,12 +959,9 @@ final class CrateModel {
     /// The open record's title card steps aside while the crate is shuffled.
     private(set) var cardHidden = false
 
-    /// The crate is being shuffled (held, then flipped through).
+    /// Records are up in the air, being shuffled.
     var shuffling: Bool {
-        switch trick?.trick {
-        case .hold, .shuffle: true
-        default: false
-        }
+        if case .shuffle = trick?.trick { true } else { false }
     }
     private(set) var hoveredDivider: CrateDivider?
     private(set) var pressedDivider: CrateDivider?
@@ -1296,7 +1300,7 @@ final class CrateModel {
             hoveredDivider = divider
             // About to shuffle, maybe: picture the records on view now.
             if divider == .shuffle, trick == nil, pull == .none {
-                picture(held(crateList, focus: focusIndex).pictures)
+                picture(flightPictures(flightRecords(onView(crateList, focus: focusIndex))))
             }
         } else if hoveredDivider == divider {
             hoveredDivider = nil
@@ -1330,21 +1334,38 @@ final class CrateModel {
         state.queue.firstIndex { $0.key == item.key }.map { $0 < state.queueCurrentIndex } ?? false
     }
 
-    /// The records on view as they rest now, held still (each by its depth,
-    /// as the flip through names them), and the pictures that takes.
-    private func held(_ list: [QueueItem], focus: Int)
-        -> (records: [TrickRecord], pictures: [(item: QueueItem, played: Bool, front: Bool, back: Bool)]) {
-        var records: [TrickRecord] = [], pictures: [(item: QueueItem, played: Bool, front: Bool, back: Bool)] = []
-        for index in list.indices {
+    /// The records on view, by depth (0 = the open one), as they rest now.
+    private func onView(_ list: [QueueItem], focus: Int) -> [(item: QueueItem, depth: Int)] {
+        list.indices.compactMap { index in
             let depth = index - focus
-            let slot = QueueCrateView.slot(depth: depth)
-            guard !slot.hidden else { continue }
-            let played = isPlayed(list[index])
-            records.append(TrickRecord(item: list[index], pose: slot.pose, z: slot.z, opacity: slot.opacity,
-                                       brightness: slot.brightness, played: played, key: "crate\(depth)"))
-            pictures.append((list[index], played, depth >= 0, depth < 0))
+            return QueueCrateView.slot(depth: depth).hidden ? nil : (list[index], depth)
         }
-        return (records, pictures)
+    }
+
+    private func flightRecords(_ entries: [(item: QueueItem, depth: Int)]) -> [ShuffleFlight.Record] {
+        entries.map {
+            ShuffleFlight.Record(item: $0.item, slot: QueueCrateView.slot(depth: $0.depth),
+                                 played: isPlayed($0.item))
+        }
+    }
+
+    /// The order the records on view drop back in: the back of the crate
+    /// first, then the ones tipped toward you, the open record last.
+    private func landingOrder() -> [ShuffleFlight.Record] {
+        let entries = onView(crateList, focus: focusIndex).sorted { a, b in
+            func key(_ depth: Int) -> (Int, Int) {
+                depth > 0 ? (0, -depth) : depth < 0 ? (1, depth) : (2, 0)
+            }
+            return key(a.depth) < key(b.depth)
+        }
+        return flightRecords(entries)
+    }
+
+    /// The pictures a shuffle shows of these records: the front up in the
+    /// air, and the back too of one resting tipped toward you.
+    private func flightPictures(_ records: [ShuffleFlight.Record])
+        -> [(item: QueueItem, played: Bool, front: Bool, back: Bool)] {
+        records.map { ($0.item, $0.played, true, $0.slot.pose.tilt < 0) }
     }
 
     /// Pictures of these records, the sides a trick will show.
@@ -1360,25 +1381,6 @@ final class CrateModel {
     private func pictured(_ entry: (item: QueueItem, played: Bool, front: Bool, back: Bool)) -> Bool {
         (!entry.front || snapshots.has(entry.item, size: recordSize, back: false, played: entry.played))
             && (!entry.back || snapshots.has(entry.item, size: recordSize, back: true, played: entry.played))
-    }
-
-    /// The flip through from one order to the next: every depth it can show,
-    /// with the song there before and after.
-    private func makeRiffle(from old: [QueueItem], focus oldFocus: Int, oldPlayed: (QueueItem) -> Bool,
-                            to new: [QueueItem], focus newFocus: Int) -> CrateRiffle? {
-        guard old.indices.contains(oldFocus) else { return nil }
-        let steps = min(QueueCrateView.depthBehind, old.count - oldFocus)
-        var records: [(depth: Int, old: QueueItem, new: QueueItem, oldPlayed: Bool, newPlayed: Bool)] = []
-        for index in old.indices {
-            let depth = index - oldFocus
-            guard (0...steps).contains(where: { !QueueCrateView.slot(depth: depth - $0).hidden }) else { continue }
-            let before = old[index]
-            let after = new.indices.contains(newFocus + depth) ? new[newFocus + depth] : before
-            records.append((depth, before, after, oldPlayed(before), isPlayed(after)))
-        }
-        let camera = CrateCamera(size: max(recordSize, 1), center: .zero)
-        return CrateRiffle(records: records, steps: steps, slot: QueueCrateView.slot(depth:),
-                           facesFront: camera.facesFront)
     }
 
     /// Covers for the whole queue: any of it may come into view shuffled.
@@ -1406,54 +1408,58 @@ final class CrateModel {
         if cardHidden { withAnimation(.easeOut(duration: 0.25)) { cardHidden = false } }
     }
 
-    /// Shuffle switched (here or in the web player): the crate holds still
-    /// until YouTube Music's new order is in, then is flipped through once,
-    /// each record taking its new song as it tips forward.
+    /// Shuffle switched (here or in the web player): at once, the records
+    /// on view lift out of the crate into the air and are riffled once; they
+    /// hover until YouTube Music's new order is in, then drop back into the
+    /// crate in it, one after another, the open record last (in the old
+    /// order if none comes in time).
     func shuffleCrate() {
         guard pull == .none, trick == nil else { return }
-        let oldList = crateList, oldFocus = focusIndex
-        guard oldList.indices.contains(oldFocus), oldList.count > 1 else { return }
+        let view = onView(crateList, focus: focusIndex)
+        guard view.count > 1 else { return }
+        CratePerf.shared.event("shuffle: records lift")
+        let lifted = flightRecords(view)
         let before = state.queue.map(\.key)
-        let played = Set(oldList.filter(isPlayed).map(\.key))
-        let hold = held(oldList, focus: oldFocus)
-        picture(hold.pictures)
+        picture(flightPictures(lifted))
         fetchCovers()
+        var flight = ShuffleFlight(lifted: lifted, open: view.firstIndex { $0.depth == 0 } ?? 0,
+                                   seed: .random(in: 1...UInt64.max))
         let start = Date.now
         trickTask?.cancel()
-        trick = TrickRun(trick: .hold(hold.records), start: start)
+        trick = TrickRun(trick: .shuffle(flight), start: start)
         withAnimation(.easeOut(duration: 0.2)) { cardHidden = true }
-        CratePerf.shared.begin("shuffle: \(state.queue.count) in the queue", in: Self.deckView)
+        CratePerf.shared.begin("shuffle: \(state.queue.count) in the queue, \(lifted.count) lifted",
+                               in: Self.deckView)
         trickTask = Task { @MainActor [weak self] in
-            // Held while YouTube Music's new order comes in.
+            // In the air while YouTube Music's new order comes in.
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.state.queue.map(\.key) != before || Date.now.timeIntervalSince(start) >= 2.6 { break }
+                if self.state.queue.map(\.key) != before
+                    || Date.now.timeIntervalSince(start) >= ShuffleFlight.timeout { break }
                 try? await Task.sleep(for: .milliseconds(40))
             }
             guard let self, !Task.isCancelled else { return }
-            CratePerf.shared.mark("new order")
-            guard let riffle = self.makeRiffle(from: oldList, focus: oldFocus,
-                                               oldPlayed: { played.contains($0.key) },
-                                               to: self.crateList, focus: self.focusIndex) else {
-                self.endTrick()
-                return
-            }
-            // Pictures of what it will show, one a frame (each once its
-            // cover is in, waiting a moment at most).
-            var waiting = riffle.pictures(slot: QueueCrateView.slot(depth:)).filter { !self.pictured($0) }
+            CratePerf.shared.mark(self.state.queue.map(\.key) != before ? "new order" : "no new order")
+            // Pictures of the records that will drop in, one every other
+            // frame (each once its cover is in, waiting a moment at most).
+            var waiting = self.flightPictures(self.landingOrder()).filter { !self.pictured($0) }
             self.fetchCovers(waiting.map(\.item))
-            let latest = Date.now.addingTimeInterval(0.8)
+            let latest = Date.now.addingTimeInterval(0.6)
             while !waiting.isEmpty, !Task.isCancelled {
-                let late = Date.now >= latest
-                if let ready = waiting.firstIndex(where: { self.coverReady($0.item) }) ?? (late ? 0 : nil) {
+                if let ready = waiting.firstIndex(where: { self.coverReady($0.item) })
+                    ?? (Date.now >= latest ? 0 : nil) {
                     self.picture([waiting.remove(at: ready)])
                 }
-                try? await Task.sleep(for: .milliseconds(16))
+                try? await Task.sleep(for: .milliseconds(33))
             }
             guard !Task.isCancelled else { return }
-            CratePerf.shared.mark("flip")
-            self.trick = TrickRun(trick: .shuffle(riffle), start: .now)
-            try? await Task.sleep(for: .seconds(riffle.duration))
+            let landing = self.landingOrder()
+            self.picture(self.flightPictures(landing))
+            CratePerf.shared.mark("drop")
+            flight.drop(landing, at: Date.now.timeIntervalSince(start))
+            self.trick = TrickRun(trick: .shuffle(flight), start: start)
+            let left = (flight.duration ?? 0) - Date.now.timeIntervalSince(start)
+            try? await Task.sleep(for: .seconds(max(left, 0)))
             guard !Task.isCancelled else { return }
             self.endTrick()
         }
@@ -1467,6 +1473,7 @@ final class CrateModel {
     /// Repeat switched: all sends the crate round once; one flips to the
     /// record spinning and clips the peg on it; off takes the peg off.
     func repeatChanged(from old: PlayerState.RepeatMode, to mode: PlayerState.RepeatMode) {
+        CratePerf.shared.event("repeat: crate acts out \(mode.rawValue)")
         guard pull == .none, !shuffling else {
             pegWaiting = false
             return
@@ -1493,6 +1500,14 @@ final class CrateModel {
         case .off, .unavailable:
             break
         }
+    }
+
+    /// Repeat put right quietly (a press YouTube Music didn't take): the
+    /// peg just is where the real mode says, no peg on its way.
+    func repeatCorrected() {
+        pegTask?.cancel()
+        pegWaiting = false
+        pegClip = nil
     }
 
     private func clipPeg(on: Bool) {
@@ -1547,7 +1562,7 @@ final class CrateModel {
     /// Snapshot/debug: VINYL33_SNAPSHOT_TRICK = shuffle | round | clip |
     /// unclip, held VINYL33_SNAPSHOT_TRICK_TIME seconds in (a film sets
     /// `debugClock` frame by frame). Shuffling, YouTube Music's new order
-    /// comes in 0.7 s in: the upcoming songs in a fixed shuffled order.
+    /// comes in 1.6 s in: the upcoming songs in a fixed shuffled order.
     private func prepareDebugTricks() {
         let env = ProcessInfo.processInfo.environment
         guard let kind = env["VINYL33_SNAPSHOT_TRICK"] else { return }
@@ -1558,16 +1573,19 @@ final class CrateModel {
             let original = Self.debugQueueBeforeShuffle ?? state.queue
             Self.debugQueueBeforeShuffle = original
             let current = max(original.firstIndex(where: \.current) ?? 0, 0)
-            let played = Set(original[..<current].map(\.key))
+            let view = onView(original, focus: current)
+            var flight = ShuffleFlight(lifted: flightRecords(view),
+                                       open: view.firstIndex { $0.depth == 0 } ?? 0, seed: 33)
             var queue = original
             var rest = Array(queue[(current + 1)...])
             var generator = SeededGenerator(seed: 33)
             rest.shuffle(using: &generator)
             queue.replaceSubrange((current + 1)..., with: rest)
             if state.queue != queue { state.queue = queue }
-            if let riffle = makeRiffle(from: original, focus: current, oldPlayed: { played.contains($0.key) },
-                                       to: crateList, focus: focusIndex), time < riffle.duration {
-                trick = TrickRun(trick: .shuffle(riffle), start: .now)
+            // The new order comes in while the hand hovers.
+            flight.drop(landingOrder(), at: 1.6)
+            if time < flight.duration ?? 0 {
+                trick = TrickRun(trick: .shuffle(flight), start: .now)
                 cardHidden = true
             }
         case "round":
@@ -1587,7 +1605,7 @@ final class CrateModel {
     /// How long a trick's film runs (VINYL33_SNAPSHOT_FILM).
     nonisolated static func debugFilmLength(_ kind: String) -> Double {
         switch kind {
-        case "shuffle": 1.4
+        case "shuffle": 3.0
         case "round": 2.8
         case "clip": 1.1
         default: 0.9

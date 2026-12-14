@@ -243,7 +243,8 @@ final class PlayerController {
         let before = state.queue.map(\.key)
         shuffleTask = Task { [bridge, weak self] in
             let done = await bridge.setShuffle(target)
-            if !done { self?.shuffleHold = nil } // the next poll puts it right
+            // Not taken: the next poll puts it right, quietly.
+            if !done { self?.shuffleHold = self?.shuffleHold.map { ($0.mode, .now) } }
             // The queue reorders: give YTM a moment, then read it again
             // (the crate's records wait in the air for the new order, so
             // keep reading a little while until it shows).
@@ -268,7 +269,7 @@ final class PlayerController {
         repeatTask?.cancel()
         repeatTask = Task { [bridge, weak self] in
             let done = await bridge.setRepeat(target)
-            if !done { self?.repeatHold = nil }
+            if !done { self?.repeatHold = self?.repeatHold.map { ($0.mode, .now) } }
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             await self?.tick()
@@ -276,20 +277,30 @@ final class PlayerController {
     }
 
     /// The polled shuffle and repeat, unless a press is still on its way.
+    /// A press is shown at once; if YouTube Music never takes it, the poll
+    /// puts it right quietly.
     private func applyModes(_ snapshot: TrackSnapshot) {
         let shuffle = PlayerState.ShuffleMode(rawValue: snapshot.shuffle ?? "") ?? .unavailable
         if let hold = shuffleHold, Date.now < hold.until, shuffle != hold.mode {
             state.shuffleMode = hold.mode
         } else {
+            let missed = shuffleHold.map { shuffle != $0.mode } ?? false
             shuffleHold = nil
-            if state.shuffleMode != shuffle { state.shuffleMode = shuffle }
+            if state.shuffleMode != shuffle {
+                state.quietShuffleChange = missed
+                state.shuffleMode = shuffle
+            }
         }
         let repeatMode = PlayerState.RepeatMode(rawValue: snapshot.repeatMode ?? "") ?? .unavailable
         if let hold = repeatHold, Date.now < hold.until, repeatMode != hold.mode {
             state.repeatMode = hold.mode
         } else {
+            let missed = repeatHold.map { repeatMode != $0.mode } ?? false
             repeatHold = nil
-            if state.repeatMode != repeatMode { state.repeatMode = repeatMode }
+            if state.repeatMode != repeatMode {
+                state.quietRepeatChange = missed
+                state.repeatMode = repeatMode
+            }
         }
     }
 

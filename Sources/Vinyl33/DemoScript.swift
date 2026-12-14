@@ -33,8 +33,10 @@ enum DemoScript {
                 case "crate":
                     NotificationCenter.default.post(name: .vinyl33DemoOpenCrate, object: nil)
                 case "shuffle":
+                    CratePerf.shared.event("press shuffle")
                     controller.toggleShuffle()
                 case "repeat":
+                    CratePerf.shared.event("press repeat")
                     controller.cycleRepeat()
                 case "quit":
                     NSApp.terminate(nil)

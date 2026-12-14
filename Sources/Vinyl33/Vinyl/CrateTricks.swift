@@ -8,9 +8,11 @@ import SwiftUI
 // flat pictures (rendered once) moved only by their projection: no record
 // is laid out or redrawn frame by frame.
 //
-// · Shuffle: once YouTube Music's new order is in, the crate is flipped
-//   through once, fast, front to back; each record takes its new song while
-//   its back is to you, so the new order shows as they swing back up.
+// · Shuffle: the moment it's pressed, the records on view lift up out of
+//   the crate and fan out in the air like a hand of cards, are riffled once
+//   and held (swaying a little) until YouTube Music's new order is in, then
+//   drop back into the crate in that order one after another, the back
+//   first, the open record last.
 // · Repeat all: the crate is thumbed through, record after record tipping
 //   forward, then all swing back up to where you were: round once. The
 //   REPEAT tab pops up and its arrows turn a full circle.
@@ -38,9 +40,7 @@ struct TrickRecord: Identifiable {
     var opacity: Double = 1
     var brightness: Double = -0.001
     var played = false
-    /// Identity when the record changes song mid-trick (else the song's).
-    var key: String?
-    var id: String { key ?? item.key }
+    var id: String { item.key }
 }
 
 enum Ease {
@@ -57,79 +57,225 @@ enum Ease {
 
 func mixValue(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
 
-// MARK: - Shuffle: one quick flip through the crate
-
-/// The crate thumbed through once, fast, front to back (the repeat-all
-/// motion, quicker): each record tips forward, and while its back is to you
-/// it becomes the song YouTube Music's new order puts there, so the new
-/// order shows record by record as they swing back up, the open one last.
-struct CrateRiffle {
-    struct Swap {
-        let old: QueueItem
-        let new: QueueItem
-        let oldPlayed: Bool
-        let newPlayed: Bool
-        /// When the record shows the new song (0: from the start, as it
-        /// was out of sight or showing its back already).
-        let at: Double
+extension RecordPose {
+    static func mix(_ a: RecordPose, _ b: RecordPose, _ t: Double) -> RecordPose {
+        a + (b - a).scaled(t)
     }
 
-    let loop: CrateLoop
-    let swaps: [Swap]
-    let depths: [Int]
-    var duration: Double { loop.duration }
+    /// A curve from `a` to `b` pulled toward `c` (leaves heading for c).
+    static func bezier(_ a: RecordPose, _ c: RecordPose, _ b: RecordPose, _ t: Double) -> RecordPose {
+        mix(mix(a, c, t), mix(c, b, t), t)
+    }
+}
 
-    static let shape = CrateLoop.Shape(lead: 0.03, step: 0.05, hold: 0.1, backGap: 0.028, settle: 0.5,
-                                       flip: Spring(response: 0.3, dampingRatio: 0.86),
-                                       back: Spring(response: 0.36, dampingRatio: 0.78))
+// MARK: - Shuffle: up in the air, riffled once, dropped back in
 
-    /// `old`/`new`: the song at each depth before and after (by depth from
-    /// the open record), every depth the thumbing can show.
-    init(records: [(depth: Int, old: QueueItem, new: QueueItem, oldPlayed: Bool, newPlayed: Bool)],
-         steps: Int, slot: (Int) -> CrateSlot, facesFront: (RecordPose) -> Bool) {
-        let loop = CrateLoop(items: records.map { ($0.old, $0.depth, $0.oldPlayed) }, steps: steps,
-                             slot: slot, shape: Self.shape)
-        self.loop = loop
-        depths = records.map(\.depth)
-        swaps = zip(records, loop.records).map { entry, record in
-            var at = 0.0
-            if entry.depth >= 0, !slot(entry.depth).hidden, entry.old.key != entry.new.key {
-                // The moment its back turns to you, tipping past upright.
-                let tipped = Self.shape.lead + Self.shape.step * Double(entry.depth)
-                at = tipped + 0.1
-                var t = tipped
-                while t < tipped + 0.6 {
-                    let pose = SpringMove.follow(from: record.start, moves: record.moves, at: t).pose
-                    if !facesFront(pose) { at = t; break }
-                    t += 1.0 / 240
-                }
+/// The records on view lift out of the crate the moment shuffle is pressed
+/// and fan out in the air like a hand of cards; the hand is riffled once
+/// and held, swaying a little, until YouTube Music's new order is in; then
+/// the records drop back into the crate in that order one after another,
+/// the back first and the open record last.
+struct ShuffleFlight {
+    struct Record {
+        let item: QueueItem
+        let slot: CrateSlot
+        let played: Bool
+    }
+
+    /// The records lifted, front to back as they stood.
+    let lifted: [Record]
+    /// The open record, in `lifted`.
+    let open: Int
+    /// The hand before and after the riffle, back card first (indices into
+    /// `lifted`), and the cards the riffle carried over.
+    private let fanBefore: [Int]
+    private let fanAfter: [Int]
+    private let carried: Set<Int>
+    /// When the records start dropping back in (nil: still in the air).
+    private(set) var dropAt: Double?
+    /// The records on view in the new order, in the order they drop back
+    /// in: the back of the crate first, the open record last.
+    private(set) var landing: [Record] = []
+
+    // Timeline (seconds).
+    static let fanAt = 0.62      // up out of the crate and fanned
+    static let pass = 0.6        // the riffle
+    static var riffled: Double { fanAt + pass }
+    /// No new order by then: back into the crate as they were.
+    static let timeout = 4.0
+    static let landGap = 0.09    // between records dropping in
+    static let landTime = 0.52   // one record's drop
+
+    init(lifted: [Record], open: Int, seed: UInt64) {
+        self.lifted = lifted
+        self.open = open
+        let n = lifted.count
+        // As lifted: the crate's front record on top of the hand.
+        let fan = Array((0..<n).reversed())
+        var generator = SeededGenerator(seed: seed)
+        let riffle = Self.riffle(fan, using: &generator)
+        fanBefore = fan
+        fanAfter = riffle.fan
+        carried = riffle.carried
+    }
+
+    /// A riffle: cut the hand, and drop the two halves into one another (as
+    /// cards fall from two thumbs), keeping each half's own order.
+    private static func riffle(_ fan: [Int], using generator: inout SeededGenerator)
+        -> (fan: [Int], carried: Set<Int>) {
+        let n = fan.count
+        guard n > 2 else { return (fan.reversed(), Set(fan.suffix(1))) }
+        for _ in 0..<6 {
+            let cut = min(max(n / 2 + Int.random(in: -1...1, using: &generator), 1), n - 1)
+            var left = Array(fan[..<cut]), right = Array(fan[cut...])
+            var out: [Int] = []
+            while !left.isEmpty || !right.isEmpty {
+                let takeLeft = right.isEmpty
+                    || (!left.isEmpty && Int.random(in: 0..<(left.count + right.count),
+                                                    using: &generator) < left.count)
+                out.append(takeLeft ? left.removeFirst() : right.removeFirst())
             }
-            return Swap(old: entry.old, new: entry.new, oldPlayed: entry.oldPlayed,
-                        newPlayed: entry.newPlayed, at: at)
+            if out != fan { return (out, Set(fan[cut...])) }
         }
+        return (fan.reversed(), Set(fan))
     }
 
+    /// When the last record has settled (once it's dropping).
+    var duration: Double? {
+        dropAt.map { $0 + Self.landGap * Double(max(landing.count - 1, 0)) + Self.landTime }
+    }
+
+    /// The order is known at `time` (the new one, or the old one if none
+    /// came): drop the records back in, once the riffle is done.
+    mutating func drop(_ records: [Record], at time: Double) {
+        dropAt = max(time + 0.02, Self.riffled + 0.08)
+        landing = records
+    }
+
+    // MARK: Poses
+
+    /// Card `rank` (0 = the back) of a hand of `count`, held up over the bin
+    /// facing you, pivoting a little below the cards' feet.
+    static func fanPose(rank: Int, count: Int) -> RecordPose {
+        let n = max(count, 1)
+        // The front card nearly upright, the hand spread out to its left.
+        let spread = min(9 * Double(n - 1), 60)
+        let angle = n > 1 ? 10 - spread + spread * Double(rank) / Double(n - 1) : 6
+        let a = angle * .pi / 180
+        let pivot = 0.42
+        return RecordPose(x: 0.16 + sin(a) * pivot, y: 0.30 - (1 - cos(a)) * pivot,
+                          z: 0.40 + 0.022 * Double(rank), tilt: 36, turn: 10, spin: angle, scale: 0.9)
+    }
+
+    /// Down at the back of the crate, out of sight (where records that left
+    /// the view go, and records new to it come up from).
+    static func backPose(near pose: RecordPose) -> RecordPose {
+        RecordPose(x: pose.x * 0.6, y: 0.04, z: -0.36, tilt: CrateDivider.lean, turn: 0, spin: 0, scale: 0.96)
+    }
+
+    private static func airZ(_ pose: RecordPose) -> Double { 110 + pose.z * 40 }
+
+    /// Every record in the trick `time` seconds in.
     func records(at time: Double) -> [TrickRecord] {
-        zip(loop.records(at: time), zip(swaps, depths)).map { record, swapDepth in
-            let (swap, depth) = swapDepth
-            let swapped = time >= swap.at
-            return TrickRecord(item: swapped ? swap.new : swap.old, pose: record.pose, z: record.z,
-                               opacity: record.opacity, brightness: record.brightness,
-                               played: swapped ? swap.newPlayed : swap.oldPlayed, key: "crate\(depth)")
+        if let dropAt, time >= dropAt { return dropRecords(at: time, from: dropAt) }
+        return lifted.indices.map { i in
+            let record = lifted[i]
+            if time < Self.fanAt {
+                let lift = liftPose(i, at: time)
+                return TrickRecord(item: record.item, pose: lift.pose,
+                                   z: lift.u < 0.12 ? record.slot.z : Self.airZ(lift.pose),
+                                   brightness: mixValue(record.slot.brightness, -0.001, Ease.clamp(lift.u * 2.5)),
+                                   played: record.played)
+            }
+            let pose = airPose(i, at: time)
+            return TrickRecord(item: record.item, pose: pose, z: Self.airZ(pose), played: record.played)
         }
     }
 
-    /// The pictures it shows: each song, the sides it can be seen from.
-    func pictures(slot: (Int) -> CrateSlot) -> [(item: QueueItem, played: Bool, front: Bool, back: Bool)] {
-        let steps = loop.steps
-        return zip(swaps, depths).flatMap { swap, depth in
-            let seen = (0...steps).map { depth - $0 }.filter { !slot($0).hidden }
-            let front = seen.contains { $0 >= 0 }, back = seen.contains { $0 < 0 }
-            var out: [(item: QueueItem, played: Bool, front: Bool, back: Bool)] = []
-            if swap.at > 0 { out.append((swap.old, swap.oldPlayed, front, false)) }
-            out.append((swap.new, swap.newPlayed, front, back))
-            return out
+    /// Up out of the crate (straight up first), then out into the hand.
+    private func liftPose(_ i: Int, at time: Double) -> (pose: RecordPose, u: Double) {
+        let start = lifted[i].slot.pose
+        let fan = Self.fanPose(rank: fanBefore.firstIndex(of: i) ?? 0, count: lifted.count)
+        // The open record first, then outwards from it.
+        let delay = 0.03 * Double(abs(i - open))
+        let u = Ease.inOut((time - delay) / (Self.fanAt - delay))
+        var up = start
+        up.y += 0.62
+        up.z = start.z * 0.4 + 0.18
+        up.tilt = start.tilt * 0.35 + 18
+        up.turn = 4
+        return (RecordPose.bezier(start, up, fan, u), u)
+    }
+
+    /// In the hand: riffled once (the cards carried over arc up and over
+    /// into the gaps), then held, swaying gently while it waits.
+    private func airPose(_ i: Int, at time: Double) -> RecordPose {
+        let n = lifted.count
+        let from = fanBefore.firstIndex(of: i) ?? 0
+        let to = fanAfter.firstIndex(of: i) ?? 0
+        let travel = Self.pass * 0.78
+        let delay = (Self.pass - travel) * (n > 1 ? Double(to) / Double(n - 1) : 0)
+        let u = Ease.clamp((time - Self.fanAt - delay) / travel)
+        var pose = RecordPose.mix(Self.fanPose(rank: from, count: n), Self.fanPose(rank: to, count: n),
+                                  Ease.inOut(u))
+        let over = carried.contains(i)
+        let arc = Ease.bump(u)
+        pose.y += (over ? 0.16 : 0.025) * arc
+        pose.z += (over ? 0.22 : 0.0) * arc
+        pose.tilt -= (over ? 8 : 2) * arc
+        pose.spin += (over ? 4 : 0) * arc
+        let held = time - Self.riffled
+        if held > 0 {
+            let sway = Ease.clamp(held / 0.8)
+            let phase = 2 * .pi * held / 1.9 + Double(to) * 0.4
+            pose.y += 0.014 * sway * sin(phase)
+            pose.spin += 1.4 * sway * sin(phase + 1.1)
         }
+        return pose
+    }
+
+    /// Back into the crate one after another, each from where it hangs in
+    /// the hand (records new to the view come up from the back of the bin;
+    /// lifted ones no longer on view go down it).
+    private func dropRecords(at time: Double, from dropAt: Double) -> [TrickRecord] {
+        var out: [TrickRecord] = []
+        let landingKeys = Set(landing.map(\.item.key))
+        for i in lifted.indices where !landingKeys.contains(lifted[i].item.key) {
+            let from = airPose(i, at: dropAt)
+            let u = Ease.inOut((time - dropAt) / 0.5)
+            var lift = from
+            lift.y += 0.15
+            lift.z -= 0.15
+            let pose = RecordPose.bezier(from, lift, Self.backPose(near: from), u)
+            out.append(TrickRecord(item: lifted[i].item, pose: pose, z: Self.airZ(pose) - 20,
+                                   opacity: 1 - Ease.inOut((u - 0.2) / 0.7), played: lifted[i].played))
+        }
+        for (j, record) in landing.enumerated() {
+            let at = dropAt + Self.landGap * Double(j)
+            let i = lifted.firstIndex { $0.item.key == record.item.key }
+            let source = i.map { airPose($0, at: min(time, at)) } ?? Self.backPose(near: record.slot.pose)
+            guard time >= at else {
+                out.append(TrickRecord(item: record.item, pose: source, z: Self.airZ(source),
+                                       opacity: i == nil ? 0 : 1, played: record.played))
+                continue
+            }
+            let p = Ease.clamp((time - at) / Self.landTime)
+            let e = Ease.inOut(p)
+            let target = record.slot.pose
+            var over = target
+            over.y = max(source.y, target.y) + 0.32
+            over.z = (source.z + target.z) / 2
+            over.spin = 0
+            var pose = RecordPose.bezier(source, over, target, e)
+            // A little settle as it lands.
+            pose.y -= 0.016 * Ease.bump((p - 0.8) / 0.2)
+            out.append(TrickRecord(item: record.item, pose: pose,
+                                   z: e < 0.6 ? Self.airZ(pose) : record.slot.z,
+                                   opacity: i == nil ? Ease.inOut(p / 0.4) : 1,
+                                   brightness: mixValue(-0.001, record.slot.brightness, Ease.clamp((e - 0.5) / 0.5)),
+                                   played: record.played))
+        }
+        return out
     }
 }
 
@@ -414,6 +560,15 @@ final class CratePerf: NSObject {
         marks.append(String(format: "%@ %.2fs", what, CACurrentMediaTime() - first))
     }
 
+    /// A moment logged at once, with the time of day (e.g. a press, and the
+    /// trick it starts), to see how long one takes to answer the other.
+    func event(_ what: String) {
+        guard enabled else { return }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        append("\(formatter.string(from: .now)) \(what)\n")
+    }
+
     func note(snapshotMs: Double) {
         guard enabled else { return }
         snapshots.append(snapshotMs)
@@ -423,7 +578,7 @@ final class CratePerf: NSObject {
         guard let link else { return }
         link.invalidate()
         self.link = nil
-        guard let path, stamps.count > 2 else { return }
+        guard stamps.count > 2 else { return }
         let gaps = zip(stamps.dropFirst(), stamps).map { ($0 - $1) * 1000 }
         let sorted = gaps.sorted()
         let frame = sorted[sorted.count / 2]
@@ -434,6 +589,11 @@ final class CratePerf: NSObject {
         let line = String(format: "%@: %.2fs, %d frames, %.1f fps, median %.2f ms, worst %.1f ms, dropped %d; %d pictures, %.1f ms total, worst %.1f ms; crate view worked out %d times; long frames at %@; %@\n",
                           label, total, gaps.count, Double(gaps.count) / total, frame, sorted.last ?? 0,
                           dropped, snapshots.count, snapshots.reduce(0, +), snapshots.max() ?? 0, bodies, long, marks.joined(separator: ", "))
+        append(line)
+    }
+
+    private func append(_ line: String) {
+        guard let path else { return }
         if let handle = FileHandle(forWritingAtPath: path) {
             handle.seekToEndOfFile()
             handle.write(Data(line.utf8))

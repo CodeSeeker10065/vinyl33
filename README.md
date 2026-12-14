@@ -51,11 +51,15 @@ running underneath, so the music never stops.
   next crate, **SHUFFLE** and **REPEAT**, their tabs showing the state on a
   little stamp (on / off, all / one / off). Click a tab to press YouTube
   Music's own shuffle or repeat; a change made in the web player shows here
-  too. Shuffle flips through the crate once, fast, front to back, each
-  record coming back up as the song YouTube Music's new order puts there;
-  repeat all thumbs through the crate and swings it back (round once) while
-  the REPEAT tab's arrows turn; repeat one snaps a clothes peg onto the open
-  record, and it springs off when repeat one is turned off.
+  too. A press shows at once (the tab and the animation don't wait for
+  YouTube Music; if it doesn't take the press, the tab is put right
+  quietly). Shuffle lifts the records on view out of the crate into a fan in
+  the air, riffles it once, holds it swaying until YouTube Music's new order
+  is in, then drops the records back in that order one after another, the
+  open record last; repeat all thumbs through the crate and swings it back
+  (round once) while the REPEAT tab's arrows turn; repeat one snaps a
+  clothes peg onto the open record, and it springs off when repeat one is
+  turned off.
 - **Colored vinyl**: each record is pressed in a look taken from its
   cover's colours, picked per song from 17 real pressings (translucent,
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,

@@ -68,6 +68,10 @@ final class PlayerState {
 
     var shuffleMode: ShuffleMode = .unavailable
     var repeatMode: RepeatMode = .unavailable
+    /// The change about to come in puts a press right that YouTube Music
+    /// didn't take: shown quietly (the crate doesn't act it out).
+    @ObservationIgnored var quietShuffleChange = false
+    @ObservationIgnored var quietRepeatChange = false
 
     var hasTrack: Bool { !title.isEmpty }
 
