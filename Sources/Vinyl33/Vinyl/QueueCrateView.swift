@@ -1396,10 +1396,10 @@ final class CrateModel {
     }
 
     /// Shuffle switched (here or in the web player): at once, the records
-    /// on view lift out of the crate into the air and are riffled, on and
-    /// on, until YouTube Music's new order is in, then drop back into the
-    /// crate in it, one after another, the open record last (in the old
-    /// order if none comes in time).
+    /// on view lift out of the crate into the air and are browsed slowly,
+    /// one cover at a time, until YouTube Music's new order is in, then move
+    /// into it and drop back into the crate in it, one after another, the
+    /// open record last (in the old order if none comes in time).
     func shuffleCrate() {
         guard pull == .none, trick == nil else { return }
         let view = onView(crateList, focus: focusIndex)
@@ -1409,8 +1409,7 @@ final class CrateModel {
         let before = state.queue.map(\.key)
         picture(flightPictures(lifted))
         fetchCovers()
-        var flight = ShuffleFlight(lifted: lifted, open: view.firstIndex { $0.depth == 0 } ?? 0,
-                                   seed: .random(in: 1...UInt64.max))
+        var flight = ShuffleFlight(lifted: lifted, open: view.firstIndex { $0.depth == 0 } ?? 0)
         let start = Date.now
         trickTask?.cancel()
         trick = TrickRun(trick: .shuffle(flight), start: start)
@@ -1532,14 +1531,14 @@ final class CrateModel {
             Self.debugOpenBeforeShuffle = open
             let view = onView(original, focus: open)
             var flight = ShuffleFlight(lifted: flightRecords(view),
-                                       open: view.firstIndex { $0.depth == 0 } ?? 0, seed: 33)
+                                       open: view.firstIndex { $0.depth == 0 } ?? 0)
             var queue = original
             var rest = Array(queue[(current + 1)...])
             var generator = SeededGenerator(seed: 33)
             rest.shuffle(using: &generator)
             queue.replaceSubrange((current + 1)..., with: rest)
             if state.queue != queue { state.queue = queue }
-            // The new order comes in while the hand riffles (at
+            // The new order comes in while the hand is browsed (at
             // VINYL33_SNAPSHOT_ORDER_AT seconds; 1.6 by default).
             flight.drop(landingOrder(), at: Self.debugOrderAt)
             if time < flight.duration ?? 0 {
@@ -1570,7 +1569,7 @@ final class CrateModel {
 
     nonisolated static func debugFilmLength(_ kind: String) -> Double {
         switch kind {
-        case "shuffle": max(3.0, min(debugOrderAt, ShuffleFlight.timeout) + 1.8)
+        case "shuffle": ShuffleFlight.longest(orderAt: debugOrderAt) + 0.3
         case "loop": 1.0
         case "unloop": 0.75
         case "clip": 1.1

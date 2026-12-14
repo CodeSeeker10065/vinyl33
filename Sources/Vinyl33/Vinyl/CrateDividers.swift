@@ -486,7 +486,7 @@ extension RecordPose {
     }
 }
 
-/// A repeatable shuffle (SplitMix64): the same seed riffles the same way
+/// A repeatable shuffle (SplitMix64): the same seed shuffles the same way
 /// at every stage of one shuffle.
 struct SeededGenerator: RandomNumberGenerator {
     private var state: UInt64
