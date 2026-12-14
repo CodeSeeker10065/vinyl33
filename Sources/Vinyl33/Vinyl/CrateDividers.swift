@@ -108,8 +108,6 @@ struct DividerFace: View {
     let status: DividerStatus
     let size: CGFloat
     let tabHeight: CGFloat
-    /// The symbol turning (repeat all going round), degrees.
-    var symbolTurn: Double = 0
 
     private static let kraft = Color(red: 0.56, green: 0.44, blue: 0.30)
     private static let kraftShade = Color(red: 0.30, green: 0.22, blue: 0.14)
@@ -129,17 +127,6 @@ struct DividerFace: View {
             label(height: tabH)
                 .frame(width: s * (u1 - u0), height: tabH)
                 .offset(x: s * u0, y: tabH * 0.04)
-            if divider == .repeatMode {
-                // Repeat all on: a loop sticker on the tab's corner, put on
-                // as the last record comes round, peeled off when it's off.
-                let on = status.text == "ALL"
-                LoopSticker(size: tabH * 0.62)
-                    .scaleEffect(on ? 1 : 0.4)
-                    .opacity(on ? 1 : 0)
-                    .animation(on ? .spring(response: 0.32, dampingFraction: 0.5).delay(0.8)
-                                  : .easeOut(duration: 0.25), value: on)
-                    .position(x: s * u1 - tabH * 0.62, y: tabH * 0.4)
-            }
         }
         .frame(width: s, height: s, alignment: .topLeading)
     }
@@ -151,7 +138,6 @@ struct DividerFace: View {
         return HStack(spacing: s * 0.014) {
             Image(systemName: divider.symbol)
                 .font(.system(size: s * 0.03, weight: .heavy))
-                .rotationEffect(.degrees(symbolTurn))
             Text(divider.title)
                 .font(.system(size: s * 0.03, weight: .heavy, design: .monospaced))
                 .kerning(s * 0.005)
@@ -167,6 +153,15 @@ struct DividerFace: View {
                 .id(status.text)
                 .transition(.asymmetric(insertion: .scale(scale: 0.6).combined(with: .opacity),
                                         removal: .opacity))
+                .overlay {
+                    if divider == .repeatMode {
+                        // Repeat all on: a loop arrow drawn round the stamp in
+                        // silver paint pen; rubbed out when repeat all goes off.
+                        LoopPenMark(marked: status.text == "ALL", width: max(s * 0.006, 1.1))
+                            .frame(width: s * 0.112, height: s * 0.07)
+                            .rotationEffect(.degrees(-5))
+                    }
+                }
         }
         .foregroundStyle(Self.ink)
         .padding(.horizontal, s * 0.016)
@@ -181,21 +176,178 @@ struct DividerFace: View {
     }
 }
 
-/// A small round sticker with a loop arrow (repeat all): the queue goes round.
-struct LoopSticker: View {
-    let size: CGFloat
+// MARK: - Repeat all: a loop drawn on the tab
+
+/// Repeat all's mark: a loop arrow (↻) drawn on the REPEAT tab with a
+/// silver paint pen, the way the like heart is drawn on a sleeve; it's
+/// traced in one stroke behind a small pen tip and rubbed out when repeat
+/// all goes off.
+@MainActor
+enum LoopPen {
+    static let drawTime = 0.8
+    static let rubTime = 0.55
+    /// Snapshot hook: the mark held at one point (drawn, rubbed out).
+    static var debugPose: (drawn: Double, rub: Double)?
+}
+
+/// A loop arrow drawn in one go: round clockwise (an oval filling the
+/// frame) from the top right to just short of where it began, then the
+/// arrowhead flicked on (out to one barb, back, out to the other), a touch
+/// uneven, as by hand.
+struct LoopPenShape: Shape {
+    static func points(in rect: CGRect) -> [CGPoint] {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let rx = Double(rect.width) * 0.45, ry = Double(rect.height) * 0.42
+        let a0 = -Double.pi * 0.3, a1 = a0 + Double.pi * 1.72
+        var points: [CGPoint] = []
+        let steps = 96
+        for i in 0...steps {
+            let a = a0 + (a1 - a0) * Double(i) / Double(steps)
+            let wobble = 1 + 0.035 * sin(3 * a + 0.7) + 0.015 * sin(7 * a)
+            points.append(CGPoint(x: c.x + rx * wobble * cos(a), y: c.y + ry * wobble * sin(a)))
+        }
+        // The arrowhead: barbs back along the way it came, either side.
+        let end = points[points.count - 1], before = points[points.count - 4]
+        let run = max(hypot(before.x - end.x, before.y - end.y), 0.0001)
+        let back = (x: Double(before.x - end.x) / run, y: Double(before.y - end.y) / run)
+        let r = min(rx, ry) * 1.15
+        func barb(_ turn: Double, _ length: Double) -> CGPoint {
+            CGPoint(x: end.x + length * (back.x * cos(turn) - back.y * sin(turn)),
+                    y: end.y + length * (back.x * sin(turn) + back.y * cos(turn)))
+        }
+        let outer = barb(0.62, r * 0.62), inner = barb(-0.58, r * 0.56)
+        func line(_ from: CGPoint, _ to: CGPoint) {
+            for i in 1...10 {
+                let t = Double(i) / 10
+                points.append(CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+            }
+        }
+        line(end, outer)
+        line(outer, end)
+        line(end, inner)
+        return points
+    }
+
+    /// Where the pen is when `fraction` of the stroke is drawn.
+    static func point(at fraction: Double, in rect: CGRect) -> CGPoint {
+        let points = points(in: rect)
+        var lengths = [0.0]
+        for (a, b) in zip(points, points.dropFirst()) {
+            lengths.append(lengths[lengths.count - 1] + hypot(b.x - a.x, b.y - a.y))
+        }
+        let target = lengths[lengths.count - 1] * min(max(fraction, 0), 1)
+        guard let i = lengths.firstIndex(where: { $0 >= target }), i > 0 else { return points[0] }
+        let t = (target - lengths[i - 1]) / max(lengths[i] - lengths[i - 1], 0.0001)
+        return CGPoint(x: points[i - 1].x + (points[i].x - points[i - 1].x) * t,
+                       y: points[i - 1].y + (points[i].y - points[i - 1].y) * t)
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addLines(Self.points(in: rect))
+        return path
+    }
+}
+
+/// Silver paint pen (the like heart's look): bright, slightly metallic, a
+/// hair of shadow. `drawn` runs the pen along the loop, its tip showing
+/// while it goes; `rub` smears it sideways, thins it, and it's gone.
+struct LoopPenInk: View {
+    let drawn: Double
+    let width: CGFloat
+    var rub: Double = 0
+
+    var body: some View {
+        let shape = LoopPenShape()
+        ZStack {
+            shape.trim(from: 0, to: drawn)
+                .stroke(LinearGradient(colors: [.white, Color(white: 0.78), .white.opacity(0.92)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            // The paint's wet highlight.
+            shape.trim(from: 0, to: drawn)
+                .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: width * 0.35, lineCap: .round))
+                .offset(x: -width * 0.15, y: -width * 0.15)
+        }
+        .shadow(color: .black.opacity(0.35), radius: width * 0.3, y: width * 0.15)
+        .overlay {
+            if drawn > 0, drawn < 1 {
+                GeometryReader { geo in
+                    PenTip(width: width)
+                        .position(LoopPenShape.point(at: drawn, in: CGRect(origin: .zero, size: geo.size)))
+                        .opacity(min(drawn * 12, (1 - drawn) * 12, 1))
+                }
+            }
+        }
+        .blur(radius: width * 0.9 * rub)
+        .scaleEffect(x: 1 + 0.12 * rub, y: 1 - 0.04 * rub)
+        .offset(x: width * 2 * sin(rub * .pi * 3) * rub)
+        .opacity(1 - rub)
+    }
+}
+
+/// The paint pen's tip at the stroke's end: a silver nib, the dark barrel
+/// leaning off up to the right.
+private struct PenTip: View {
+    let width: CGFloat
 
     var body: some View {
         ZStack {
-            Circle().fill(Color(red: 0.93, green: 0.89, blue: 0.80))
-            Circle().fill(DividerStatus.green).padding(size * 0.08)
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: size * 0.46, weight: .heavy))
-                .foregroundStyle(.white)
+            Capsule()
+                .fill(Color(white: 0.1))
+                .frame(width: width * 2.2, height: width * 9)
+                .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: max(width * 0.2, 0.5)))
+                .offset(y: -width * 4.8)
+                .rotationEffect(.degrees(38))
+            Circle()
+                .fill(Color(white: 0.88))
+                .frame(width: width * 1.3, height: width * 1.3)
         }
-        .frame(width: size, height: size)
-        .rotationEffect(.degrees(-14))
-        .shadow(color: .black.opacity(0.35), radius: size * 0.04, y: size * 0.03)
+        .shadow(color: .black.opacity(0.4), radius: width * 0.5, y: width * 0.3)
+    }
+}
+
+/// One pose of the loop, for its transitions: drawn on when it appears,
+/// rubbed out when it goes.
+private struct LoopPenPose: ViewModifier, @preconcurrency Animatable {
+    let width: CGFloat
+    var drawn: Double
+    var rub: Double
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(drawn, rub) }
+        set { drawn = newValue.first; rub = newValue.second }
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay { LoopPenInk(drawn: drawn, width: width, rub: rub) }
+    }
+}
+
+/// The loop, there while `marked`: drawn on when it turns on (in the pen's
+/// own time), rubbed out when it turns off; there from the start, it's
+/// simply drawn.
+struct LoopPenMark: View {
+    let marked: Bool
+    let width: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let pose = LoopPen.debugPose {
+                Color.clear.modifier(LoopPenPose(width: width, drawn: pose.drawn, rub: pose.rub))
+            } else if marked {
+                Color.clear
+                    .modifier(LoopPenPose(width: width, drawn: 1, rub: 0))
+                    .transition(.asymmetric(
+                        insertion: .modifier(active: LoopPenPose(width: width, drawn: 0, rub: 0),
+                                             identity: LoopPenPose(width: width, drawn: 1, rub: 0)),
+                        removal: .modifier(active: LoopPenPose(width: width, drawn: 1, rub: 1),
+                                           identity: LoopPenPose(width: width, drawn: 1, rub: 0))))
+            }
+        }
+        .animation(marked ? .easeInOut(duration: LoopPen.drawTime) : .easeOut(duration: LoopPen.rubTime),
+                   value: marked)
+        .allowsHitTesting(false)
     }
 }
 
@@ -233,7 +385,6 @@ struct ProjectedDivider: View, @preconcurrency Animatable {
     let divider: CrateDivider
     let status: DividerStatus
     let tabHeight: CGFloat
-    var symbolTurn: Double = 0
 
     var animatableData: RecordPose {
         get { pose }
@@ -241,8 +392,7 @@ struct ProjectedDivider: View, @preconcurrency Animatable {
     }
 
     var body: some View {
-        DividerFace(divider: divider, status: status, size: camera.size, tabHeight: tabHeight,
-                    symbolTurn: symbolTurn)
+        DividerFace(divider: divider, status: status, size: camera.size, tabHeight: tabHeight)
             .frame(width: camera.size, height: camera.size)
             .projectionEffect(camera.transform(pose))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

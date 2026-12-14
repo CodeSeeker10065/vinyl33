@@ -313,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         // VINYL33_SNAPSHOT_FILM = a folder: the crate's trick (VINYL33_SNAPSHOT_TRICK =
-        // shuffle | round | clip | unclip) as 30 fps frames.
+        // shuffle | loop | unloop | clip | unclip) as 30 fps frames.
         let env = ProcessInfo.processInfo.environment
         if let folder = env["VINYL33_SNAPSHOT_FILM"], view.hasPrefix("queue") {
             let end = CrateModel.debugFilmLength(env["VINYL33_SNAPSHOT_TRICK"] ?? "shuffle")

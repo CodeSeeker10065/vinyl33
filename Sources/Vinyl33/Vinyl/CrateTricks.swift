@@ -13,10 +13,8 @@ import SwiftUI
 //   and held (swaying a little) until YouTube Music's new order is in, then
 //   drop back into the crate in that order one after another, the back
 //   first, the open record last.
-// · Repeat all: the last record rises out of the back of the crate, arcs
-//   over the top and drops in at the front (the end comes back round to the
-//   start). The REPEAT tab pops up and its arrows turn a full circle; a loop
-//   sticker on the tab says so while repeat all stays on.
+// · Repeat all: no record moves; a loop arrow is drawn on the REPEAT tab in
+//   silver paint pen (see CrateDividers), and rubbed out when it goes off.
 // · Repeat one: a clothes peg comes down onto the record spinning and
 //   snaps shut on it; turning repeat off, it springs open and comes away.
 
@@ -279,67 +277,6 @@ struct ShuffleFlight {
         return out
     }
 }
-
-// MARK: - Repeat all: the end comes round to the front
-
-/// Repeat all turned on: the last record of the queue rises out of the back
-/// of the crate, arcs over the top (turning over as it goes) and drops in
-/// at the front, the end come back round to the start; it settles there a
-/// moment and fades into the pile. Only that record moves; the crate stays
-/// as it is.
-struct CrateWrap {
-    let item: QueueItem
-    let played: Bool
-    /// Where it rises from: its own place if on view, else just behind the
-    /// last record on view.
-    let from: CrateSlot
-    /// Out of sight at the start (comes up from behind the crate).
-    let fromHidden: Bool
-    /// Where it drops in: the front of the crate.
-    let to: CrateSlot
-
-    static let travel = 0.78    // up, over and in
-    static let settle = 0.14
-    static let fade = 0.3
-    static var duration: Double { travel + settle + fade }
-    /// Drawn behind the crate's records until it's up above them.
-    static let overAt = 0.3
-
-    /// The record `time` seconds in, and whether it's still behind the
-    /// crate's records (drawn under them) or over and in front.
-    func record(at time: Double) -> (record: TrickRecord, behind: Bool) {
-        // Gentle in and out, without a slow start.
-        let u = 0.5 - 0.5 * cos(.pi * Ease.clamp(time / Self.travel))
-        let a = from.pose, d = to.pose
-        // Up out of the back, over the top, down into the front.
-        var b = a
-        b.y += 1.1
-        b.z -= 0.04
-        b.spin = -6
-        var c = d
-        c.y = a.y + 1.05
-        c.z = d.z + 0.06
-        c.spin = 4
-        let ab = RecordPose.mix(a, b, u), bc = RecordPose.mix(b, c, u), cd = RecordPose.mix(c, d, u)
-        var pose = RecordPose.mix(RecordPose.mix(ab, bc, u), RecordPose.mix(bc, cd, u), u)
-        let landed = time - Self.travel
-        // A little bump as it drops in, then down into the pile.
-        pose.y -= 0.02 * Ease.bump(landed / Self.settle)
-        let fading = Ease.inOut((landed - Self.settle) / Self.fade)
-        pose.y -= 0.05 * fading
-        var opacity = 1 - fading
-        if fromHidden { opacity *= Ease.clamp(time / 0.12) }
-        let record = TrickRecord(item: item, pose: pose, z: 0, opacity: opacity,
-                                 brightness: mixValue(from.brightness, to.brightness, u), played: played)
-        return (record, u < Self.overAt)
-    }
-
-    /// The REPEAT tab: pops up, and its arrows go round once.
-    static func tab(at time: Double) -> (lift: Double, turn: Double) {
-        (0.07 * Ease.bump(time / 0.6), 360 * Ease.inOut(time / (travel + settle)))
-    }
-}
-
 
 // MARK: - Repeat one: the peg
 

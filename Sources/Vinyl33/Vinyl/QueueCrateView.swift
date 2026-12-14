@@ -73,21 +73,10 @@ struct QueueCrateView: View {
                         .zIndex(50)
                 }
 
-                // Repeat all: the last record comes round to the front,
-                // behind the records while it rises, over them after.
-                if let run = model.trick, case .wrap(let wrap) = run.trick {
-                    wrapLayer(wrap, start: run.start, bin: bin, behind: true)
-                        .allowsHitTesting(false)
-                        .zIndex(3)
-                    wrapLayer(wrap, start: run.start, bin: bin, behind: false)
-                        .allowsHitTesting(false)
-                        .zIndex(140)
-                }
-
                 ForEach(entries) { entry in
                     liveRecord(entry, bin: bin)
                         .brightness(entry.brightness)
-                        .opacity(model.drawsLive(entry.item) ? entry.opacity : 0)
+                        .opacity(model.trick == nil ? entry.opacity : 0)
                         .allowsHitTesting(false)
                         .zIndex(entry.z)
                         .transition(.asymmetric(insertion: .opacity,
@@ -306,22 +295,6 @@ struct QueueCrateView: View {
         }
     }
 
-    /// The record coming round to the front (repeat all), as a picture.
-    private func wrapLayer(_ wrap: CrateWrap, start: Date, bin: CrateBin, behind: Bool) -> some View {
-        TimelineView(.animation) { context in
-            let now = wrap.record(at: model.time(since: start, at: context.date))
-            if now.behind == behind {
-                let record = now.record
-                let back = !bin.camera.facesFront(record.pose)
-                SnapshotRecord(image: model.snapshots.image(for: record.item, size: bin.camera.size,
-                                                            back: back, played: record.played),
-                               pose: record.pose, camera: bin.camera)
-                    .brightness(record.brightness)
-                    .opacity(record.opacity)
-            }
-        }
-    }
-
     // MARK: Shuffle / repeat
 
     private var shownDividers: [(divider: CrateDivider, status: DividerStatus)] {
@@ -330,23 +303,12 @@ struct QueueCrateView: View {
         }
     }
 
-    /// A divider in the bin; repeat all turned on, REPEAT's tab pops up and
-    /// its arrows turn once while the last record comes round.
-    @ViewBuilder
+    /// A divider in the bin (repeat all: REPEAT's tab has its loop drawn on).
     private func divider(_ divider: CrateDivider, status: DividerStatus, bin: CrateBin,
                          fit: CrateDivider.Fit) -> some View {
-        if divider == .repeatMode, let run = model.trick, case .wrap = run.trick {
-            TimelineView(.animation) { context in
-                let tab = CrateWrap.tab(at: model.time(since: run.start, at: context.date))
-                ProjectedDivider(pose: divider.pose(lift: dividerLift(divider) + tab.lift, fit: fit),
-                                 camera: bin.camera, divider: divider, status: status,
-                                 tabHeight: fit.tabHeight, symbolTurn: tab.turn)
-            }
-        } else {
-            ProjectedDivider(pose: divider.pose(lift: dividerLift(divider), fit: fit),
-                             camera: bin.camera, divider: divider, status: status,
-                             tabHeight: fit.tabHeight)
-        }
+        ProjectedDivider(pose: divider.pose(lift: dividerLift(divider), fit: fit),
+                         camera: bin.camera, divider: divider, status: status,
+                         tabHeight: fit.tabHeight)
     }
 
     /// A hovered tab rises a little; a pressed one dips.
@@ -956,14 +918,11 @@ final class CrateModel {
     @ObservationIgnored private var pullTask: Task<Void, Never>?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
 
-    /// A trick the crate is acting out (shuffling, or the last record
-    /// coming round for repeat all), and when it started. Shuffling, the
-    /// records on view are all drawn by it, as pictures; coming round, only
-    /// the one record is.
+    /// A trick the crate is acting out (shuffling), and when it started.
+    /// While one runs, the records on view are drawn by it, as pictures.
     struct TrickRun {
         enum Trick {
             case shuffle(ShuffleFlight)
-            case wrap(CrateWrap)
         }
 
         var trick: Trick
@@ -972,18 +931,7 @@ final class CrateModel {
         func records(at time: Double) -> [TrickRecord] {
             switch trick {
             case .shuffle(let flight): flight.records(at: time)
-            case .wrap: []
             }
-        }
-    }
-
-    /// The crate draws this record itself just now (not while shuffling,
-    /// nor the last record while it comes round from its place).
-    func drawsLive(_ item: QueueItem) -> Bool {
-        switch trick?.trick {
-        case .shuffle: false
-        case .wrap(let wrap): wrap.fromHidden || wrap.item.key != item.key
-        case nil: true
         }
     }
 
@@ -1340,10 +1288,6 @@ final class CrateModel {
             if divider == .shuffle, trick == nil, pull == .none {
                 picture(flightPictures(flightRecords(onView(crateList, focus: focusIndex))))
             }
-            // About to turn repeat all on, maybe: picture the last record.
-            if divider == .repeatMode, state.repeatMode == .off, trick == nil, let wrap = makeWrap() {
-                picture([(wrap.item, wrap.played, true, true)])
-            }
         } else if hoveredDivider == divider {
             hoveredDivider = nil
         }
@@ -1523,7 +1467,7 @@ final class CrateModel {
         if old == .one { clipPeg(on: false) }
         switch mode {
         case .all:
-            wrapAround()
+            break // the REPEAT tab draws its loop
         case .one:
             let onCurrent = crateList.indices.contains(focusIndex) && crateList[focusIndex].current
             pegWaiting = true
@@ -1568,41 +1512,7 @@ final class CrateModel {
         }
     }
 
-    /// Repeat all: the last record of the queue rises out of the back of
-    /// the crate, arcs over the top and drops in at the front (the end comes
-    /// back round to the start).
-    private func wrapAround() {
-        guard let wrap = makeWrap() else { return }
-        picture([(wrap.item, wrap.played, true, true)])
-        trickTask?.cancel()
-        trick = TrickRun(trick: .wrap(wrap), start: .now)
-        CratePerf.shared.begin("repeat all: the last record round to the front", in: Self.deckView)
-        trickTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(CrateWrap.duration))
-            guard let self, !Task.isCancelled else { return }
-            self.endTrick()
-        }
-    }
-
-    private func makeWrap() -> CrateWrap? {
-        let list = crateList, focus = focusIndex
-        guard list.indices.contains(focus), list.count > 1, let last = list.last else { return nil }
-        let depth = list.count - 1 - focus
-        var from: CrateSlot
-        var hidden = false
-        if depth > 0, !QueueCrateView.slot(depth: depth).hidden {
-            from = QueueCrateView.slot(depth: depth)
-        } else {
-            // Up from just behind the last record on view.
-            from = QueueCrateView.slot(depth: QueueCrateView.depthBehind - 1)
-            from.pose.z -= 0.04
-            hidden = true
-        }
-        return CrateWrap(item: last, played: isPlayed(last), from: from, fromHidden: hidden,
-                         to: QueueCrateView.slot(depth: -1))
-    }
-
-    /// Snapshot/debug: VINYL33_SNAPSHOT_TRICK = shuffle | wrap | clip |
+    /// Snapshot/debug: VINYL33_SNAPSHOT_TRICK = shuffle | loop | unloop | clip |
     /// unclip, held VINYL33_SNAPSHOT_TRICK_TIME seconds in (a film sets
     /// `debugClock` frame by frame). Shuffling, YouTube Music's new order
     /// comes in 1.6 s in: the upcoming songs in a fixed shuffled order.
@@ -1631,10 +1541,13 @@ final class CrateModel {
                 trick = TrickRun(trick: .shuffle(flight), start: .now)
                 cardHidden = true
             }
-        case "wrap":
-            if let wrap = makeWrap(), time < CrateWrap.duration {
-                trick = TrickRun(trick: .wrap(wrap), start: .now)
-            }
+        case "loop", "unloop":
+            // The REPEAT tab's loop being drawn on / rubbed out.
+            let drawing = kind == "loop"
+            let span = drawing ? LoopPen.drawTime : LoopPen.rubTime
+            let u = min(max(time / span, 0), 1)
+            let eased = u < 0.5 ? 2 * u * u : 1 - pow(-2 * u + 2, 2) / 2
+            LoopPen.debugPose = drawing ? (eased, 0) : (1, eased)
         case "clip", "unclip":
             if let current = crateList.first(where: \.current) {
                 let clip = PegClip(key: current.key, on: kind == "clip")
@@ -1649,7 +1562,8 @@ final class CrateModel {
     nonisolated static func debugFilmLength(_ kind: String) -> Double {
         switch kind {
         case "shuffle": 3.0
-        case "wrap": 1.45
+        case "loop": 1.0
+        case "unloop": 0.75
         case "clip": 1.1
         default: 0.9
         }
