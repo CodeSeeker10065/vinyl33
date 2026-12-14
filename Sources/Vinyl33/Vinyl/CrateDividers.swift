@@ -129,6 +129,17 @@ struct DividerFace: View {
             label(height: tabH)
                 .frame(width: s * (u1 - u0), height: tabH)
                 .offset(x: s * u0, y: tabH * 0.04)
+            if divider == .repeatMode {
+                // Repeat all on: a loop sticker on the tab's corner, put on
+                // as the last record comes round, peeled off when it's off.
+                let on = status.text == "ALL"
+                LoopSticker(size: tabH * 0.62)
+                    .scaleEffect(on ? 1 : 0.4)
+                    .opacity(on ? 1 : 0)
+                    .animation(on ? .spring(response: 0.32, dampingFraction: 0.5).delay(0.8)
+                                  : .easeOut(duration: 0.25), value: on)
+                    .position(x: s * u1 - tabH * 0.62, y: tabH * 0.4)
+            }
         }
         .frame(width: s, height: s, alignment: .topLeading)
     }
@@ -167,6 +178,24 @@ struct DividerFace: View {
         )
         .fixedSize()
         .rotationEffect(.degrees(divider == .shuffle ? -0.8 : 0.6))
+    }
+}
+
+/// A small round sticker with a loop arrow (repeat all): the queue goes round.
+struct LoopSticker: View {
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(red: 0.93, green: 0.89, blue: 0.80))
+            Circle().fill(DividerStatus.green).padding(size * 0.08)
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .font(.system(size: size * 0.46, weight: .heavy))
+                .foregroundStyle(.white)
+        }
+        .frame(width: size, height: size)
+        .rotationEffect(.degrees(-14))
+        .shadow(color: .black.opacity(0.35), radius: size * 0.04, y: size * 0.03)
     }
 }
 

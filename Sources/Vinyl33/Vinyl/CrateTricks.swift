@@ -13,9 +13,10 @@ import SwiftUI
 //   and held (swaying a little) until YouTube Music's new order is in, then
 //   drop back into the crate in that order one after another, the back
 //   first, the open record last.
-// · Repeat all: the crate is thumbed through, record after record tipping
-//   forward, then all swing back up to where you were: round once. The
-//   REPEAT tab pops up and its arrows turn a full circle.
+// · Repeat all: the last record rises out of the back of the crate, arcs
+//   over the top and drops in at the front (the end comes back round to the
+//   start). The REPEAT tab pops up and its arrows turn a full circle; a loop
+//   sticker on the tab says so while repeat all stays on.
 // · Repeat one: a clothes peg comes down onto the record spinning and
 //   snaps shut on it; turning repeat off, it springs open and comes away.
 
@@ -279,118 +280,66 @@ struct ShuffleFlight {
     }
 }
 
-// MARK: - Repeat all: once round the crate
+// MARK: - Repeat all: the end comes round to the front
 
-struct CrateLoop {
-    struct Record {
-        let item: QueueItem
-        let played: Bool
-        let start: CrateSlot
-        let moves: [SpringMove]
-    }
+/// Repeat all turned on: the last record of the queue rises out of the back
+/// of the crate, arcs over the top (turning over as it goes) and drops in
+/// at the front, the end come back round to the start; it settles there a
+/// moment and fades into the pile. Only that record moves; the crate stays
+/// as it is.
+struct CrateWrap {
+    let item: QueueItem
+    let played: Bool
+    /// Where it rises from: its own place if on view, else just behind the
+    /// last record on view.
+    let from: CrateSlot
+    /// Out of sight at the start (comes up from behind the crate).
+    let fromHidden: Bool
+    /// Where it drops in: the front of the crate.
+    let to: CrateSlot
 
-    let records: [Record]
-    let duration: Double
-    /// How far the crate was thumbed (records tipped forward).
-    let steps: Int
+    static let travel = 0.78    // up, over and in
+    static let settle = 0.14
+    static let fade = 0.3
+    static var duration: Double { travel + settle + fade }
+    /// Drawn behind the crate's records until it's up above them.
+    static let overAt = 0.3
 
-    /// The timing: first tip, between tips, before swinging back, between
-    /// records swinging back, and the settle after.
-    struct Shape {
-        var lead = 0.12
-        var step = 0.11
-        var hold = 0.34
-        var backGap = 0.045
-        var settle = 0.75
-        var flip = Spring(response: 0.42, dampingRatio: 0.8) // the crate's own flip
-        var back = Spring(response: 0.5, dampingRatio: 0.7)
-    }
-
-    /// `depths`: every record the thumbing can show, by its depth now;
-    /// `slot` gives where a depth rests.
-    init(items: [(item: QueueItem, depth: Int, played: Bool)], steps: Int,
-         slot: (Int) -> CrateSlot, shape: Shape = Shape()) {
-        self.steps = steps
-        let backAt = shape.lead + shape.step * Double(max(steps - 1, 0)) + shape.hold
-        var records: [Record] = []
-        for entry in items {
-            var moves: [SpringMove] = []
-            for k in stride(from: 1, through: steps, by: 1) {
-                moves.append(SpringMove(at: shape.lead + shape.step * Double(k - 1),
-                                        slot: slot(entry.depth - k), spring: shape.flip))
-            }
-            // Back up, the top of the tipped pile first.
-            let order = Double(max(steps - 1 - entry.depth, 0))
-            moves.append(SpringMove(at: backAt + shape.backGap * min(order, Double(steps)),
-                                    slot: slot(entry.depth), spring: shape.back))
-            records.append(Record(item: entry.item, played: entry.played,
-                                  start: slot(entry.depth), moves: moves))
-        }
-        self.records = records
-        duration = backAt + shape.backGap * Double(steps) + shape.settle
-    }
-
-    func records(at time: Double) -> [TrickRecord] {
-        records.map { record in
-            let now = SpringMove.follow(from: record.start, moves: record.moves, at: time)
-            return TrickRecord(item: record.item, pose: now.pose, z: now.z, opacity: now.opacity,
-                               brightness: now.brightness, played: record.played)
-        }
+    /// The record `time` seconds in, and whether it's still behind the
+    /// crate's records (drawn under them) or over and in front.
+    func record(at time: Double) -> (record: TrickRecord, behind: Bool) {
+        // Gentle in and out, without a slow start.
+        let u = 0.5 - 0.5 * cos(.pi * Ease.clamp(time / Self.travel))
+        let a = from.pose, d = to.pose
+        // Up out of the back, over the top, down into the front.
+        var b = a
+        b.y += 1.1
+        b.z -= 0.04
+        b.spin = -6
+        var c = d
+        c.y = a.y + 1.05
+        c.z = d.z + 0.06
+        c.spin = 4
+        let ab = RecordPose.mix(a, b, u), bc = RecordPose.mix(b, c, u), cd = RecordPose.mix(c, d, u)
+        var pose = RecordPose.mix(RecordPose.mix(ab, bc, u), RecordPose.mix(bc, cd, u), u)
+        let landed = time - Self.travel
+        // A little bump as it drops in, then down into the pile.
+        pose.y -= 0.02 * Ease.bump(landed / Self.settle)
+        let fading = Ease.inOut((landed - Self.settle) / Self.fade)
+        pose.y -= 0.05 * fading
+        var opacity = 1 - fading
+        if fromHidden { opacity *= Ease.clamp(time / 0.12) }
+        let record = TrickRecord(item: item, pose: pose, z: 0, opacity: opacity,
+                                 brightness: mixValue(from.brightness, to.brightness, u), played: played)
+        return (record, u < Self.overAt)
     }
 
     /// The REPEAT tab: pops up, and its arrows go round once.
-    func tab(at time: Double) -> (lift: Double, turn: Double) {
-        let lift = 0.07 * Ease.bump(time / 0.55) + 0.03 * Ease.bump((time - 0.55) / (duration - 0.9))
-        let turn = 360 * Ease.inOut((time - 0.05) / (duration - 0.4))
-        return (lift, turn)
+    static func tab(at time: Double) -> (lift: Double, turn: Double) {
+        (0.07 * Ease.bump(time / 0.6), 360 * Ease.inOut(time / (travel + settle)))
     }
 }
 
-/// A record sent to a new resting place by spring, at a moment: SwiftUI's
-/// own springs, worked out by hand so a frame can be computed for any time
-/// (a new target picks up where, and how fast, the last left off).
-struct SpringMove {
-    let at: Double
-    let slot: CrateSlot
-    let spring: Spring
-
-    struct State {
-        var pose: RecordPose
-        var opacity: Double
-        var brightness: Double
-        var z: Double
-    }
-
-    static func follow(from start: CrateSlot, moves: [SpringMove], at time: Double) -> State {
-        var pose = start.pose, opacity = start.opacity, brightness = start.brightness
-        var velocity = RecordPose.zero, opacityVelocity = 0.0, brightnessVelocity = 0.0
-        var z = start.z
-        var from = (pose, opacity, brightness)
-        var current: SpringMove?
-        func advance(to t: Double) {
-            guard let move = current else { return }
-            let dt = t - move.at
-            let s = move.spring
-            let change = move.slot.pose - from.0
-            pose = from.0 + s.value(target: change, initialVelocity: velocity, time: dt)
-            velocity = s.velocity(target: change, initialVelocity: velocity, time: dt)
-            let dOpacity = move.slot.opacity - from.1
-            opacity = from.1 + s.value(target: dOpacity, initialVelocity: opacityVelocity, time: dt)
-            opacityVelocity = s.velocity(target: dOpacity, initialVelocity: opacityVelocity, time: dt)
-            let dBright = move.slot.brightness - from.2
-            brightness = from.2 + s.value(target: dBright, initialVelocity: brightnessVelocity, time: dt)
-            brightnessVelocity = s.velocity(target: dBright, initialVelocity: brightnessVelocity, time: dt)
-        }
-        for move in moves where move.at <= time {
-            advance(to: move.at)
-            from = (pose, opacity, brightness)
-            current = move
-            z = move.slot.z
-        }
-        advance(to: time)
-        return State(pose: pose, opacity: min(max(opacity, 0), 1), brightness: brightness, z: z)
-    }
-}
 
 // MARK: - Repeat one: the peg
 
