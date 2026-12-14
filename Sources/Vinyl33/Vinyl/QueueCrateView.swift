@@ -1396,8 +1396,8 @@ final class CrateModel {
     }
 
     /// Shuffle switched (here or in the web player): at once, the records
-    /// on view lift out of the crate into the air and are riffled once; they
-    /// hover until YouTube Music's new order is in, then drop back into the
+    /// on view lift out of the crate into the air and are riffled, on and
+    /// on, until YouTube Music's new order is in, then drop back into the
     /// crate in it, one after another, the open record last (in the old
     /// order if none comes in time).
     func shuffleCrate() {
@@ -1539,8 +1539,9 @@ final class CrateModel {
             rest.shuffle(using: &generator)
             queue.replaceSubrange((current + 1)..., with: rest)
             if state.queue != queue { state.queue = queue }
-            // The new order comes in while the hand hovers.
-            flight.drop(landingOrder(), at: 1.6)
+            // The new order comes in while the hand riffles (at
+            // VINYL33_SNAPSHOT_ORDER_AT seconds; 1.6 by default).
+            flight.drop(landingOrder(), at: Self.debugOrderAt)
             if time < flight.duration ?? 0 {
                 trick = TrickRun(trick: .shuffle(flight), start: .now)
                 cardHidden = true
@@ -1563,9 +1564,13 @@ final class CrateModel {
     }
 
     /// How long a trick's film runs (VINYL33_SNAPSHOT_FILM).
+    nonisolated static var debugOrderAt: Double {
+        ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_ORDER_AT"].flatMap(Double.init) ?? 1.6
+    }
+
     nonisolated static func debugFilmLength(_ kind: String) -> Double {
         switch kind {
-        case "shuffle": 3.0
+        case "shuffle": max(3.0, min(debugOrderAt, ShuffleFlight.timeout) + 1.8)
         case "loop": 1.0
         case "unloop": 0.75
         case "clip": 1.1

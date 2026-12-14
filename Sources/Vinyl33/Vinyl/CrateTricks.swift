@@ -10,10 +10,11 @@ import SwiftUI
 //
 // · Shuffle: the moment it's pressed, the records on view lift up out of
 //   the crate and fan out in the air in a wide arc, a clear gap between
-//   every two covers, are riffled once (one half riding round outside the
-//   other) and held (swaying a little) until YouTube Music's new order is
-//   in, then drop back into the crate in that order one after another, the
-//   back first, the open record last. Up in the air no cover lies on another.
+//   every two covers, and are riffled (one half riding round outside the
+//   other): once briskly, then slowly over and over, never still, until
+//   YouTube Music's new order is in; then they drop straight back into the
+//   crate in that order one after another, the back first, the open record
+//   last. Up in the air no cover lies on another.
 // · Repeat all: no record moves; a loop arrow is drawn on the REPEAT tab in
 //   silver paint pen (see CrateDividers), and rubbed out when it goes off.
 // · Repeat one: a clothes peg comes down onto the record spinning and
@@ -68,13 +69,14 @@ extension RecordPose {
     }
 }
 
-// MARK: - Shuffle: up in the air, riffled once, dropped back in
+// MARK: - Shuffle: up in the air, riffled, dropped back in
 
 /// The records on view lift out of the crate the moment shuffle is pressed
-/// and fan out in the air like a hand of cards; the hand is riffled once
-/// and held, swaying a little, until YouTube Music's new order is in; then
-/// the records drop back into the crate in that order one after another,
-/// the back first and the open record last.
+/// and fan out in the air like a hand of cards; the hand is riffled (one
+/// brisk riffle, then slower ones, one after another, never still) until
+/// YouTube Music's new order is in; then the records drop straight back
+/// into the crate in that order one after another, the back first and the
+/// open record last.
 struct ShuffleFlight {
     struct Record {
         let item: QueueItem
@@ -86,11 +88,12 @@ struct ShuffleFlight {
     let lifted: [Record]
     /// The open record, in `lifted`.
     let open: Int
-    /// The hand before and after the riffle, back card first (indices into
-    /// `lifted`), and the cards the riffle carried over.
-    private let fanBefore: [Int]
-    private let fanAfter: [Int]
-    private let carried: Set<Int>
+    /// The hand before each riffle and after the last, left to right
+    /// (indices into `lifted`); where each record is in each; and the
+    /// records each riffle carries over.
+    private let hands: [[Int]]
+    private let places: [[Int]]
+    private let carried: [Set<Int>]
     /// When the records start dropping back in (nil: still in the air).
     private(set) var dropAt: Double?
     /// The records on view in the new order, in the order they drop back
@@ -99,8 +102,12 @@ struct ShuffleFlight {
 
     // Timeline (seconds).
     static let fanAt = 0.62      // up out of the crate and fanned
-    static let pass = 0.6        // the riffle
+    static let pass = 0.6        // the first riffle (the least it gets)
     static var riffled: Double { fanAt + pass }
+    static let slowPass = 1.1    // each riffle after it, while it waits
+    /// Riffles worked out ahead: more than the longest wait (the timeout,
+    /// the covers and the drop) needs.
+    private static let riffles = 8
     /// No new order by then: back into the crate as they were.
     static let timeout = 4.0
     static let landGap = 0.09    // between records dropping in
@@ -112,12 +119,31 @@ struct ShuffleFlight {
         // Into the hand left to right as they were stacked in the crate
         // (the one underneath first), so the hand keeps the crate's
         // overlaps as it opens out and no record jumps over another.
-        let fan = lifted.indices.sorted { (lifted[$0].slot.z, $0) < (lifted[$1].slot.z, $1) }
+        var hand = lifted.indices.sorted { (lifted[$0].slot.z, $0) < (lifted[$1].slot.z, $1) }
         var generator = SeededGenerator(seed: seed)
-        let riffle = Self.riffle(fan, using: &generator)
-        fanBefore = fan
-        fanAfter = riffle.fan
-        carried = riffle.carried
+        var hands = [hand], carried: [Set<Int>] = []
+        for _ in 0..<Self.riffles {
+            let riffle = Self.riffle(hand, using: &generator)
+            hand = riffle.fan
+            hands.append(hand)
+            carried.append(riffle.carried)
+        }
+        self.hands = hands
+        self.carried = carried
+        places = hands.map { hand in
+            var place = [Int](repeating: 0, count: hand.count)
+            for (p, i) in hand.enumerated() { place[i] = p }
+            return place
+        }
+    }
+
+    /// Which riffle is under way `time` seconds in, and how far through it
+    /// (the first brisk, then slower ones back to back).
+    private static func riffle(at time: Double) -> (index: Int, u: Double) {
+        if time < riffled { return (0, Ease.clamp((time - fanAt) / pass)) }
+        let k = 1 + Int((time - riffled) / slowPass)
+        guard k < riffles else { return (riffles - 1, 1) }
+        return (k, (time - riffled - Double(k - 1) * slowPass) / slowPass)
     }
 
     /// A riffle: cut the hand, and drop the two halves into one another (as
@@ -153,7 +179,8 @@ struct ShuffleFlight {
     }
 
     /// The order is known at `time` (the new one, or the old one if none
-    /// came): drop the records back in, once the riffle is done.
+    /// came): drop the records straight back in (once the first riffle has
+    /// had its time; the hand goes on riffling as they leave it).
     mutating func drop(_ records: [Record], at time: Double) {
         dropAt = max(time + 0.02, Self.riffled + 0.08)
         landing = records
@@ -256,7 +283,7 @@ struct ShuffleFlight {
     private func liftPose(_ i: Int, at time: Double) -> (pose: RecordPose, u: Double, z: Double) {
         let n = lifted.count
         let start = lifted[i].slot.pose
-        let place = fanBefore.firstIndex(of: i) ?? 0
+        let place = places[0][i]
         let delay = 0.02 * Double(abs(i - open))
         let u = Ease.clamp((time - delay) / (Self.fanAt - delay))
         let rise = Ease.out(u / 0.5)
@@ -269,17 +296,18 @@ struct ShuffleFlight {
         return (RecordPose.bezier(start, up, fan, rise), u, Self.handZ(place))
     }
 
-    /// In the hand: riffled once, then held, swaying gently while it waits.
-    /// The riffle: the carried half rides out along its spokes clear of the
-    /// others, both halves slide round (each keeping its own order, so no
-    /// two records cross), and the carried records come down into the gaps.
+    /// In the hand: riffled, over and over (slower after the first),
+    /// swaying gently, until it's time to drop. A riffle: the carried half
+    /// rides out along its spokes clear of the others, both halves slide
+    /// round (each keeping its own order, so no two records cross), and the
+    /// carried records come down into the gaps.
     private func airPose(_ i: Int, at time: Double) -> (pose: RecordPose, z: Double) {
         let n = lifted.count
-        let from = fanBefore.firstIndex(of: i) ?? 0
-        let to = fanAfter.firstIndex(of: i) ?? 0
-        let u = Ease.clamp((time - Self.fanAt) / Self.pass)
+        let (k, u) = Self.riffle(at: time)
+        let from = places[k][i]
+        let to = places[k + 1][i]
         let slide = Ease.inOut((u - 0.3) / 0.4)
-        let out = carried.contains(i)
+        let out = carried[k].contains(i)
             ? Self.lane(count: n) * (Ease.inOut(u / 0.3) - Ease.inOut((u - 0.7) / 0.3))
             : 0
         // The whole hand sways as one, so the gaps stay as they are.
@@ -309,7 +337,7 @@ struct ShuffleFlight {
         let middle = Double(lifted.count - 1) / 2
         let leaving = lifted.indices
             .filter { !landingKeys.contains(lifted[$0].item.key) }
-            .map { (i: $0, place: fanAfter.firstIndex(of: $0) ?? 0) }
+            .map { (i: $0, place: places[Self.riffle(at: dropAt).index + 1][$0]) }
             .sorted { abs(Double($0.place) - middle) > abs(Double($1.place) - middle) }
         for (k, record) in leaving.enumerated() {
             let i = record.i
