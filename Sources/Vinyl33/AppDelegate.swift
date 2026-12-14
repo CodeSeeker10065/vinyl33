@@ -182,6 +182,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let parts = raw.split(separator: ",").compactMap { Double($0) }
             if parts.count == 2 { LikeHeartDebug.shared.pose = (parts[0], parts[1]) }
         }
+        // VINYL33_SNAPSHOT_HOVER = sleeve | sleeve-first | heart: the deck sleeve's
+        // heart as with the pointer on the sleeve (first time) / on the heart.
+        LikeHeartDebug.shared.hover = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_HOVER"]
+            .flatMap(LikeHeartDebug.Hover.init(rawValue:))
         let fakeAlbumBack = AlbumBackModel()
         let fakeTracks = [
             ("Intro: Pressing Play", "1:12"), ("Midnight Static", "3:41"),

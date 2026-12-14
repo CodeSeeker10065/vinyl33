@@ -132,6 +132,80 @@ struct SleeveHeart: View {
     }
 }
 
+/// The deck sleeve's heart, and the way to it: with the pointer on the
+/// sleeve, a faint dashed sketch of the heart shows where the pen would go.
+/// Click it and the pen draws the heart; hover a drawn heart and it lifts a
+/// little, click it and it's rubbed out. Only the heart's own corner takes
+/// the click; the rest of the sleeve still flips it.
+struct SleeveLikeHeart: View {
+    let status: PlayerState.LikeStatus
+    let sleeveSize: CGFloat
+    /// The pointer is somewhere on the sleeve's front.
+    let sleeveHovered: Bool
+    let onToggle: () -> Void
+
+    @State private var hovering = false
+    /// "Like" is spelled out on every hover of the sleeve until the heart
+    /// has been used once; after that only over the heart itself.
+    @AppStorage("likeHeartHintSeen") private var hintSeen = false
+
+    var body: some View {
+        let width = sleeveSize * 0.125
+        let liked = status == .like
+        let usable = status != .unavailable
+        let debug = LikeHeartDebug.shared.hover
+        let overSleeve = usable && (sleeveHovered || debug != nil)
+        let overHeart = usable && (hovering || debug == .heart)
+        let showHint = overHeart || (overSleeve && !liked && !(debug == nil ? hintSeen : debug != .sleeveFirst))
+
+        ZStack {
+            if overSleeve && !liked {
+                // The pencil sketch the pen will go over.
+                PenHeartShape()
+                    .stroke(Color.white.opacity(overHeart ? 0.62 : 0.34),
+                            style: StrokeStyle(lineWidth: max(width * 0.035, 1), lineCap: .round,
+                                               dash: [width * 0.075, width * 0.065]))
+                    .shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5)
+                    .transition(.opacity)
+            }
+            PenMark(shape: PenHeartShape(), marked: liked, width: max(width * 0.068, 1.2))
+                // Over a drawn heart: it lifts, ready to be rubbed out.
+                .opacity(liked && overHeart ? 0.72 : 1)
+                .scaleEffect(liked && overHeart ? 1.06 : 1)
+        }
+        .frame(width: width, height: width * 0.9)
+        .overlay(alignment: .leading) {
+            if showHint {
+                Text(liked ? "Unlike" : "Like")
+                    .font(.system(size: max(width * 0.2, 10), design: .serif).italic())
+                    .foregroundStyle(.white.opacity(0.7))
+                    .shadow(color: .black.opacity(0.5), radius: 2, y: 0.5)
+                    .fixedSize()
+                    // Just left of the heart, running leftwards.
+                    .frame(width: 0, alignment: .trailing)
+                    .offset(x: -width * 0.1, y: width * 0.08)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.15)) { hovering = inside }
+        }
+        .onTapGesture {
+            hintSeen = true
+            onToggle()
+        }
+        .pointerStyle(usable ? .link : nil)
+        .help(liked ? "Unlike: rub the heart out" : "Like")
+        .allowsHitTesting(usable)
+        .rotationEffect(.degrees(-9))
+        .padding(.bottom, sleeveSize * 0.08)
+        .padding(.trailing, sleeveSize * 0.14)
+        .frame(width: sleeveSize, height: sleeveSize, alignment: .bottomTrailing)
+    }
+}
+
 // MARK: - Liking
 
 @MainActor
@@ -177,4 +251,7 @@ struct LikeMenuItems: View {
 final class LikeHeartDebug {
     static let shared = LikeHeartDebug()
     var pose: (drawn: Double, rub: Double)?
+    /// Holds the deck sleeve's heart as if the pointer were on it.
+    enum Hover: String { case sleeve, sleeveFirst = "sleeve-first", heart }
+    var hover: Hover?
 }
