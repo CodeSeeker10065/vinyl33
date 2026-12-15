@@ -199,12 +199,20 @@ final class ShelfStore {
     @ObservationIgnored private var persistent = true
     private static let sortKey = "shelfSortOrder"
 
-    init() {
+    /// Where shelf.json and library.json live.
+    private let folder: URL?
+    /// Albums are looked over online (`checkAlbums`); off in tests and snapshots.
+    private let checksAlbums: Bool
+
+    init(folder: URL? = ShelfStore.defaultFolder,
+         checksAlbums: Bool = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT"] == nil) {
+        self.folder = folder
+        self.checksAlbums = checksAlbums
         sortOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(SortOrder.init) ?? .artist
         source = UserDefaults.standard.string(forKey: Self.sourceKey).flatMap(Source.init) ?? .mine
         load()
-        library = Self.read(Self.libraryURL) ?? []
-        if ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT"] == nil {
+        library = Self.read(libraryURL) ?? []
+        if checksAlbums {
             Task { await checkAlbums() }
         }
     }
@@ -216,7 +224,7 @@ final class ShelfStore {
     /// YTM lists by its music videos — each track's song in its place, so
     /// it plays the songs.
     private func checkAlbums() async {
-        guard !checking, persistent else { return }
+        guard checksAlbums, !checking, persistent else { return }
         checking = true
         defer { checking = false }
         while let record = records.first(where: {
@@ -312,24 +320,42 @@ final class ShelfStore {
         records.filter { $0.isSong && album.albumHolds(title: $0.title, artist: $0.artist, videoId: $0.videoId) }
     }
 
-    /// Puts it on. A song already on a shelved album isn't added again; an
+    /// Puts it on (see `file`).
+    func add(_ record: ShelfRecord) {
+        guard let filed = Self.file(record, into: &records) else { return }
+        lastAdded = filed.id
+        save()
+        if filed.kind == .album { Task { await checkAlbums() } }
+    }
+
+    /// Files a record onto `records`, returning it as filed (nil: it's on
+    /// already). A song already on a shelved album isn't added again; an
     /// album takes in the songs from it already shelved as singles (they're
     /// filed inside it now).
-    func add(_ record: ShelfRecord) {
-        guard !record.title.isEmpty, !contains(record) else { return }
+    nonisolated static func file(_ record: ShelfRecord, into records: inout [ShelfRecord]) -> ShelfRecord? {
+        guard !record.title.isEmpty, !records.contains(where: { $0.same(as: record) }) else { return nil }
         var record = record
         record.videoId = record.videoId.flatMap { $0.isEmpty ? nil : $0 }
         if record.isSong {
-            guard album(holding: record.title, artist: record.artist, videoId: record.videoId) == nil
-            else { return }
+            guard !records.contains(where: {
+                $0.albumHolds(title: record.title, artist: record.artist, videoId: record.videoId)
+            }) else { return nil }
         } else if record.kind == .album {
-            let absorbed = Set(singles(on: record).map(\.id))
-            records.removeAll { absorbed.contains($0.id) }
+            records.removeAll { $0.isSong && record.albumHolds(title: $0.title, artist: $0.artist, videoId: $0.videoId) }
         }
         records.append(record)
-        lastAdded = record.id
+        return record
+    }
+
+    /// Records from an exported shelf, filed in as Keep files them (see
+    /// `ShelfTransfer.merge`). Returns how many were added.
+    func importRecords(_ incoming: [ShelfRecord]) -> Int {
+        let (merged, added) = ShelfTransfer.merge(incoming, into: records)
+        guard added > 0 else { return 0 }
+        records = merged
         save()
-        if record.kind == .album { Task { await checkAlbums() } }
+        Task { await checkAlbums() }
+        return added
     }
 
     func remove(_ record: ShelfRecord) {
@@ -416,29 +442,28 @@ final class ShelfStore {
         add(record)
     }
 
-    private static var libraryURL: URL? {
-        fileURL?.deletingLastPathComponent().appendingPathComponent("library.json")
-    }
+    private var libraryURL: URL? { folder?.appendingPathComponent("library.json") }
 
     private func saveLibrary() {
         guard persistent else { return }
-        write(library, to: Self.libraryURL)
+        write(library, to: libraryURL)
     }
 
     // MARK: Disk
 
     /// The app isn't sandboxed, but if it were, Application Support would
     /// resolve inside its container all the same.
-    private static var fileURL: URL? {
+    nonisolated static var defaultFolder: URL? {
         guard let support = try? FileManager.default.url(for: .applicationSupportDirectory,
                                                          in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
         else { return nil }
         return support.appendingPathComponent("Vinyl33", isDirectory: true)
-            .appendingPathComponent("shelf.json")
     }
 
-    private static func coder() -> (JSONEncoder, JSONDecoder) {
+    private var fileURL: URL? { folder?.appendingPathComponent("shelf.json") }
+
+    nonisolated static func coder() -> (JSONEncoder, JSONDecoder) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -448,20 +473,27 @@ final class ShelfStore {
     }
 
     private func load() {
-        records = Self.read(Self.fileURL) ?? []
+        records = Self.read(fileURL) ?? []
     }
 
     private func save() {
         guard persistent else { return }
-        write(records, to: Self.fileURL)
+        write(records, to: fileURL)
     }
 
+    /// A file that's there but can't be read (damaged, half written) is
+    /// moved aside as shelf.unreadable-<time>.json, so the next save starts
+    /// a new one instead of writing over the listener's records.
     private static func read(_ url: URL?) -> [ShelfRecord]? {
         guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
         do {
             return try coder().1.decode([ShelfRecord].self, from: Data(contentsOf: url))
         } catch {
-            NSLog("Vinyl33: shelf — couldn't read \(url.path): \(error)")
+            let aside = url.deletingPathExtension()
+                .appendingPathExtension("unreadable-\(Int(Date.now.timeIntervalSince1970))")
+                .appendingPathExtension(url.pathExtension)
+            let moved = (try? FileManager.default.moveItem(at: url, to: aside)) != nil
+            NSLog("Vinyl33: shelf — couldn't read \(url.path)\(moved ? ", kept as \(aside.lastPathComponent)" : ""): \(error)")
             return nil
         }
     }

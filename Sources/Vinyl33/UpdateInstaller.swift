@@ -12,6 +12,14 @@ enum UpdateInstaller {
         case download, checksum, mount, wrongApp, copy, swap
     }
 
+    /// How far `fetch` has got.
+    enum Step: Equatable, Sendable {
+        /// Downloading the disk image: the share in so far, nil until it's known.
+        case downloading(Double?)
+        /// Checking the disk image and the app in it, and staging that app.
+        case checking
+    }
+
     /// Whether the app at `app` can be swapped where it stands: not when it
     /// runs from the disk image or from macOS's translocated (read-only)
     /// copy, nor from a folder this user can't write to.
@@ -24,14 +32,19 @@ enum UpdateInstaller {
 
     /// Downloads the release's disk image, checks it and leaves its app,
     /// checked too, in a temporary folder on `target`'s volume, ready to swap.
+    /// `report` hears how far it has got, from any thread.
     static func fetch(_ download: UpdateChecker.Download, version: String, identifier: String,
-                      beside target: URL) async throws -> URL {
+                      beside target: URL,
+                      report: @escaping @Sendable (Step) -> Void = { _ in }) async throws -> URL {
         var request = URLRequest(url: download.url, timeoutInterval: 60)
         request.setValue("Vinyl33", forHTTPHeaderField: "User-Agent")
-        guard let (file, response) = try? await URLSession.shared.download(for: request),
+        report(.downloading(nil))
+        let progress = ProgressRelay { report(.downloading($0)) }
+        guard let (file, response) = try? await URLSession.shared.download(for: request, delegate: progress),
               (response as? HTTPURLResponse)?.statusCode == 200
         else { throw Failure.download }
         defer { try? FileManager.default.removeItem(at: file) }
+        report(.checking)
         guard (try? sha256(of: file)) == download.sha256 else { throw Failure.checksum }
         return try stage(file, beside: target, identifier: identifier, version: version)
     }
@@ -138,5 +151,24 @@ enum UpdateInstaller {
         do { try process.run() } catch { return false }
         process.waitUntilExit()
         return process.terminationStatus == 0
+    }
+}
+
+/// Passes a download's share in so far on as it comes in. (The async
+/// download never calls a delegate's didWriteData, so this watches the
+/// task's own progress instead.)
+private final class ProgressRelay: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let report: @Sendable (Double) -> Void
+    private var observation: NSKeyValueObservation?
+
+    init(_ report: @escaping @Sendable (Double) -> Void) {
+        self.report = report
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        observation = task.progress.observe(\.fractionCompleted) { [report] progress, _ in
+            guard !progress.isIndeterminate, progress.fractionCompleted > 0 else { return }
+            report(min(progress.fractionCompleted, 1))
+        }
     }
 }

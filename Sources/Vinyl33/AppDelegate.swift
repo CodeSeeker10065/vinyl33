@@ -101,6 +101,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: Liking (Song menu: ⌘L)
 
+    /// File → Export Shelf… / Import Shelf….
+    @objc func exportShelf(_ sender: Any?) { ShelfTransfer.exportFromMenu() }
+    @objc func importShelf(_ sender: Any?) { ShelfTransfer.importFromMenu() }
+
     @objc func likeSong(_ sender: Any?) { toggleLike(.like) }
     @objc func dislikeSong(_ sender: Any?) { toggleLike(.dislike) }
 
@@ -127,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         default: nil
         }
         if item.action == #selector(showAlbumWall(_:)) { return wall != nil && modes != nil }
+        if item.action == #selector(exportShelf(_:)) { return !ShelfStore.shared.records.isEmpty }
         guard let target else { return true }
         item.state = modes?.mode == target ? .on : .off
         return modes != nil

@@ -26,7 +26,7 @@ final class WallImageStore {
     func load(_ artwork: String) async -> NSImage? {
         if let image = image(for: artwork) { images[artwork] = image; return image }
         guard let url = URL(string: PlayerController.upgradedArtworkURL(artwork)),
-              let image = await ArtworkLoader.shared.image(for: url) else { return nil }
+              let image = await ArtworkLoader.shared.image(for: url, keep: false) else { return nil }
         images[artwork] = image
         return image
     }

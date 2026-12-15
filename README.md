@@ -95,7 +95,10 @@ running underneath, so the music never stops.
   its × hides it until the next version. Click the pill and **Install and
   Relaunch**: the app downloads the release's disk image, checks it, puts the
   new version in its own place and opens it again (the music stops while it
-  does), so there's no disk image to open and nothing to drag. The download
+  does), so there's no disk image to open and nothing to drag. While it does,
+  the pill fills from the left and says how far it has got (**Downloading
+  42%**, then **Installing…**), and so does the menu item, which also shows
+  it when the pill was hidden. The download
   must match the SHA-256 GitHub lists for it, and the app inside must be
   Vinyl 33⅓ at that version with its code seal unbroken; if anything doesn't
   check out, nothing is changed and the release page is offered instead. The
@@ -128,6 +131,14 @@ running underneath, so the music never stops.
   each time you open it, ↻ to sync now; never changed), with **Keep on my
   shelf** to copy one here. Albums YouTube Music lists by their music videos
   play their songs instead.
+  **File → Export Shelf…** saves a copy of your shelf as a JSON file, and
+  **Import Shelf…** brings one back, on this Mac or another: records already
+  on the shelf stay as they are, the rest are added (a song already on a kept
+  album isn't added again, and an imported album takes in its songs you'd kept
+  on their own, as Keep does); nothing else is taken off. If the shelf's file
+  is ever damaged, the app keeps it aside (`shelf.unreadable-….json`, next to
+  `shelf.json` in `~/Library/Application Support/Vinyl33`) instead of saving
+  over it.
 - **Like / dislike**: rest the pointer on the deck's sleeve and a faint
   dashed heart is sketched in its corner; click it and a small heart is
   drawn there in silver paint pen, liking the song on YouTube Music itself,
@@ -171,12 +182,27 @@ Requires Xcode (macOS 15+):
 ```
 
 To make a disk image to share: `./scripts/build-app.sh --dmg` → `build/Vinyl33-<version>.dmg`
-(runs on Apple Silicon and Intel). Open it and drag the app onto **Applications**.
+(runs on Apple Silicon and Intel). Its window shows the three steps below over the three icons.
 
-The app isn't notarized by Apple, so the first launch shows macOS's "could not verify… free of
-malware" dialog (it's macOS's own, so the app can't change its buttons). Click **Done**, then open
-**If blocked - Open Security Settings** in the disk image (or go to System Settings → Privacy &
-Security), scroll down and click **Open Anyway**. You only need to do this once.
+### First launch
+
+The app isn't notarized by Apple, so macOS asks once before it first opens:
+
+1. Open the disk image and drag **Vinyl 33⅓** onto **Applications**.
+2. Open Vinyl 33⅓ from Applications. macOS says it "could not verify… free of malware" (it's
+   macOS's own dialog, so the app can't change its buttons). Click **Done**.
+3. Open **3 - If blocked, Open Security Settings** in the disk image (or go to System Settings →
+   Privacy & Security), scroll down to "Vinyl 33⅓ was blocked…" and click **Open Anyway**, then
+   **Open Anyway** again and enter your password. It opens, and won't ask again.
+
+Updates installed from the app's **Update** pill don't ask again either.
+
+Optional, if you'd rather use Terminal: after step 1, this removes the download mark macOS checks,
+so the app opens straight away. Only do it for a copy you downloaded from this project's releases.
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Vinyl 33⅓.app"
+```
 
 First launch shows the YouTube Music site — sign in with your Google account
 (the login is stored in the app's own persistent web storage, separate from
@@ -196,6 +222,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
 # a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> | none (default 1.5; later keeps the records mixing face down; none turns them up as they were at 8 s)
 # live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
+# the Update pill: --env VINYL33_SNAPSHOT_UPDATE=1.2.0 (offered) | 1.2.0,0.42 (42% downloaded) | 1.2.0,installing
 # the YouTube Music changed note: --env VINYL33_SNAPSHOT_PAGE=queue,lyrics (parts not found: bar video playPause next previous progress title shuffle repeat like queue lyrics search)
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
