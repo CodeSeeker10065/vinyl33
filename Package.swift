@@ -8,6 +8,11 @@ let package = Package(
         .executableTarget(
             name: "Vinyl33",
             path: "Sources/Vinyl33"
-        )
+        ),
+        .testTarget(
+            name: "Vinyl33Tests",
+            dependencies: ["Vinyl33"],
+            path: "Tests/Vinyl33Tests"
+        ),
     ]
 )

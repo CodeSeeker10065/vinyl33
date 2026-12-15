@@ -186,6 +186,15 @@ final class WebBridge {
         await eval(YTMusicJS.setShuffle(mode.rawValue)) == "1"
     }
 
+    /// After a shuffle press: whether YTM's new order is in its store yet.
+    func shuffleAnswered() async -> ShuffleOrderWait.Answer {
+        switch await eval(YTMusicJS.shuffleAnswered) {
+        case "1": .answered
+        case "0": .waiting
+        default: .unwatched
+        }
+    }
+
     func setRepeat(_ mode: PlayerState.RepeatMode) async -> Bool {
         await eval(YTMusicJS.setRepeat(mode.rawValue)) == "1"
     }
