@@ -726,7 +726,8 @@ private struct TopBar: View {
     }
 }
 
-/// A newer release: click for its page, × to hide it until the next one.
+/// A newer release: click to install it (or for its page, when it can't be
+/// installed from here), × to hide it until the next one.
 private struct UpdatePill: View {
     private let checker = UpdateChecker.shared
     @State private var hovering = false
@@ -734,11 +735,11 @@ private struct UpdatePill: View {
     var body: some View {
         if let release = checker.pill {
             HStack(spacing: 0) {
-                Button { checker.openRelease() } label: {
+                Button { checker.update() } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 11, weight: .bold))
-                        Text("Update \(release.version)")
+                        Text(checker.installing ? "Updating…" : "Update \(release.version)")
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .padding(.leading, 11)
@@ -747,7 +748,10 @@ private struct UpdatePill: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Vinyl 33⅓ \(release.version) is out — open its release page to download it")
+                .disabled(checker.installing)
+                .help(checker.installable != nil
+                      ? "Vinyl 33⅓ \(release.version) is out — install it and relaunch"
+                      : "Vinyl 33⅓ \(release.version) is out — open its release page to download it")
                 Button { withAnimation(.easeOut(duration: 0.2)) { checker.dismissPill() } } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))

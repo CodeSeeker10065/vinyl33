@@ -91,8 +91,17 @@ running underneath, so the music never stops.
   **Colored Vinyl** do the same from the menu.
 - **Update check**: at launch and every 6 hours the app asks GitHub for the
   newest release (an anonymous request for the public release list; nothing
-  about you is sent). A newer version shows an **Update** pill on the deck
-  that opens its release page; its × hides it until the next version.
+  about you is sent). A newer version shows an **Update** pill on the deck;
+  its × hides it until the next version. Click the pill and **Install and
+  Relaunch**: the app downloads the release's disk image, checks it, puts the
+  new version in its own place and opens it again (the music stops while it
+  does), so there's no disk image to open and nothing to drag. The download
+  must match the SHA-256 GitHub lists for it, and the app inside must be
+  Vinyl 33⅓ at that version with its code seal unbroken; if anything doesn't
+  check out, nothing is changed and the release page is offered instead. The
+  pill opens the release page, as before, when the app can't replace itself
+  (run from the disk image, or from a folder you can't write to) or the
+  release has no checked disk image.
   **Vinyl 33⅓ → Check for Updates…** asks right away, and **Check
   Automatically** turns the background check off.
 - **The shelf**: your own collection, kept by the app on your Mac. Hit
@@ -178,6 +187,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
 # a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> | none (default 1.5; later keeps the records mixing face down; none turns them up as they were at 8 s)
 # live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
+# the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 
 ## Notes
