@@ -639,11 +639,51 @@ enum YTMusicJS {
           \(modeFunctions)
           const b = vinylModeButtons(bar).shuffle;
           if (!b) { return '0'; }
+          \(orderSignatureFunction)
+          // Note the queue as it is, so shuffleAnswered can tell when the
+          // new order lands in YTM's store (before its list re-renders).
+          const st = vinylQueueStore(), items = st ? vinylStoreItems(st) : null;
+          window.vinylShuffleWatch = items ? { items: items, order: vinylOrderSignature(items) } : null;
           if (vinylShuffleStatus(bar) !== \(jsString(status))) { b.click(); }
           return '1';
         })();
         """
     }
+
+    /// The store's queue items as one string of video ids (the song each
+    /// item plays), enough to tell one order from another.
+    static let orderSignatureFunction = """
+    const vinylOrderSignature = items => (items || []).map(it => {
+      try {
+        const w = it.playlistPanelVideoWrapperRenderer;
+        const r = it.playlistPanelVideoRenderer
+          || (w && w.primaryRenderer && w.primaryRenderer.playlistPanelVideoRenderer);
+        if (r && r.videoId) { return r.videoId; }
+        const m = /"videoId":"([^"]+)"/.exec(JSON.stringify(it));
+        return m ? m[1] : '?';
+      } catch (e) { return '?'; }
+    }).join(',');
+    """
+
+    /// After a shuffle press: has YTM's new order landed in its store?
+    /// YTM's shuffle button asks YouTube's server for a freshly shuffled
+    /// queue (one watch-next round trip) and swaps the store's items when
+    /// the answer comes. '1' it has (asked once: the watch ends), '0' not
+    /// yet, '' nothing to watch (no store, or no press armed it).
+    static let shuffleAnswered = """
+    (() => {
+      \(queueStoreFunctions)
+      \(orderSignatureFunction)
+      const w = window.vinylShuffleWatch, st = vinylQueueStore();
+      if (!w || !st) { return ''; }
+      const items = vinylStoreItems(st);
+      if (!items || items === w.items) { return '0'; }
+      w.items = items;
+      if (vinylOrderSignature(items) === w.order) { return '0'; }
+      window.vinylShuffleWatch = null;
+      return '1';
+    })();
+    """
 
     /// Set YTM's repeat to 'NONE' | 'ALL' | 'ONE': its button steps off →
     /// all → one → off, so click it as many times as it takes from where it
