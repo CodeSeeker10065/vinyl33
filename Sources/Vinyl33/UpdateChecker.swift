@@ -4,7 +4,9 @@ import Observation
 /// Asks GitHub for the newest release (anonymously: a plain request for the
 /// public release list, nothing about the listener is sent) at launch and
 /// every few hours. A newer one shows as an "Update" pill on the deck that
-/// opens its release page; Vinyl 33⅓ ▸ Check for Updates… asks right away.
+/// offers to install it and relaunch (UpdateInstaller), or opens its release
+/// page when it can't be installed from here; Vinyl 33⅓ ▸ Check for Updates…
+/// asks right away.
 @MainActor
 @Observable
 final class UpdateChecker {
@@ -13,12 +15,27 @@ final class UpdateChecker {
     struct Release: Equatable {
         let version: String
         let page: URL
+        /// Its disk image, when GitHub lists one with a SHA-256.
+        var download: Download?
+    }
+
+    struct Download: Equatable {
+        let url: URL
+        let sha256: String
     }
 
     /// A release newer than this app, once one is found.
     private(set) var available: Release?
     /// The version whose pill the listener closed (the menu still offers it).
     private(set) var dismissedVersion: String?
+    /// The newer release is being downloaded and put in.
+    private(set) var installing = false
+
+    /// Whether this copy of the app can be swapped where it stands.
+    private let replaceable = UpdateInstaller.canReplace(Bundle.main.bundleURL)
+
+    /// The newer release's disk image, when the app can install it itself.
+    var installable: Download? { replaceable ? available?.download : nil }
 
     /// Shown on the deck: a newer release the listener hasn't closed.
     var pill: Release? {
@@ -87,19 +104,69 @@ final class UpdateChecker {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = json["tag_name"] as? String,
+              let found = Self.release(from: json)
+        else { return nil }
+        let release = Self.isNewer(found.version, than: Self.currentVersion) ? found : nil
+        available = release
+        return .some(release)
+    }
+
+    /// The release in GitHub's answer. Its disk image is the .dmg served
+    /// from github.com over https that GitHub lists a SHA-256 for.
+    nonisolated static func release(from json: [String: Any]) -> Release? {
+        guard let tag = json["tag_name"] as? String,
               let page = (json["html_url"] as? String).flatMap(URL.init(string:))
         else { return nil }
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-        let release = Self.isNewer(version, than: Self.currentVersion)
-            ? Release(version: version, page: page) : nil
-        available = release
-        return .some(release)
+        let assets = json["assets"] as? [[String: Any]] ?? []
+        let download = assets.lazy.compactMap { asset -> Download? in
+            guard let name = asset["name"] as? String, name.hasSuffix(".dmg"),
+                  let url = (asset["browser_download_url"] as? String).flatMap(URL.init(string:)),
+                  url.scheme == "https", url.host == "github.com",
+                  let digest = asset["digest"] as? String, digest.hasPrefix("sha256:")
+            else { return nil }
+            let sha256 = digest.dropFirst("sha256:".count).lowercased()
+            guard sha256.count == 64, sha256.allSatisfy(\.isHexDigit) else { return nil }
+            return Download(url: url, sha256: sha256)
+        }.first
+        return Release(version: version, page: page, download: download)
     }
 
     func openRelease() {
         guard let available else { return }
         NSWorkspace.shared.open(available.page)
+    }
+
+    /// The pill's click: offers to install the newer release, or opens its
+    /// page when it can't be installed from here.
+    func update() {
+        if installable != nil { offer() } else { openRelease() }
+    }
+
+    /// Downloads the newer release, checks it, swaps it in for this app and
+    /// relaunches. A release that doesn't check out changes nothing.
+    func install() {
+        guard let available, let download = installable, !installing else { return }
+        installing = true
+        let target = Bundle.main.bundleURL
+        let identifier = Bundle.main.bundleIdentifier ?? ""
+        Task {
+            do {
+                let staged = try await UpdateInstaller.fetch(download, version: available.version,
+                                                             identifier: identifier, beside: target)
+                try UpdateInstaller.swap(staged: staged, target: target,
+                                         waitingFor: ProcessInfo.processInfo.processIdentifier, relaunch: true)
+                NSApp.terminate(nil)
+            } catch {
+                installing = false
+                let alert = NSAlert()
+                alert.messageText = "Couldn't install Vinyl 33⅓ \(available.version)"
+                alert.informativeText = "The download failed or didn't check out, so nothing was changed. The release page has the new version to download."
+                alert.addButton(withTitle: "Open Release Page")
+                alert.addButton(withTitle: "Later")
+                if alert.runModal() == .alertFirstButtonReturn { openRelease() }
+            }
+        }
     }
 
     /// Hides the deck's pill until a newer version than this one comes out.
@@ -134,13 +201,25 @@ final class UpdateChecker {
     }
 
     private func offer() {
-        guard let available else { return }
+        guard let available, !installing else { return }
         let alert = NSAlert()
         alert.messageText = "Vinyl 33⅓ \(available.version) is available"
-        alert.informativeText = "You have \(Self.currentVersion). The release page has the new version to download."
-        alert.addButton(withTitle: "Open Release Page")
+        guard installable != nil else {
+            alert.informativeText = "You have \(Self.currentVersion). The release page has the new version to download."
+            alert.addButton(withTitle: "Open Release Page")
+            alert.addButton(withTitle: "Later")
+            if alert.runModal() == .alertFirstButtonReturn { openRelease() }
+            return
+        }
+        alert.informativeText = "You have \(Self.currentVersion). Vinyl 33⅓ can download the new version, install it and relaunch; the music stops while it does."
+        alert.addButton(withTitle: "Install and Relaunch")
         alert.addButton(withTitle: "Later")
-        if alert.runModal() == .alertFirstButtonReturn { openRelease() }
+        alert.addButton(withTitle: "Open Release Page")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: install()
+        case .alertThirdButtonReturn: openRelease()
+        default: break
+        }
     }
 
     /// Dotted versions compared number by number ("1.10" > "1.9", "1.1" == "1.1.0").

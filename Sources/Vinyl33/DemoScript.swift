@@ -10,7 +10,8 @@ extension Notification.Name {
 /// to watch the crate's tricks in the real app against real playback:
 /// `radio` (a radio from the last song played here), `crate` (open Up next),
 /// `shuffle` / `repeat` (press them, as the crate's tabs do), a number
-/// (wait that many seconds), `quit`.
+/// (wait that many seconds), `update` (check for a newer release and install
+/// it without asking; with VINYL33_PRETEND_VERSION), `quit`.
 @MainActor
 enum DemoScript {
     static func runIfAsked(state: PlayerState, controller: PlayerController, webView: WKWebView,
@@ -38,6 +39,9 @@ enum DemoScript {
                 case "repeat":
                     CratePerf.shared.event("press repeat")
                     controller.cycleRepeat()
+                case "update":
+                    await UpdateChecker.shared.check()
+                    UpdateChecker.shared.install()
                 case "quit":
                     NSApp.terminate(nil)
                 default:
