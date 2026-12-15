@@ -59,12 +59,37 @@ struct WallLayout {
         }
     }
 
-    /// The item on a tile: neighbours across differ whenever there are a
-    /// few to go round.
-    static func itemIndex(column: Int, tile: Int, count: Int) -> Int {
+    /// How many covers a wall needs: `rows` per column so a column never
+    /// shows one twice, twice that so neighbouring columns never share
+    /// one, `rows × columns` for every column its own (1440×900: 9, 18, 99).
+    var coversForNoRepeatInAColumn: Int { rows }
+    var coversForNoSharedNeighbours: Int { rows * 2 }
+    var coversForAllDifferent: Int { rows * columns }
+
+    /// The item on a tile. The covers are dealt into groups, one per
+    /// column while there are enough to go round (`rows` each), and a
+    /// column only ever shows its own group: columns drift at different
+    /// speeds, so two columns cycling one shared list would sooner or later
+    /// line the same cover up side by side. With 2+ groups neighbours never
+    /// share a group; a group of at least `rows` never shows a cover twice
+    /// in a column at once.
+    func itemIndex(column: Int, tile: Int, count: Int) -> Int {
+        Self.itemIndex(column: column, tile: tile, count: count, rows: rows, columns: columns)
+    }
+
+    static func groups(count: Int, rows: Int, columns: Int) -> Int {
+        max(1, min(columns, count / max(rows, 1)))
+    }
+
+    static func itemIndex(column: Int, tile: Int, count: Int, rows: Int, columns: Int) -> Int {
         guard count > 0 else { return 0 }
-        let raw = tile + column * 11
-        return ((raw % count) + count) % count
+        let groups = groups(count: count, rows: rows, columns: columns)
+        let group = column % groups
+        let size = (count - group + groups - 1) / groups    // items group, group+groups, …
+        // Columns sharing a group start at different covers.
+        let raw = tile + (column / groups) * 7
+        let k = ((raw % size) + size) % size
+        return group + k * groups
     }
 }
 
@@ -180,7 +205,7 @@ private struct WallGrid: View {
             if !items.isEmpty {
                 ForEach(0..<layout.columns, id: \.self) { column in
                     ForEach(layout.slots(column: column, at: t)) { slot in
-                        let item = items[WallLayout.itemIndex(column: column, tile: slot.id, count: items.count)]
+                        let item = items[layout.itemIndex(column: column, tile: slot.id, count: items.count)]
                         WallTile(item: item, size: layout.cell, store: model.images,
                                  preview: model.previewHover == item.id && slot.id == 2) {
                             model.choose(item)

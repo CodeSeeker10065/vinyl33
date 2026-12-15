@@ -35,6 +35,50 @@ struct WallItem: Equatable, Identifiable, Sendable {
         (title + "|" + artist).lowercased()
     }
 
+    /// The same song however a source spells it: "Song (feat. B)" by
+    /// "A, B" from Home and "Song" by "A & B" from the player are one.
+    static func looseSongKey(_ title: String, _ artist: String) -> String {
+        let name = loose(title)
+        // A title that's all brackets ("(Intro)") keeps them.
+        return (name.isEmpty ? title.lowercased() : name) + "|" + loose(primaryArtist(artist))
+    }
+
+    /// The same picture at any size: YTM's image hosts differ only in the
+    /// size suffix ("=w544-h544-l90-rj"), and video stills in the file name.
+    static func coverKey(_ url: String) -> String? {
+        guard !url.isEmpty, let parts = URLComponents(string: url), let host = parts.host?.lowercased() else { return nil }
+        if host.hasSuffix("ytimg.com") {
+            // i.ytimg.com/vi/<videoId>/hqdefault.jpg, /vi_webp/…, sddefault …
+            let path = parts.path.split(separator: "/")
+            if path.count >= 2, path[0].hasPrefix("vi") { return "still:" + path[1] }
+        }
+        if host.hasSuffix("googleusercontent.com") || host.hasSuffix("ggpht.com") {
+            let path = parts.path
+            let base = path.split(separator: "=", maxSplits: 1).first.map(String.init) ?? path
+            return "art:" + base
+        }
+        return "url:" + host + parts.path
+    }
+
+    /// Lowercased, accents folded, bracketed extras ("(feat. B)",
+    /// "[Official Video]") and " - Remastered 2011" tails dropped, then
+    /// letters and digits only.
+    static func loose(_ text: String) -> String {
+        var s = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        s = s.replacingOccurrences(of: #"[\(\[][^\)\]]*[\)\]]"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\s[-–—]\s.*$"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\s(feat\.?|ft\.?|featuring)\s.*$"#, with: " ", options: .regularExpression)
+        let kept = s.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : " " }
+        return String(kept).split(separator: " ").joined(separator: " ")
+    }
+
+    /// The first artist of "A, B", "A & B", "A x B", "A feat. B", "A and B".
+    static func primaryArtist(_ artist: String) -> String {
+        let s = artist.folding(options: [.caseInsensitive], locale: nil)
+        let pattern = #"\s*(,|&|\+|/|\s(x|×|and|with|feat\.?|ft\.?|featuring)\s).*$"#
+        return s.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+    }
+
     static func isAlbumId(_ id: String) -> Bool {
         id.range(of: #"^MPREb_[A-Za-z0-9_-]{4,60}$"#, options: .regularExpression) != nil
     }
@@ -87,9 +131,12 @@ enum WallRoute {
 
 enum AlbumWallContent {
     /// Home suggestions first (or, when they failed, the library's albums),
-    /// then recently played; each record once.
+    /// then recently played; each record once, and none that's the centre
+    /// sleeve. Once means: not the same ID, not the same song however it's
+    /// spelled or whichever video it is (music video or audio track), and
+    /// not the same cover picture (a song and its album).
     static func merge(home: [WallItem]?, library: [ShelfRecord], recents: [HistoryEntry],
-                      limit: Int = 90) -> [WallItem] {
+                      excluding centre: WallItem? = nil, limit: Int = 150) -> [WallItem] {
         var list: [WallItem] = []
         if let home, !home.isEmpty {
             list = home
@@ -104,17 +151,27 @@ enum AlbumWallContent {
             WallItem(kind: .song, title: $0.title, subtitle: $0.artist, artworkURL: $0.artworkURL,
                      videoId: $0.videoId)
         }
-        var seenIds = Set<String>(), seenSongs = Set<String>(), out: [WallItem] = []
+        var seen = Set<String>(), out: [WallItem] = []
+        if let centre { seen.formUnion(keys(centre)) }
         for item in list where !item.artworkURL.isEmpty {
-            let songKey = item.kind == .song ? WallItem.songKey(item.title, item.subtitle) : nil
-            if seenIds.contains(item.id) { continue }
-            if let songKey, seenSongs.contains(songKey) { continue }
-            seenIds.insert(item.id)
-            if let songKey { seenSongs.insert(songKey) }
+            let keys = keys(item)
+            guard seen.isDisjoint(with: keys) else { continue }
+            seen.formUnion(keys)
             out.append(item)
             if out.count >= limit { break }
         }
         return out
+    }
+
+    /// Everything that makes two covers the same record.
+    static func keys(_ item: WallItem) -> Set<String> {
+        var keys: Set<String> = [item.id]
+        if item.kind == .song {
+            if let videoId = item.videoId { keys.insert("song:" + videoId) }
+            keys.insert("loose:" + WallItem.looseSongKey(item.title, item.subtitle))
+        }
+        if let cover = WallItem.coverKey(item.artworkURL) { keys.insert(cover) }
+        return keys
     }
 }
 

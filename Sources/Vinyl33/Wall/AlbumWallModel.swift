@@ -156,8 +156,8 @@ final class AlbumWallModel {
         }
         let home = cache.items.isEmpty ? nil : cache.items
         let recents = sources.recents()
-        let list = AlbumWallContent.merge(home: home, library: sources.library(), recents: recents)
         let centre = centreItem(recents: recents)
+        let list = AlbumWallContent.merge(home: home, library: sources.library(), recents: recents, excluding: centre)
         guard !list.isEmpty || centre != nil else { return }
         stage(items: list, lastSpun: centre)
         self.forced = forced

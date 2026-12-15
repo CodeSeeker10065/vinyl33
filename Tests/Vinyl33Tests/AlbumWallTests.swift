@@ -192,6 +192,88 @@ private func fixture(_ name: String) throws -> Any {
         #expect(AlbumWallContent.merge(home: [], library: library, recents: []).map(\.kind) == [.album])
     }
 
+    // The same record from two sources, or twice from one, shows once.
+
+    @Test func sameSongSpelledDifferentlyAndAnotherVideo() {
+        // Home: the audio track, artists linked "A, B", "(feat. …)" in the
+        // title. Recently played: the music video, the player's "A & B".
+        let home = [WallItem(kind: .song, title: "Die With A Smile", subtitle: "Lady Gaga, Bruno Mars",
+                             artworkURL: "https://lh3.googleusercontent.com/AAA=w544-h544-l90-rj", videoId: "kPa7bsKwL-c")]
+        let recents = [
+            HistoryEntry(title: "Die With A Smile (Official Music Video)", artist: "Lady Gaga & Bruno Mars",
+                         videoId: "zgaCZOQCpp8", artworkURL: "https://i.ytimg.com/vi/zgaCZOQCpp8/hqdefault.jpg", playedAt: .now),
+            HistoryEntry(title: "DIE WITH A SMILE", artist: "Lady Gaga x Bruno Mars",
+                         videoId: nil, artworkURL: "https://lh3.googleusercontent.com/BBB=w544-h544", playedAt: .now),
+        ]
+        let list = AlbumWallContent.merge(home: home, library: [], recents: recents)
+        #expect(list.map(\.videoId) == ["kPa7bsKwL-c"])
+    }
+
+    @Test func sameVideoUnderAnotherTitle() {
+        let home = [WallItem(kind: .song, title: "Nights", subtitle: "Frank Ocean", artworkURL: "https://lh3.googleusercontent.com/N1=w544-h544", videoId: "r4l9bFqgMaQ")]
+        let recents = [HistoryEntry(title: "Nights (Live)", artist: "Ocean", videoId: "r4l9bFqgMaQ",
+                                    artworkURL: "https://lh3.googleusercontent.com/N2=w544-h544", playedAt: .now)]
+        #expect(AlbumWallContent.merge(home: home, library: [], recents: recents).count == 1)
+    }
+
+    @Test func aSongAndItsAlbumShareTheCover() {
+        // The same picture at two sizes is one cover on the wall.
+        let home = [
+            WallItem(kind: .album, title: "Blonde", subtitle: "Frank Ocean",
+                     artworkURL: "https://lh3.googleusercontent.com/BLONDE=w544-h544-l90-rj", browseId: "MPREb_AbCdEf12345"),
+            WallItem(kind: .song, title: "Pink + White", subtitle: "Frank Ocean",
+                     artworkURL: "https://lh3.googleusercontent.com/BLONDE=w120-h120-l90-rj", videoId: "uzS3WG6__G4"),
+        ]
+        #expect(AlbumWallContent.merge(home: home, library: [], recents: []).map(\.kind) == [.album])
+        // Video stills: one video, whichever still.
+        let stills = [
+            HistoryEntry(title: "A", artist: "X", videoId: nil, artworkURL: "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg", playedAt: .now),
+            HistoryEntry(title: "B", artist: "Y", videoId: nil, artworkURL: "https://i.ytimg.com/vi_webp/abcdefghijk/sddefault.webp", playedAt: .now),
+        ]
+        #expect(AlbumWallContent.merge(home: nil, library: [], recents: stills).count == 1)
+    }
+
+    @Test func repeatsWithinOneSource() {
+        let song = WallItem(kind: .song, title: "Redbone", subtitle: "Childish Gambino",
+                            artworkURL: "https://lh3.googleusercontent.com/R=w544-h544", videoId: "Kp7eSUU9oy8")
+        // Home lists it on two shelves (Quick picks and Listen again).
+        #expect(AlbumWallContent.merge(home: [song, song], library: [], recents: []).count == 1)
+        let played = (0..<3).map { _ in
+            HistoryEntry(title: "Redbone", artist: "Childish Gambino", videoId: "Kp7eSUU9oy8",
+                         artworkURL: "https://lh3.googleusercontent.com/R=w544-h544", playedAt: .now)
+        }
+        #expect(AlbumWallContent.merge(home: nil, library: [], recents: played).count == 1)
+    }
+
+    @Test func theCentreSleeveIsNotAlsoOnTheWall() {
+        let centre = WallItem(kind: .song, title: "Redbone", subtitle: "Childish Gambino",
+                              artworkURL: "https://lh3.googleusercontent.com/R=w544-h544", videoId: "Kp7eSUU9oy8")
+        let list = AlbumWallContent.merge(home: home, library: [], recents: recents, excluding: centre)
+        #expect(list.map(\.title) == ["Nights", "Mix"])
+    }
+
+    @Test func differentRecordsStayApart() {
+        let home = [
+            WallItem(kind: .song, title: "Nights", subtitle: "Frank Ocean", artworkURL: "https://lh3.googleusercontent.com/1=w544-h544", videoId: "r4l9bFqgMaQ"),
+            WallItem(kind: .song, title: "Nights", subtitle: "Avicii", artworkURL: "https://lh3.googleusercontent.com/2=w544-h544", videoId: "aaaaaaaaaaa"),
+            WallItem(kind: .song, title: "Nikes", subtitle: "Frank Ocean", artworkURL: "https://lh3.googleusercontent.com/3=w544-h544", videoId: "bbbbbbbbbbb"),
+            WallItem(kind: .song, title: "(Intro)", subtitle: "M83", artworkURL: "https://lh3.googleusercontent.com/4=w544-h544", videoId: "ccccccccccc"),
+            WallItem(kind: .song, title: "(Outro)", subtitle: "M83", artworkURL: "https://lh3.googleusercontent.com/5=w544-h544", videoId: "ddddddddddd"),
+        ]
+        #expect(AlbumWallContent.merge(home: home, library: [], recents: []).count == 5)
+    }
+
+    @Test func looseKeysAndCoverKeys() {
+        #expect(WallItem.looseSongKey("Señorita (feat. X) - Remastered 2011", "Shawn Mendes, Camila Cabello")
+                == WallItem.looseSongKey("senorita", "Shawn Mendes & Camila Cabello"))
+        #expect(WallItem.primaryArtist("A feat. B") == "a")
+        #expect(WallItem.primaryArtist("Simon and Garfunkel") == "simon")   // on both sides alike
+        #expect(WallItem.coverKey("https://lh3.googleusercontent.com/X=w60-h60-l90-rj")
+                == WallItem.coverKey("https://lh3.googleusercontent.com/X=w544-h544"))
+        #expect(WallItem.coverKey("https://yt3.ggpht.com/Y=s120") == WallItem.coverKey("https://yt3.ggpht.com/Y=w544-h544"))
+        #expect(WallItem.coverKey("") == nil)
+    }
+
     @Test func cacheGoesStaleAfterThirtyMinutes() {
         let t = Date(timeIntervalSinceReferenceDate: 5_000)
         #expect(WallSuggestionCache().isStale(at: t))
@@ -244,11 +326,79 @@ private func fixture(_ name: String) throws -> Any {
         #expect(layout.left + CGFloat(layout.columns - 1) * layout.pitch + layout.cell / 2 >= 1440)
     }
 
-    @Test func neighboursDiffer() {
-        for tile in 0..<20 {
-            #expect(WallLayout.itemIndex(column: 0, tile: tile, count: 30) != WallLayout.itemIndex(column: 1, tile: tile, count: 30))
+    @Test func coversATypicalWallNeeds() {
+        #expect(layout.rows == 9 && layout.columns == 11)
+        #expect(layout.coversForNoRepeatInAColumn == 9)
+        #expect(layout.coversForNoSharedNeighbours == 18)
+        #expect(layout.coversForAllDifferent == 99)
+    }
+
+    /// Every cover on screen over ten minutes of drift, per column.
+    func shown(count: Int, in layout: WallLayout) -> [[(y: CGFloat, item: Int)]] {
+        var frames: [[(y: CGFloat, item: Int)]] = []
+        for step in stride(from: 0.0, through: 600, by: 0.37) {
+            for column in 0..<layout.columns {
+                frames.append(layout.slots(column: column, at: step).map {
+                    ($0.center.y, layout.itemIndex(column: column, tile: $0.id, count: count))
+                })
+            }
         }
-        #expect(WallLayout.itemIndex(column: 3, tile: -7, count: 5) >= 0)
+        return frames
+    }
+
+    @Test func aColumnNeverShowsACoverTwiceAtOnce() {
+        for count in [9, 12, 18, 30, 60, 99, 150] {
+            for column in 0..<layout.columns {
+                for t in stride(from: 0.0, through: 600, by: 0.37) {
+                    let items = layout.slots(column: column, at: t).map {
+                        layout.itemIndex(column: column, tile: $0.id, count: count)
+                    }
+                    #expect(Set(items).count == items.count, "count \(count) column \(column) t \(t)")
+                }
+            }
+        }
+    }
+
+    @Test func neighbouringColumnsNeverShareACover() {
+        // Drift speeds differ, so tiles at the same height change over time;
+        // with 18+ covers neighbours draw from different groups entirely.
+        for count in [18, 30, 60, 99, 150] {
+            var perColumn = Array(repeating: Set<Int>(), count: layout.columns)
+            for column in 0..<layout.columns {
+                for t in stride(from: 0.0, through: 600, by: 1.3) {
+                    for slot in layout.slots(column: column, at: t) {
+                        perColumn[column].insert(layout.itemIndex(column: column, tile: slot.id, count: count))
+                    }
+                }
+            }
+            for column in 1..<layout.columns {
+                #expect(perColumn[column].isDisjoint(with: perColumn[column - 1]), "count \(count) columns \(column - 1)/\(column)")
+            }
+        }
+    }
+
+    @Test func everyCoverGetsAPlace() {
+        for count in [1, 5, 9, 18, 40, 99, 150] {
+            var all = Set<Int>()
+            for column in 0..<layout.columns {
+                for tile in -40..<40 { all.insert(layout.itemIndex(column: column, tile: tile, count: count)) }
+            }
+            #expect(all == Set(0..<min(count, 150)), "count \(count)")
+        }
+        #expect(layout.itemIndex(column: 3, tile: -7, count: 5) >= 0)
+    }
+
+    @Test func otherWindowSizesToo() {
+        for size in [CGSize(width: 800, height: 500), CGSize(width: 3440, height: 1440), CGSize(width: 1280, height: 1400)] {
+            let l = WallLayout(size: size)
+            for count in [l.coversForNoSharedNeighbours, l.coversForAllDifferent] {
+                for column in 1..<l.columns {
+                    let a = Set((-30..<30).map { l.itemIndex(column: column - 1, tile: $0, count: count) })
+                    let b = Set((-30..<30).map { l.itemIndex(column: column, tile: $0, count: count) })
+                    #expect(a.isDisjoint(with: b))
+                }
+            }
+        }
     }
 }
 
