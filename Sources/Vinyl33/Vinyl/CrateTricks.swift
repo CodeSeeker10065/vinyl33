@@ -643,10 +643,19 @@ final class CratePerf: NSObject {
 
     private var bodies = 0
 
+    /// Every time the crate view was worked out, and the deck under it
+    /// redrawn (offscreen benchmarks read these).
+    private(set) var totalBodies = 0
+    private(set) var totalDeckFrames = 0
+
     /// The crate view worked out again (cheap to call: a count).
     func countBody() {
+        totalBodies += 1
         if link != nil { bodies += 1 }
     }
+
+    /// The deck under the crate redrawn (its platter turning).
+    func countDeckFrame() { totalDeckFrames += 1 }
 
     private var marks: [String] = []
 

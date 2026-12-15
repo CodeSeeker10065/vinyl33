@@ -37,6 +37,7 @@ struct VinylView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             content(now: context.date)
                 .onChange(of: context.date) { _, now in
+                    CratePerf.shared.countDeckFrame()
                     spin.tick(now, playing: state.isPlaying)
                 }
         }
