@@ -63,6 +63,18 @@ final class AlbumWallModel {
     /// Full window shown (not mini, pill or notch; not hidden).
     @ObservationIgnored var isFullWindow: () -> Bool = { false }
     @ObservationIgnored var inputIdle: () -> TimeInterval = { AlbumWallModel.systemInputIdle() }
+    /// The pointer is over the window (title bar included).
+    @ObservationIgnored var pointerInWindow: () -> Bool = { true }
+    /// A menu is open or the window is resizing: the pointer being outside
+    /// doesn't count as leaving.
+    @ObservationIgnored var pointerLeaveSuspended: () -> Bool = { false }
+    /// Tests drive checkPointer(now:) themselves.
+    @ObservationIgnored var watchesPointer = true
+    @ObservationIgnored private var pointerTimer: Timer?
+    /// Leaving only counts once the pointer has been over the wall (it's in
+    /// the menu bar when Show Album Wall is chosen).
+    @ObservationIgnored private(set) var pointerSeenInside = false
+    @ObservationIgnored private var pointerAwaySince: Date?
     @ObservationIgnored private(set) var cache = WallSuggestionCache()
     @ObservationIgnored private var lastFailedFetch: Date?
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
@@ -70,13 +82,14 @@ final class AlbumWallModel {
     @ObservationIgnored private var cueTask: Task<Void, Never>?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var keyMonitor: Any?
-    /// Brought up by hand (View → Show Album Wall): music playing doesn't
-    /// take it down, only the usual ways out do.
+    /// Brought up by hand (View → Show Album Wall), music playing or not.
     @ObservationIgnored private(set) var forced = false
     @ObservationIgnored private var hiddenAt = Date.distantPast
 
     static let fadeIn: TimeInterval = 1.8
     static let fadeOut: TimeInterval = 1.5
+    /// The pointer must stay out of the window this long to close the wall.
+    static let leaveDelay: TimeInterval = 1.0
 
     init(state: PlayerState, sources: AlbumWallSources) {
         self.state = state
@@ -95,12 +108,10 @@ final class AlbumWallModel {
     }
 
     func evaluate(now: Date = .now) {
-        if isShown {
-            // Music started some other way (media key, YTM itself), or the
-            // window went to a small mode.
-            if (state.isPlaying && cueing == nil && !forced) || !isFullWindow() { hide() }
-            return
-        }
+        // Once up, the wall stays until it's sent away (a key, a click
+        // between covers, ⇧⌘W, the pointer leaving, a small window mode, a
+        // record picked): the idle and playback rules aren't asked again.
+        guard !isShown else { return }
         if AlbumWallIdle.shouldPrefetch(isPlaying: state.isPlaying, pausedSince: state.pausedSince, now: now) {
             refreshIfStale(now: now)
         }
@@ -119,8 +130,10 @@ final class AlbumWallModel {
     /// Brings the wall up right away, idle or not, even while music plays
     /// (View → Show Album Wall, for trying it out). Closes as usual.
     func forceShow() {
-        // The same keys close it (the key monitor just did): don't reopen.
-        guard !isShown, Date.now.timeIntervalSince(hiddenAt) > 0.5 else { return }
+        // Chosen again while up: close it.
+        if isShown { dismiss(); return }
+        // ⇧⌘W again: the key monitor has just closed it; don't reopen.
+        guard Date.now.timeIntervalSince(hiddenAt) > 0.5 else { return }
         showTask?.cancel()
         showTask = Task { [weak self] in
             await self?.prepareAndShow(forced: true)
@@ -173,8 +186,11 @@ final class AlbumWallModel {
         cueing = nil
         cueingSlow = false
         shownAt = .now
+        pointerSeenInside = false
+        pointerAwaySince = nil
         withAnimation(.easeInOut(duration: Self.fadeIn)) { isShown = true }
         installKeyMonitor()
+        startPointerWatch()
     }
 
     /// Back to what was there, playing nothing.
@@ -187,6 +203,10 @@ final class AlbumWallModel {
         forced = false
         hiddenAt = .now
         removeKeyMonitor()
+        pointerTimer?.invalidate()
+        pointerTimer = nil
+        pointerSeenInside = false
+        pointerAwaySince = nil
         cueTask?.cancel()
         cueTask = nil
         withAnimation(.easeInOut(duration: Self.fadeOut)) { isShown = false }
@@ -264,22 +284,84 @@ final class AlbumWallModel {
 
     // MARK: Input
 
-    /// Any key, or the scroll wheel, takes the wall away (and goes no
-    /// further: it mustn't also pause or skip).
+    /// What the wall does with an event while it's up.
+    enum InputReaction: Equatable {
+        /// Not the wall's business.
+        case pass
+        /// Close the wall; the event goes on (⌘ shortcuts: ⌘Q mustn't need
+        /// pressing twice).
+        case dismissAndPass
+        /// Close the wall and drop the event (it mustn't also pause or skip).
+        case dismissAndSwallow
+        /// Drop it, nothing else (scrolling: a trackpad touch mustn't close
+        /// the wall, nor scroll what's under it).
+        case swallow
+    }
+
+    nonisolated static func reaction(to type: NSEvent.EventType, isRepeat: Bool,
+                                     modifiers: NSEvent.ModifierFlags) -> InputReaction {
+        switch type {
+        case .keyDown:
+            // A key still held from before the wall came up (⇧⌘W repeating).
+            if isRepeat { return .swallow }
+            return modifiers.contains(.command) ? .dismissAndPass : .dismissAndSwallow
+        case .scrollWheel:
+            return .swallow
+        default:
+            return .pass
+        }
+    }
+
+    /// Any key takes the wall away; scrolling does nothing.
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
             // Local monitors run on the main thread; only the verdict
             // crosses the isolation boundary (NSEvent isn't Sendable).
-            // ⌘ shortcuts still go through (⌘Q mustn't need pressing twice).
-            let command = event.modifierFlags.contains(.command)
-            let used = MainActor.assumeIsolated { () -> Bool in
+            let reaction = AlbumWallModel.reaction(to: event.type, isRepeat: event.type == .keyDown && event.isARepeat,
+                                                   modifiers: event.modifierFlags)
+            let shown = MainActor.assumeIsolated { () -> Bool in
                 guard let self, self.isShown else { return false }
-                self.dismiss()
+                if reaction == .dismissAndPass || reaction == .dismissAndSwallow { self.dismiss() }
                 return true
             }
-            return used && !command ? nil : event
+            guard shown else { return event }
+            return reaction == .pass || reaction == .dismissAndPass ? event : nil
         }
+    }
+
+    // MARK: Pointer
+
+    private func startPointerWatch() {
+        guard watchesPointer, pointerTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkPointer() }
+        }
+        timer.tolerance = 0.05
+        RunLoop.main.add(timer, forMode: .common)
+        pointerTimer = timer
+    }
+
+    /// The pointer having left the window for a second closes the wall
+    /// (not while a menu is open or the window is resizing, and only once
+    /// it has been over the wall); a small window mode closes it at once.
+    func checkPointer(now: Date = .now) {
+        guard isShown else { return }
+        if !isFullWindow() { hide(); return }
+        if pointerLeaveSuspended() {
+            // Count again from scratch once the menu or the resize is over.
+            pointerSeenInside = false
+            pointerAwaySince = nil
+            return
+        }
+        if pointerInWindow() {
+            pointerSeenInside = true
+            pointerAwaySince = nil
+            return
+        }
+        guard pointerSeenInside else { return }
+        guard let since = pointerAwaySince else { pointerAwaySince = now; return }
+        if now.timeIntervalSince(since) >= Self.leaveDelay { dismiss() }
     }
 
     private func removeKeyMonitor() {

@@ -74,7 +74,6 @@ struct AlbumWallView: View {
     var fixedTime: Double? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pointerInside = false
 
     private static let deckBrown = Color(red: 0.08, green: 0.06, blue: 0.06)
 
@@ -101,10 +100,9 @@ struct AlbumWallView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
         }
-        .onHover { inside in
-            // The pointer leaving the window takes the wall away.
-            if inside { pointerInside = true } else if pointerInside { model.dismiss() }
-        }
+        // The pointer leaving the window is watched by the model (debounced,
+        // from the real pointer position): SwiftUI hover reports a stale
+        // position after a menu closes.
         .ignoresSafeArea()
     }
 

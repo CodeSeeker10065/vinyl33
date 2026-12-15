@@ -254,108 +254,283 @@ private func fixture(_ name: String) throws -> Any {
 
 // MARK: - Showing it (automatically, and by hand)
 
-@MainActor @Suite(.serialized) struct AlbumWallShowTests {
-    /// A wall with no network: no Home suggestions, nothing in the library,
-    /// the loaded song in the middle.
-    func makeWall(playing: Bool, pausedFor: TimeInterval = 0, inputIdle: TimeInterval = 0)
-        -> (AlbumWallModel, PlayerState) {
-        let state = PlayerState()
+/// A wall with no network: no Home suggestions, nothing in the library, the
+/// loaded song in the middle. The pointer is driven by hand
+/// (checkPointer(now:)), so no timer races the test.
+@MainActor
+final class WallRig {
+    let state = PlayerState()
+    let wall: AlbumWallModel
+    var full = true
+    var pointerInside = true
+    var menuOpen = false
+    var inputIdle: TimeInterval = 0
+
+    init(playing: Bool, pausedFor: TimeInterval = 0, inputIdle: TimeInterval = 0) {
         state.title = "Golden Hour"
         state.artist = "JVKE"
         state.videoId = "PEM0Vs8jf1w"
         state.isPlaying = playing
         state.pausedSince = playing ? nil : .now - pausedFor
-        let wall = AlbumWallModel(state: state, sources: AlbumWallSources(
+        self.inputIdle = inputIdle
+        wall = AlbumWallModel(state: state, sources: AlbumWallSources(
             home: { nil }, library: { [] }, recents: { [] }))
-        wall.isFullWindow = { true }
-        wall.inputIdle = { inputIdle }
-        return (wall, state)
+        wall.watchesPointer = false
+        wall.isFullWindow = { [unowned self] in self.full }
+        wall.inputIdle = { [unowned self] in self.inputIdle }
+        wall.pointerInWindow = { [unowned self] in self.pointerInside }
+        wall.pointerLeaveSuspended = { [unowned self] in self.menuOpen }
     }
 
     func waitUntil(_ condition: () -> Bool) async {
         for _ in 0..<40 where !condition() { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
-    @Test func comesUpAfterAQuietMinute() async {
-        let (wall, state) = makeWall(playing: false, pausedFor: 61, inputIdle: 61)
-        wall.evaluate()
+    /// Up by hand, then the pointer has been over it.
+    func forcedAndHovered() async {
+        wall.forceShow()
         await waitUntil { wall.isShown }
-        #expect(wall.isShown && !wall.forced)
-        // Music starting some other way still takes it down.
-        state.isPlaying = true
-        wall.evaluate()
-        #expect(!wall.isShown)
+        wall.checkPointer()
+    }
+
+    /// Seconds of the wall's checks (pointer every 0.2 s, the idle check
+    /// every 5 s) from `start`, with `move` run before each pointer check.
+    func run(seconds: TimeInterval, from start: Date = .now, move: (TimeInterval) -> Void = { _ in }) {
+        var t: TimeInterval = 0
+        while t <= seconds {
+            move(t)
+            wall.checkPointer(now: start + t)
+            if Int(t * 5) % 25 == 0 { wall.evaluate(now: start + t) }
+            t += 0.2
+        }
+    }
+}
+
+@MainActor @Suite(.serialized) struct AlbumWallShowTests {
+    @Test func comesUpAfterAQuietMinuteAndMusicStartingLeavesItUp() async {
+        let rig = WallRig(playing: false, pausedFor: 61, inputIdle: 61)
+        rig.wall.evaluate()
+        await rig.waitUntil { rig.wall.isShown }
+        #expect(rig.wall.isShown && !rig.wall.forced)
+        // Once up, playback isn't asked again: only a way out closes it.
+        rig.state.isPlaying = true
+        rig.wall.evaluate()
+        #expect(rig.wall.isShown)
     }
 
     @Test func staysDownWhileActiveOrPlaying() async {
-        let (busy, _) = makeWall(playing: false, pausedFor: 61, inputIdle: 30)
-        let (playing, _) = makeWall(playing: true, inputIdle: 999)
-        busy.evaluate()
-        playing.evaluate()
+        let busy = WallRig(playing: false, pausedFor: 61, inputIdle: 30)
+        let playing = WallRig(playing: true, inputIdle: 999)
+        busy.wall.evaluate()
+        playing.wall.evaluate()
         try? await Task.sleep(for: .milliseconds(400))
-        #expect(!busy.isShown && !playing.isShown)
+        #expect(!busy.wall.isShown && !playing.wall.isShown)
     }
 
     @Test func forceShowWorksWhilePlayingAndStaysUp() async {
-        let (wall, _) = makeWall(playing: true)
-        wall.forceShow()
-        await waitUntil { wall.isShown }
-        #expect(wall.isShown && wall.forced)
-        #expect(wall.lastSpun?.videoId == "PEM0Vs8jf1w")
-        wall.evaluate()   // the 5 s check, music still playing
-        #expect(wall.isShown)
-        wall.dismiss()    // any key, a click between covers, the pointer leaving
-        #expect(!wall.isShown && !wall.forced)
+        let rig = WallRig(playing: true)
+        rig.wall.forceShow()
+        await rig.waitUntil { rig.wall.isShown }
+        #expect(rig.wall.isShown && rig.wall.forced)
+        #expect(rig.wall.lastSpun?.videoId == "PEM0Vs8jf1w")
+        rig.wall.evaluate()
+        #expect(rig.wall.isShown)
     }
 
-    @Test func theShortcutPressedAgainClosesRatherThanReopens() async {
-        let (wall, _) = makeWall(playing: false)
-        wall.forceShow()
-        await waitUntil { wall.isShown }
-        wall.dismiss()    // the key monitor sees ⇧⌘W first…
-        wall.forceShow()  // …then the menu item fires
+    @Test func forcedWallWaitsForTheFullWindow() async {
+        let rig = WallRig(playing: true)
+        rig.full = false
+        rig.wall.forceShow()
         try? await Task.sleep(for: .milliseconds(300))
-        #expect(!wall.isShown)
-    }
-
-    @Test func forcedWallWaitsForTheFullWindowAndLeavesWithIt() async {
-        let (wall, _) = makeWall(playing: true)
-        var full = false
-        wall.isFullWindow = { full }
-        wall.forceShow()
-        try? await Task.sleep(for: .milliseconds(300))
-        #expect(!wall.isShown)
-        full = true       // the window came back from the mini player
-        await waitUntil { wall.isShown }
-        #expect(wall.isShown)
-        full = false      // ⌘2
-        wall.evaluate()
-        #expect(!wall.isShown)
-    }
-
-    @Test func lastSpunWhilePlayingJustBringsTheDeckBack() async {
-        let (wall, _) = makeWall(playing: true)
-        var resumed = false
-        wall.resume = { _ in resumed = true }
-        wall.forceShow()
-        await waitUntil { wall.isShown }
-        let before = wall.deckRequests
-        wall.chooseLastSpun()
-        #expect(!wall.isShown && !resumed && wall.deckRequests == before + 1)
+        #expect(!rig.wall.isShown)
+        rig.full = true       // back from the mini player
+        await rig.waitUntil { rig.wall.isShown }
+        #expect(rig.wall.isShown)
     }
 
     @Test func choosingWhilePlayingWaitsForTheNewSong() async {
-        let (wall, state) = makeWall(playing: true)
-        wall.forceShow()
-        await waitUntil { wall.isShown }
+        let rig = WallRig(playing: true)
+        rig.wall.forceShow()
+        await rig.waitUntil { rig.wall.isShown }
         let pick = WallItem(kind: .song, title: "Midnight City", subtitle: "M83",
                             artworkURL: "", videoId: "dX3k_QDnzHE")
-        wall.choose(pick)
+        rig.wall.choose(pick)
         try? await Task.sleep(for: .milliseconds(400))
-        #expect(wall.isShown && wall.cueing == pick)   // old song still playing
-        state.videoId = "dX3k_QDnzHE"
-        await waitUntil { !wall.isShown }
-        #expect(!wall.isShown)
+        #expect(rig.wall.isShown && rig.wall.cueing == pick)   // old song still playing
+        rig.state.videoId = "dX3k_QDnzHE"
+        await rig.waitUntil { !rig.wall.isShown }
+        #expect(!rig.wall.isShown)
+    }
+
+    @Test func lastSpunWhilePlayingJustBringsTheDeckBack() async {
+        let rig = WallRig(playing: true)
+        var resumed = false
+        rig.wall.resume = { _ in resumed = true }
+        rig.wall.forceShow()
+        await rig.waitUntil { rig.wall.isShown }
+        let before = rig.wall.deckRequests
+        rig.wall.chooseLastSpun()
+        #expect(!rig.wall.isShown && !resumed && rig.wall.deckRequests == before + 1)
+    }
+}
+
+// MARK: - Regressions: it closed by itself
+
+@MainActor @Suite(.serialized) struct AlbumWallStaysUpTests {
+    /// Bug 1: View > Show Album Wall faded in, then straight back out.
+    /// Chosen from the menu, the pointer is in the menu bar (outside the
+    /// window) while the menu closes and the wall fades in.
+    @Test func showAlbumWallFromTheMenuStaysUp() async {
+        let rig = WallRig(playing: true)
+        rig.pointerInside = false      // in the menu bar
+        rig.menuOpen = true            // the View menu is still tracking
+        rig.wall.forceShow()           // the menu item's action
+        await rig.waitUntil { rig.wall.isShown }
+        #expect(rig.wall.isShown)
+        let start = Date.now
+        rig.run(seconds: 1, from: start)            // menu closing
+        rig.menuOpen = false
+        rig.run(seconds: 5, from: start + 1.2)      // pointer still up in the menu bar
+        #expect(rig.wall.isShown)
+        rig.pointerInside = true                    // back down over the wall
+        rig.run(seconds: 30, from: start + 6.4)     // music still playing, 5 s checks
+        #expect(rig.wall.isShown)
+    }
+
+    /// Bug 2: browsing with the mouse only, the wall closed after a while.
+    /// Moving the mouse keeps input idle near zero (the show rule turns
+    /// false) and a touch surface sends scroll events.
+    @Test func twoMinutesOfMouseMovementLeaveItUp() async {
+        for forced in [false, true] {
+            let rig = WallRig(playing: false, pausedFor: 61, inputIdle: 61)
+            if forced { rig.wall.forceShow() } else { rig.wall.evaluate() }
+            await rig.waitUntil { rig.wall.isShown }
+            rig.run(seconds: 150) { t in
+                rig.inputIdle = 0                       // the mouse is moving
+                rig.state.pausedSince = .now            // and playback rules mustn't be asked either
+                rig.pointerInside = true
+                #expect(AlbumWallModel.reaction(to: .scrollWheel, isRepeat: false, modifiers: []) == .swallow)
+            }
+            #expect(rig.wall.isShown, "forced: \(forced)")
+        }
+    }
+
+    @Test func brushingTheWindowEdgeIsNotLeaving() async {
+        let rig = WallRig(playing: false)
+        await rig.forcedAndHovered()
+        let start = Date.now
+        // Out over the edge for 0.8 s, back in, out again 0.6 s.
+        rig.run(seconds: 3, from: start) { t in
+            rig.pointerInside = !((0.4..<1.2).contains(t) || (2.0..<2.6).contains(t))
+        }
+        #expect(rig.wall.isShown)
+    }
+
+    @Test func scrollingDoesNothing() {
+        #expect(AlbumWallModel.reaction(to: .scrollWheel, isRepeat: false, modifiers: []) == .swallow)
+        #expect(AlbumWallModel.reaction(to: .scrollWheel, isRepeat: false, modifiers: .command) == .swallow)
+        #expect(AlbumWallModel.reaction(to: .mouseMoved, isRepeat: false, modifiers: []) == .pass)
+    }
+}
+
+// MARK: - The ways out
+
+@MainActor @Suite(.serialized) struct AlbumWallDismissTests {
+    @Test func anyKey() async {
+        #expect(AlbumWallModel.reaction(to: .keyDown, isRepeat: false, modifiers: []) == .dismissAndSwallow)
+        #expect(AlbumWallModel.reaction(to: .keyDown, isRepeat: false, modifiers: .command) == .dismissAndPass)
+        // A key still repeating from before (⇧⌘W held) doesn't close it.
+        #expect(AlbumWallModel.reaction(to: .keyDown, isRepeat: true, modifiers: [.command, .shift]) == .swallow)
+        let rig = WallRig(playing: false)
+        await rig.forcedAndHovered()
+        rig.wall.dismiss()     // what the key monitor calls
+        #expect(!rig.wall.isShown)
+    }
+
+    @Test func aClickBetweenCovers() async {
+        let rig = WallRig(playing: false)
+        await rig.forcedAndHovered()
+        rig.wall.dismiss()     // the background's tap
+        #expect(!rig.wall.isShown)
+    }
+
+    @Test func shiftCommandWAgain() async {
+        // By the menu with the mouse: the action toggles it off.
+        let rig = WallRig(playing: true)
+        await rig.forcedAndHovered()
+        rig.wall.forceShow()
+        #expect(!rig.wall.isShown)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(!rig.wall.isShown)
+        // By the keys: the key monitor closes it, then the menu item fires.
+        let keys = WallRig(playing: true)
+        await keys.forcedAndHovered()
+        #expect(AlbumWallModel.reaction(to: .keyDown, isRepeat: false, modifiers: [.command, .shift]) == .dismissAndPass)
+        keys.wall.dismiss()
+        keys.wall.forceShow()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(!keys.wall.isShown)
+    }
+
+    @Test func thePointerLeavingForASecond() async {
+        let rig = WallRig(playing: false)
+        await rig.forcedAndHovered()
+        let start = Date.now
+        rig.pointerInside = false
+        rig.run(seconds: 0.8, from: start)
+        #expect(rig.wall.isShown)
+        rig.run(seconds: 0.4, from: start + 1.0)
+        #expect(!rig.wall.isShown)
+    }
+
+    @Test func leavingIsIgnoredWhileAMenuIsOpenOrTheWindowResizes() async {
+        let rig = WallRig(playing: false)
+        await rig.forcedAndHovered()
+        let start = Date.now
+        rig.pointerInside = false
+        rig.menuOpen = true
+        rig.run(seconds: 10, from: start)
+        #expect(rig.wall.isShown)
+        // Once the menu (or resize) is over, leaving counts again only after
+        // the pointer has been back over the wall.
+        rig.menuOpen = false
+        rig.run(seconds: 3, from: start + 10.2)
+        #expect(rig.wall.isShown)
+        rig.pointerInside = true
+        rig.wall.checkPointer(now: start + 13.4)
+        rig.pointerInside = false
+        rig.run(seconds: 1.2, from: start + 13.6)
+        #expect(!rig.wall.isShown)
+    }
+
+    @Test func windowWatchSuspendsForMenusAndResizes() {
+        #expect(WallWindowWatch.suspended(menusOpen: 1, inLiveResize: false, sinceWindowChange: 99))
+        #expect(WallWindowWatch.suspended(menusOpen: 0, inLiveResize: true, sinceWindowChange: 99))
+        #expect(WallWindowWatch.suspended(menusOpen: 0, inLiveResize: false, sinceWindowChange: 0.3))
+        #expect(!WallWindowWatch.suspended(menusOpen: 0, inLiveResize: false, sinceWindowChange: 1))
+    }
+
+    @Test func switchingToASmallMode() async {
+        let rig = WallRig(playing: true)
+        await rig.forcedAndHovered()
+        rig.full = false       // ⌘2, ⌘3, ⌘4 or minimised
+        rig.wall.checkPointer()
+        #expect(!rig.wall.isShown)
+    }
+
+    @Test func aCoverClickStartingPlayback() async {
+        let rig = WallRig(playing: false)
+        var played: WallItem?
+        rig.wall.playItem = { played = $0 }
+        await rig.forcedAndHovered()
+        let pick = WallItem(kind: .song, title: "Midnight City", subtitle: "M83",
+                            artworkURL: "", videoId: "dX3k_QDnzHE")
+        rig.wall.choose(pick)
+        #expect(played == pick && rig.wall.isShown)
+        rig.state.isPlaying = true
+        rig.state.videoId = "dX3k_QDnzHE"
+        await rig.waitUntil { !rig.wall.isShown }
+        #expect(!rig.wall.isShown)
     }
 }
 

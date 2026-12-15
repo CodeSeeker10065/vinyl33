@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var window: NSWindow!
     private var modes: DisplayModeController?
     private var wall: AlbumWallModel?
+    private var wallWatch: WallWindowWatch?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Headless debug renderer: writes a PNG of the deck view and exits.
@@ -72,6 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let modes, let window else { return false }
             return modes.mode == .full && window.isVisible && !window.isMiniaturized
         }
+        let watch = WallWindowWatch(window: window)
+        wallWatch = watch
+        wall.pointerInWindow = { [weak watch] in watch?.pointerInside ?? true }
+        wall.pointerLeaveSuspended = { [weak watch] in watch?.isSuspended() ?? true }
         return wall
     }
 
