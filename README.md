@@ -173,12 +173,27 @@ Requires Xcode (macOS 15+):
 ```
 
 To make a disk image to share: `./scripts/build-app.sh --dmg` → `build/Vinyl33-<version>.dmg`
-(runs on Apple Silicon and Intel). Open it and drag the app onto **Applications**.
+(runs on Apple Silicon and Intel). Its window shows the three steps below over the three icons.
 
-The app isn't notarized by Apple, so the first launch shows macOS's "could not verify… free of
-malware" dialog (it's macOS's own, so the app can't change its buttons). Click **Done**, then open
-**If blocked - Open Security Settings** in the disk image (or go to System Settings → Privacy &
-Security), scroll down and click **Open Anyway**. You only need to do this once.
+### First launch
+
+The app isn't notarized by Apple, so macOS asks once before it first opens:
+
+1. Open the disk image and drag **Vinyl 33⅓** onto **Applications**.
+2. Open Vinyl 33⅓ from Applications. macOS says it "could not verify… free of malware" (it's
+   macOS's own dialog, so the app can't change its buttons). Click **Done**.
+3. Open **3 - If blocked, Open Security Settings** in the disk image (or go to System Settings →
+   Privacy & Security), scroll down to "Vinyl 33⅓ was blocked…" and click **Open Anyway**, then
+   **Open Anyway** again and enter your password. It opens, and won't ask again.
+
+Updates installed from the app's **Update** pill don't ask again either.
+
+Optional, if you'd rather use Terminal: after step 1, this removes the download mark macOS checks,
+so the app opens straight away. Only do it for a copy you downloaded from this project's releases.
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Vinyl 33⅓.app"
+```
 
 First launch shows the YouTube Music site — sign in with your Google account
 (the login is stored in the app's own persistent web storage, separate from
