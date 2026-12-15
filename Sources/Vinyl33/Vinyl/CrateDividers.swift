@@ -212,8 +212,10 @@ struct LoopPenShape: Shape {
         let back = (x: Double(before.x - end.x) / run, y: Double(before.y - end.y) / run)
         let r = min(rx, ry) * 1.15
         func barb(_ turn: Double, _ length: Double) -> CGPoint {
-            CGPoint(x: end.x + length * (back.x * cos(turn) - back.y * sin(turn)),
-                    y: end.y + length * (back.x * sin(turn) + back.y * cos(turn)))
+            let c: Double = cos(turn), s: Double = sin(turn)
+            let dx = Double(back.x) * c - Double(back.y) * s
+            let dy = Double(back.x) * s + Double(back.y) * c
+            return CGPoint(x: Double(end.x) + length * dx, y: Double(end.y) + length * dy)
         }
         let outer = barb(0.62, r * 0.62), inner = barb(-0.58, r * 0.56)
         func line(_ from: CGPoint, _ to: CGPoint) {
