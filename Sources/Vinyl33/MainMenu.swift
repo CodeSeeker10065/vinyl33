@@ -38,6 +38,14 @@ enum MainMenu {
                         keyEquivalent: "q")
         addSubmenu(appMenu, titled: "Vinyl 33⅓", to: main)
 
+        // File menu: a copy of the shelf, out and back in
+        let file = NSMenu(title: "File")
+        file.addItem(withTitle: "Export Shelf…",
+                     action: #selector(AppDelegate.exportShelf(_:)), keyEquivalent: "")
+        file.addItem(withTitle: "Import Shelf…",
+                     action: #selector(AppDelegate.importShelf(_:)), keyEquivalent: "")
+        addSubmenu(file, titled: "File", to: main)
+
         // Edit menu (copy/paste in login + search fields)
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
