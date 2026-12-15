@@ -28,8 +28,10 @@ final class UpdateChecker {
     private(set) var available: Release?
     /// The version whose pill the listener closed (the menu still offers it).
     private(set) var dismissedVersion: String?
+    /// How far installing the newer release has got, while it does.
+    private(set) var installStep: UpdateInstaller.Step?
     /// The newer release is being downloaded and put in.
-    private(set) var installing = false
+    var installing: Bool { installStep != nil }
 
     /// Whether this copy of the app can be swapped where it stands.
     private let replaceable = UpdateInstaller.canReplace(Bundle.main.bundleURL)
@@ -37,9 +39,10 @@ final class UpdateChecker {
     /// The newer release's disk image, when the app can install it itself.
     var installable: Download? { replaceable ? available?.download : nil }
 
-    /// Shown on the deck: a newer release the listener hasn't closed.
+    /// Shown on the deck: a newer release the listener hasn't closed, or
+    /// one being installed (from the menu too) so its progress shows.
     var pill: Release? {
-        guard let available, available.version != dismissedVersion else { return nil }
+        guard let available, installing || available.version != dismissedVersion else { return nil }
         return available
     }
 
@@ -67,10 +70,15 @@ final class UpdateChecker {
 
     private init() {
         dismissedVersion = UserDefaults.standard.string(forKey: Self.dismissedKey)
-        // Snapshot hook: VINYL33_SNAPSHOT_UPDATE=1.2.0 fakes a newer release.
+        // Snapshot hook: VINYL33_SNAPSHOT_UPDATE=1.2.0 fakes a newer release,
+        // 1.2.0,0.4 one 40% downloaded, 1.2.0,installing one being checked.
         if let fake = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT_UPDATE"] {
-            available = Release(version: fake, page: URL(string: "https://github.com")!)
+            let parts = fake.split(separator: ",").map(String.init)
+            available = Release(version: parts.first ?? fake, page: URL(string: "https://github.com")!)
             dismissedVersion = nil
+            if parts.count > 1 {
+                installStep = parts[1] == "installing" ? .checking : .downloading(Double(parts[1]))
+            }
         }
     }
 
@@ -147,18 +155,20 @@ final class UpdateChecker {
     /// relaunches. A release that doesn't check out changes nothing.
     func install() {
         guard let available, let download = installable, !installing else { return }
-        installing = true
+        installStep = .downloading(nil)
         let target = Bundle.main.bundleURL
         let identifier = Bundle.main.bundleIdentifier ?? ""
         Task {
             do {
                 let staged = try await UpdateInstaller.fetch(download, version: available.version,
-                                                             identifier: identifier, beside: target)
+                                                             identifier: identifier, beside: target) { step in
+                    Task { @MainActor in self.installStep = Self.step(self.installStep, then: step) }
+                }
                 try UpdateInstaller.swap(staged: staged, target: target,
                                          waitingFor: ProcessInfo.processInfo.processIdentifier, relaunch: true)
                 NSApp.terminate(nil)
             } catch {
-                installing = false
+                installStep = nil
                 let alert = NSAlert()
                 alert.messageText = "Couldn't install Vinyl 33⅓ \(available.version)"
                 alert.informativeText = "The download failed or didn't check out, so nothing was changed. The release page has the new version to download."
@@ -222,6 +232,29 @@ final class UpdateChecker {
         }
     }
 
+    /// The install's step once `incoming` is heard. Reports can arrive out
+    /// of order: the download's share never goes back, a late download
+    /// report doesn't undo checking, and a finished or failed install
+    /// (nil) stays gone.
+    nonisolated static func step(_ current: UpdateInstaller.Step?,
+                                 then incoming: UpdateInstaller.Step) -> UpdateInstaller.Step? {
+        switch (current, incoming) {
+        case (nil, _): nil
+        case (.checking, .downloading): .checking
+        case let (.downloading(had?), .downloading(heard)): .downloading(max(had, heard ?? 0))
+        default: incoming
+        }
+    }
+
+    /// What the pill and the menu say for a step.
+    nonisolated static func label(_ step: UpdateInstaller.Step) -> String {
+        switch step {
+        case .downloading(let share?): "Downloading \(Int(share * 100))%"
+        case .downloading(nil): "Downloading…"
+        case .checking: "Installing…"
+        }
+    }
+
     /// Dotted versions compared number by number ("1.10" > "1.9", "1.1" == "1.1.0").
     nonisolated static func isNewer(_ candidate: String, than current: String) -> Bool {
         func parts(_ v: String) -> [Int] {
@@ -259,6 +292,10 @@ enum UpdateMenu {
         func validateMenuItem(_ item: NSMenuItem) -> Bool {
             let checker = UpdateChecker.shared
             if item.action == #selector(check(_:)) {
+                if let step = checker.installStep {
+                    item.title = "Updating — \(UpdateChecker.label(step))"
+                    return false
+                }
                 item.title = checker.available.map { "Update to \($0.version)…" } ?? "Check for Updates…"
             } else {
                 item.state = checker.automatic ? .on : .off
