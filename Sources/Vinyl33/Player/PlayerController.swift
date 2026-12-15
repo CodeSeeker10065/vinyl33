@@ -284,10 +284,11 @@ final class PlayerController {
         let pressed = Date.now
         shuffleTask = Task { [bridge, weak self] in
             let done = await bridge.setShuffle(target)
-            // Not taken: the next poll puts it right, quietly (and no new
-            // order is coming: the crate drops back in the old one).
+            // Not taken: put it right now, quietly (no new order is coming,
+            // so the crate files its records back as they were).
             guard done else {
                 self?.shuffleHold = self?.shuffleHold.map { ($0.mode, .now) }
+                await self?.tick()
                 return
             }
             await self?.awaitShuffledQueue(before: before, pressed: pressed)

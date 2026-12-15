@@ -29,8 +29,9 @@ struct ShuffleOrderWait {
     /// (more often when there's no store to watch).
     static let safetyRead = 1.0
     static let blindRead = 0.4
-    /// Stop waiting then (the crate drops back in the old order by then).
-    static let limit = 12.0
+    /// Stop waiting then: the crate files its records back as they were
+    /// (CounterShuffle.Pace.timeout is this, from the same press).
+    static let limit = 8.0
 
     /// Seconds after the press that the store had the new order.
     private(set) var answeredAt: Double?
