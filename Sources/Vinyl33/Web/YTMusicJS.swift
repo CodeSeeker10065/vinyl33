@@ -863,4 +863,46 @@ enum YTMusicJS {
       }
       return JSON.stringify({signedIn, pages});
     """
+
+    // MARK: Page check (is everything above still where it was?)
+
+    /// Which of the page parts the scripts above drive can be found, with
+    /// what's going on (so PageCheck knows which ought to be there): JSON
+    /// {app, playing, track, signedIn, found:{part: bool}}. Keep its
+    /// selectors in step with the scripts that use them.
+    static let probe = """
+    (() => {
+      \(modeFunctions)
+      \(likeFunctions)
+      const has = sel => !!document.querySelector(sel);
+      const v = document.querySelector('#movie_player video') || document.querySelector('video');
+      const bar = document.querySelector('ytmusic-player-bar');
+      const md = typeof navigator !== 'undefined' && navigator.mediaSession && navigator.mediaSession.metadata;
+      const domTitle = bar && bar.querySelector('.title');
+      const like = vinylLikeRenderer();
+      const likeButtons = like ? vinylLikeButtons(like) : {};
+      const modes = bar ? vinylModeButtons(bar) : {};
+      return JSON.stringify({
+        app: has('ytmusic-app'),
+        playing: !!(v && !v.paused && !v.ended),
+        track: !!((md && md.title) || (domTitle && domTitle.textContent.trim())),
+        signedIn: !!(window.ytcfg && typeof ytcfg.get === 'function' && ytcfg.get('LOGGED_IN')),
+        found: {
+          bar: !!bar,
+          video: !!v,
+          playPause: has('ytmusic-player-bar #play-pause-button'),
+          next: has('ytmusic-player-bar .next-button'),
+          previous: has('ytmusic-player-bar .previous-button'),
+          progress: has('ytmusic-player-bar #progress-bar'),
+          title: !!domTitle,
+          shuffle: !!modes.shuffle,
+          repeat: !!modes.repeat,
+          like: !!(likeButtons.like || likeButtons.dislike),
+          queue: has('ytmusic-player-queue') || has('#queue'),
+          lyrics: document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab').length > 0,
+          search: has('ytmusic-search-box')
+        }
+      });
+    })();
+    """
 }

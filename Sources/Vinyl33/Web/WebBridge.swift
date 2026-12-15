@@ -53,6 +53,13 @@ final class WebBridge {
         }
     }
 
+    /// A look at which parts of the page are where the scripts expect
+    /// (nil: couldn't ask the page).
+    func probePage() async -> PageCheck.Report? {
+        guard let raw = await eval(YTMusicJS.probe) else { return nil }
+        return PageCheck.parse(raw)
+    }
+
     // MARK: Commands
 
     func playPause() async { _ = await eval(YTMusicJS.playPause) }

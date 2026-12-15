@@ -713,6 +713,7 @@ private struct TopBar: View {
                 .buttonStyle(.plain)
                 .help("Back to YouTube Music to browse and search — the music keeps playing")
                 UpdatePill()
+                PageWarningPill()
                 Spacer()
             }
             .padding(.leading, 84) // clear of the traffic lights
@@ -795,6 +796,51 @@ private struct UpdatePill: View {
         case .downloading(let share?): share
         case .checking: 1
         default: 0
+        }
+    }
+}
+
+/// YouTube Music's page changed (PageCheck): a quiet note, click to report
+/// it on GitHub, × to hide it until the next launch.
+private struct PageWarningPill: View {
+    private let warning = PageWarning.shared
+    @State private var hovering = false
+
+    var body: some View {
+        if let missing = warning.pill {
+            HStack(spacing: 0) {
+                Button { warning.report() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color(red: 0.98, green: 0.72, blue: 0.55))
+                        Text("YouTube Music changed")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.leading, 11)
+                    .padding(.trailing, 6)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Couldn't find YouTube Music's \(missing.map(\.label).joined(separator: ", ")), "
+                      + "so some features may not work — click to report it")
+                Button { withAnimation(.easeOut(duration: 0.2)) { warning.dismiss() } } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .opacity(hovering ? 0.9 : 0.5)
+                        .frame(width: 20, height: 28)
+                        .padding(.trailing, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Hide until the next launch")
+            }
+            .foregroundStyle(.white.opacity(0.85))
+            .background(Capsule().fill(.black.opacity(0.35)))
+            .onHover { hovering = $0 }
+            .padding(.leading, 6)
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
         }
     }
 }
