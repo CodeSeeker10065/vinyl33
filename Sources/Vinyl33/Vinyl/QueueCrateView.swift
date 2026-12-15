@@ -175,7 +175,7 @@ struct QueueCrateView: View {
         }
         // Switched here or in the web player: the crate acts it out.
         // (A press YouTube Music didn't take is put right quietly, and the
-        // records laid out for it are filed back as they were.)
+        // records dealt out for it are turned up as they were.)
         .onChange(of: state.shuffleMode) { old, new in
             if state.quietShuffleChange {
                 state.quietShuffleChange = false
@@ -285,7 +285,9 @@ struct QueueCrateView: View {
             ZStack {
                 ForEach(run.records(at: t)) { record in
                     let back = !bin.camera.facesFront(record.pose)
-                    SnapshotRecord(image: model.snapshots.image(for: record.item, size: bin.camera.size,
+                    let plain = back ? record.plainBack : nil
+                    SnapshotRecord(image: plain.map { model.snapshots.plainBack($0, size: bin.camera.size) }
+                                       ?? model.snapshots.image(for: record.item, size: bin.camera.size,
                                                                 back: back, played: record.played),
                                    pose: record.pose, camera: bin.camera,
                                    peg: record.item.key == pegKey && !back ? .clipped : nil)
@@ -1291,7 +1293,7 @@ final class CrateModel {
             hoveredDivider = divider
             // About to shuffle, maybe: picture the records on view now.
             if divider == .shuffle, trick == nil, pull == .none {
-                picture(shufflePictures(shuffleRecords(onView(crateList, focus: focusIndex))))
+                picture(shufflePictures(shuffleSpread()))
             }
         } else if hoveredDivider == divider {
             hoveredDivider = nil
@@ -1325,23 +1327,21 @@ final class CrateModel {
         state.queue.firstIndex { $0.key == item.key }.map { $0 < state.queueCurrentIndex } ?? false
     }
 
-    /// The records on view, by depth (0 = the open one), as they rest now.
-    private func onView(_ list: [QueueItem], focus: Int) -> [(item: QueueItem, depth: Int)] {
-        list.indices.compactMap { index in
-            let depth = index - focus
-            return QueueCrateView.slot(depth: depth).hidden ? nil : (list[index], depth)
-        }
-    }
-
-    private func shuffleRecords(_ entries: [(item: QueueItem, depth: Int)]) -> [CounterShuffle.Record] {
-        entries.map { CounterShuffle.Record(item: $0.item, depth: $0.depth, played: isPlayed($0.item)) }
+    /// The open record, and the records a shuffle deals out round it.
+    private func shuffleSpread(_ list: [QueueItem]? = nil, focus: Int? = nil)
+        -> (open: CounterShuffle.Record?, row: [CounterShuffle.Record]) {
+        CounterShuffle.spread(list ?? crateList, focus: focus ?? focusIndex, played: isPlayed)
     }
 
     /// The pictures a shuffle shows of these records: the front out on the
-    /// counter, and the back too of one resting tipped toward you.
-    private func shufflePictures(_ records: [CounterShuffle.Record])
+    /// counter, and the back too of one resting tipped toward you (and the
+    /// plain backs of sleeves lying face down).
+    private func shufflePictures(_ spread: (open: CounterShuffle.Record?, row: [CounterShuffle.Record]))
         -> [(item: QueueItem, played: Bool, front: Bool, back: Bool)] {
-        records.map { ($0.item, $0.played, true, $0.slot.pose.tilt < 0) }
+        if recordSize > 0 {
+            for kind in 0...1 { _ = snapshots.plainBack(kind, size: recordSize) }
+        }
+        return ([spread.open].compactMap { $0 } + spread.row).map { ($0.item, $0.played, true, $0.slot.pose.tilt < 0) }
     }
 
     /// Pictures of these records, the sides a trick will show.
@@ -1385,22 +1385,22 @@ final class CrateModel {
     }
 
     /// Shuffle switched (here or in the web player): at once, the records
-    /// on view are laid out in a row on the counter, one at a time; once
-    /// YouTube Music's new order is in, the row sorts into it and they're
-    /// filed back into the crate, the open record last. No new order in
-    /// time (or the press refused): filed back as they were. See
-    /// CounterShuffle. A press while one runs is ignored (pressDivider),
-    /// and so is a change made in the web player meanwhile.
+    /// round the open one are dealt out across the counter, turned face
+    /// down and mixed while YouTube Music's new order comes in; then turned
+    /// face up in it and filed back into the crate. No new order in time
+    /// (or the press refused): turned up as they were. See CounterShuffle.
+    /// A press while one runs is ignored (pressDivider), and so is a change
+    /// made in the web player meanwhile.
     func shuffleCrate() {
         guard pull == .none, trick == nil else { return }
-        let view = onView(crateList, focus: focusIndex)
-        guard view.count > 1 else { return }
+        let spread = shuffleSpread()
+        guard !spread.row.isEmpty else { return }
         CratePerf.shared.event("shuffle: records dealt out")
-        let dealt = shuffleRecords(view)
+        let dealt = spread.row
         let before = state.queue.map(\.key)
-        picture(shufflePictures(dealt))
+        picture(shufflePictures(spread))
         fetchCovers()
-        var run = CounterShuffle(dealt: dealt)
+        var run = CounterShuffle(dealt: dealt, open: spread.open)
         let start = Date.now
         shuffleRefusedNow = false
         trickTask?.cancel()
@@ -1409,7 +1409,7 @@ final class CrateModel {
         CratePerf.shared.begin("shuffle: \(state.queue.count) in the queue, \(dealt.count) dealt out",
                                in: Self.deckView)
         trickTask = Task { @MainActor [weak self] in
-            // Laid out while YouTube Music's new order comes in.
+            // Mixed face down while YouTube Music's new order comes in.
             while !Task.isCancelled {
                 guard let self else { return }
                 if self.state.queue.map(\.key) != before || self.shuffleRefusedNow
@@ -1422,8 +1422,7 @@ final class CrateModel {
                 // Pictures of the records that will be filed in, one every
                 // other frame (each once its cover is in, waiting a moment
                 // at most).
-                var waiting = self.shufflePictures(self.shuffleRecords(self.onView(self.crateList, focus: self.focusIndex)))
-                    .filter { !self.pictured($0) }
+                var waiting = self.shufflePictures(self.shuffleSpread()).filter { !self.pictured($0) }
                 self.fetchCovers(waiting.map(\.item))
                 let latest = Date.now.addingTimeInterval(0.6)
                 while !waiting.isEmpty, !Task.isCancelled {
@@ -1434,9 +1433,9 @@ final class CrateModel {
                     try? await Task.sleep(for: .milliseconds(33))
                 }
                 guard !Task.isCancelled else { return }
-                let landing = self.shuffleRecords(self.onView(self.crateList, focus: self.focusIndex))
+                let landing = self.shuffleSpread()
                 self.picture(self.shufflePictures(landing))
-                run.order(landing, at: Date.now.timeIntervalSince(start))
+                run.order(landing.row, at: Date.now.timeIntervalSince(start))
             } else {
                 CratePerf.shared.mark(self.shuffleRefusedNow ? "press refused" : "no new order")
                 run.giveUp(at: Date.now.timeIntervalSince(start))
@@ -1450,8 +1449,8 @@ final class CrateModel {
     }
 
     /// YouTube Music didn't take the shuffle press (the tab was put back
-    /// quietly): no new order is coming, so the records laid out are filed
-    /// back as they were, now rather than at the timeout.
+    /// quietly): no new order is coming, so the records laid out are turned
+    /// up as they were and filed back, now rather than at the timeout.
     func shuffleRefused() {
         guard shuffling else { return }
         shuffleRefusedNow = true
@@ -1539,23 +1538,29 @@ final class CrateModel {
             let original = Self.debugQueueBeforeShuffle ?? state.queue
             Self.debugQueueBeforeShuffle = original
             let current = max(original.firstIndex(where: \.current) ?? 0, 0)
-            // The records on view round the open one (as a real shuffle).
+            // The records round the open one (as a real shuffle).
             let open = Self.debugOpenBeforeShuffle ?? original.firstIndex { $0.key == focusKey } ?? current
             Self.debugOpenBeforeShuffle = open
-            let view = onView(original, focus: open)
-            var run = CounterShuffle(dealt: shuffleRecords(view))
-            var queue = original
-            var rest = Array(queue[(current + 1)...])
+            let spread = CounterShuffle.spread(original, focus: open) { item in
+                (original.firstIndex { $0.key == item.key } ?? current) < current
+            }
+            var run = CounterShuffle(dealt: spread.row, open: spread.open)
+            // YouTube Music's shuffle: the record playing first, all the
+            // others (played ones too) after it in a fixed shuffled order.
+            var rest = original
+            let playing = rest.remove(at: current)
             var generator = SeededGenerator(seed: 33)
             rest.shuffle(using: &generator)
-            queue.replaceSubrange((current + 1)..., with: rest)
-            // The new order comes in while the row is laid out (at
-            // VINYL33_SNAPSHOT_ORDER_AT seconds; 1.5 by default; "none":
-            // never, so the records are filed back as they were at the
-            // timeout).
+            let queue = [playing] + rest
+            // The new order comes in at VINYL33_SNAPSHOT_ORDER_AT seconds
+            // (1.5 by default; "none": never, so the records are turned up
+            // as they were at the timeout).
             if let at = Self.debugOrderAt {
-                if state.queue != queue { state.queue = queue }
-                run.order(shuffleRecords(onView(crateList, focus: focusIndex)), at: at)
+                if state.queue != queue {
+                    state.queue = queue
+                    state.queueCurrentIndex = 0
+                }
+                run.order(shuffleSpread().row, at: at)
             } else {
                 run.giveUp(at: CounterShuffle.Pace.timeout)
             }
