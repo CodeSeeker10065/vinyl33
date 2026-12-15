@@ -95,7 +95,10 @@ running underneath, so the music never stops.
   its × hides it until the next version. Click the pill and **Install and
   Relaunch**: the app downloads the release's disk image, checks it, puts the
   new version in its own place and opens it again (the music stops while it
-  does), so there's no disk image to open and nothing to drag. The download
+  does), so there's no disk image to open and nothing to drag. While it does,
+  the pill fills from the left and says how far it has got (**Downloading
+  42%**, then **Installing…**), and so does the menu item, which also shows
+  it when the pill was hidden. The download
   must match the SHA-256 GitHub lists for it, and the app inside must be
   Vinyl 33⅓ at that version with its code seal unbroken; if anything doesn't
   check out, nothing is changed and the release page is offered instead. The
@@ -187,6 +190,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
 # a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> | none (default 1.5; later keeps the records mixing face down; none turns them up as they were at 8 s)
 # live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
+# the Update pill: --env VINYL33_SNAPSHOT_UPDATE=1.2.0 (offered) | 1.2.0,0.42 (42% downloaded) | 1.2.0,installing
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 

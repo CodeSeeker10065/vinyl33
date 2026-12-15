@@ -48,6 +48,38 @@ import Testing
     }
 }
 
+@Suite struct UpdateProgressTests {
+    private typealias Step = UpdateInstaller.Step
+
+    @Test func theDownloadMovesOnThenChecks() {
+        var step: Step? = .downloading(nil)
+        for heard in [Step.downloading(0.1), .downloading(0.55), .downloading(1), .checking] {
+            step = UpdateChecker.step(step, then: heard)
+            #expect(step == heard)
+        }
+    }
+
+    @Test func lateReportsDoNotGoBack() {
+        #expect(UpdateChecker.step(.downloading(0.6), then: .downloading(0.4)) == .downloading(0.6))
+        #expect(UpdateChecker.step(.downloading(0.6), then: .downloading(nil)) == .downloading(0.6))
+        #expect(UpdateChecker.step(.checking, then: .downloading(0.9)) == .checking)
+        #expect(UpdateChecker.step(.checking, then: .downloading(nil)) == .checking)
+    }
+
+    @Test func aFinishedOrFailedInstallStaysGone() {
+        #expect(UpdateChecker.step(nil, then: .downloading(0.5)) == nil)
+        #expect(UpdateChecker.step(nil, then: .checking) == nil)
+    }
+
+    @Test func labels() {
+        #expect(UpdateChecker.label(.downloading(nil)) == "Downloading…")
+        #expect(UpdateChecker.label(.downloading(0)) == "Downloading 0%")
+        #expect(UpdateChecker.label(.downloading(0.427)) == "Downloading 42%")
+        #expect(UpdateChecker.label(.downloading(1)) == "Downloading 100%")
+        #expect(UpdateChecker.label(.checking) == "Installing…")
+    }
+}
+
 @Suite struct UpdateInstallerTests {
     private let files = FileManager.default
     private let identifier = "com.example.vinyl33.tests"
