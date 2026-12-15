@@ -445,6 +445,6 @@ enum CoverTint {
         }
         guard total > 0 else { return nil }
         let mix = NSColor(deviceRed: red / total, green: green / total, blue: blue / total, alpha: 1)
-        return (mix.hueComponent, min(mix.saturationComponent * 0.9, 0.6))
+        return (Double(mix.hueComponent), min(Double(mix.saturationComponent) * 0.9, 0.6))
     }
 }
