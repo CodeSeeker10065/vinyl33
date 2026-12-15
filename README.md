@@ -104,6 +104,15 @@ running underneath, so the music never stops.
   release has no checked disk image.
   **Vinyl 33⅓ → Check for Updates…** asks right away, and **Check
   Automatically** turns the background check off.
+- **When YouTube Music changes**: the app drives YouTube Music's own page,
+  and YouTube changes that page now and then. Once a minute the app checks
+  that the parts it uses (the player bar and its buttons, the queue, the
+  lyrics tab, the search box…) are still there; one missing a few checks
+  running (and only where it ought to be: no queue before a song has
+  played) shows a quiet **YouTube Music changed** note on the deck. Click
+  it to report it on GitHub (a new issue, filled in with what wasn't
+  found), × to hide it until the next launch. The check stays on the page:
+  nothing is sent anywhere unless you report it.
 - **The shelf**: your own collection, kept by the app on your Mac. Hit
   **Keep** next to the song's name while it plays (or right-click a record in
   the Up next crate) and its cover flies down onto the shelf. Keep's **▾**
@@ -187,6 +196,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
 # a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> | none (default 1.5; later keeps the records mixing face down; none turns them up as they were at 8 s)
 # live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
+# the YouTube Music changed note: --env VINYL33_SNAPSHOT_PAGE=queue,lyrics (parts not found: bar video playPause next previous progress title shuffle repeat like queue lyrics search)
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 
@@ -194,7 +204,10 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 
 - All YTM page scripting (selectors) lives in
   `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
-  that's the file to fix.
+  that's the file to fix. Its `probe` (the YouTube Music changed note's
+  check) names the parts it looks for; keep its selectors in step.
+- Every push and pull request to `main` is built and tested on GitHub
+  Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`).
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
 - Inspired by the wonderful [MD Vinyl](https://apps.apple.com/app/id1606306441)

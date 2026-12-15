@@ -7,6 +7,7 @@ final class PlayerController {
     private let history: HistoryStore
     private let artworkLoader = ArtworkLoader.shared
     private var loopTask: Task<Void, Never>?
+    private var pageCheckTask: Task<Void, Never>?
     /// The command in flight (a newer one cancels it); also used by +Wall.
     var commandTask: Task<Void, Never>?
     /// A mixtape from the shelf playing in its own order (see +Shelf).
@@ -40,11 +41,21 @@ final class PlayerController {
                 try? await Task.sleep(for: .seconds(self.currentInterval))
             }
         }
+        // Now and then: is YTM's page still as the scripts expect?
+        pageCheckTask = Task { [bridge] in
+            try? await Task.sleep(for: .seconds(PageCheck.firstLook))
+            while !Task.isCancelled {
+                if let report = await bridge.probePage() { PageWarning.shared.note(report) }
+                try? await Task.sleep(for: .seconds(PageCheck.interval))
+            }
+        }
     }
 
     func stop() {
         loopTask?.cancel()
         loopTask = nil
+        pageCheckTask?.cancel()
+        pageCheckTask = nil
     }
 
     private var currentInterval: TimeInterval {
