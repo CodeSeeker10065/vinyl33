@@ -71,6 +71,13 @@ running underneath, so the music never stops.
   turned off; repeat one
   snaps a clothes peg onto the open record, and it springs off when repeat
   one is turned off.
+- **Album wall**: after 1 minute with nothing playing, the window fills
+  with a slowly drifting wall of covers from YouTube Music's Home
+  suggestions (your library's albums and recent plays if Home can't be
+  had), each record once and never the same cover side by side; or bring
+  it up any time with View > Show Album Wall (**⇧⌘W**). Click a cover to
+  play it. It closes on a key, a click between covers, ⇧⌘W again, or the
+  pointer leaving the window for 1 s.
 - **Colored vinyl**: each record is pressed in a look taken from its
   cover's colours, picked per song from 17 real pressings (translucent,
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
