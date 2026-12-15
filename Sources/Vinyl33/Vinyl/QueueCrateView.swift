@@ -46,24 +46,36 @@ struct QueueCrateView: View {
             let _ = CratePerf.shared.countBody()
 
             ZStack {
-                // Scrim: the deck stays faintly visible behind the bin.
-                Color.black.opacity(0.92)
-                    .allowsHitTesting(false)
-
-                BinBackView(bin: bin)
-                    .zIndex(0)
-
-                // Shuffle and repeat: dividers standing at the back.
-                ForEach(dividers, id: \.divider) { shown in
-                    divider(shown.divider, status: shown.status, bin: bin, fit: dividerFit)
-                        .brightness(shown.divider == .shuffle ? -0.03 : -0.07)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.6),
-                                   value: dividerLift(shown.divider))
-                        .animation(.easeOut(duration: 0.25), value: shown.status)
+                // The bin and what stands in it are drawn as two pictures
+                // (its back with the dividers, and the records with its
+                // front wall): the deck turns under the crate ~30 times a
+                // second, and the compositor then only blends the pictures
+                // over it instead of drawing every record, shadow and
+                // divider again each time. A shuffle's moving pictures go
+                // between the two, so they never make either one redraw.
+                // (The hit areas sit above them.)
+                ZStack {
+                    // Scrim: the deck stays faintly visible behind the bin.
+                    Color.black.opacity(0.92)
                         .allowsHitTesting(false)
-                        .zIndex(shown.divider == .shuffle ? 2 : 1)
-                        .transition(.opacity)
+
+                    BinBackView(bin: bin)
+                        .zIndex(0)
+
+                    // Shuffle and repeat: dividers standing at the back.
+                    ForEach(dividers, id: \.divider) { shown in
+                        divider(shown.divider, status: shown.status, bin: bin, fit: dividerFit)
+                            .brightness(shown.divider == .shuffle ? -0.03 : -0.07)
+                            .animation(.spring(response: 0.3, dampingFraction: 0.6),
+                                       value: dividerLift(shown.divider))
+                            .animation(.easeOut(duration: 0.25), value: shown.status)
+                            .allowsHitTesting(false)
+                            .zIndex(shown.divider == .shuffle ? 2 : 1)
+                            .transition(.opacity)
+                    }
                 }
+                .drawingGroup()
+                .allowsHitTesting(false)
 
                 // Shuffling: the crate acts it out with pictures of its
                 // records, frame by frame.
@@ -73,35 +85,40 @@ struct QueueCrateView: View {
                         .zIndex(50)
                 }
 
-                ForEach(entries) { entry in
-                    liveRecord(entry, bin: bin)
-                        .brightness(entry.brightness)
-                        .opacity(model.trick == nil ? entry.opacity : 0)
+                ZStack {
+                    ForEach(entries) { entry in
+                        liveRecord(entry, bin: bin)
+                            .brightness(entry.brightness)
+                            .opacity(model.trick == nil ? entry.opacity : 0)
+                            .allowsHitTesting(false)
+                            .zIndex(entry.z)
+                            .transition(.asymmetric(insertion: .opacity,
+                                                    removal: .opacity.combined(with: .scale(scale: 0.9))))
+                    }
+
+                    BinFrontView(bin: bin)
+                        .zIndex(150)
+
+                    wallLabel(list: list, focus: focus)
+                        .frame(maxWidth: bin.wallFaceWidth * 0.82)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .scaleEffect(max(min(bin.wallFaceHeight / 30, 1), 0.85))
+                        .position(bin.wallLabelPoint)
                         .allowsHitTesting(false)
-                        .zIndex(entry.z)
-                        .transition(.asymmetric(insertion: .opacity,
-                                                removal: .opacity.combined(with: .scale(scale: 0.9))))
+                        .zIndex(160)
+
+                    // Pulled out: one shade over the whole bin, between it and
+                    // the record in your hands.
+                    if model.pull == .out {
+                        Color.black.opacity(0.82)
+                            .allowsHitTesting(false)
+                            .zIndex(250)
+                            .transition(.opacity)
+                    }
                 }
-
-                BinFrontView(bin: bin)
-                    .zIndex(150)
-
-                wallLabel(list: list, focus: focus)
-                    .frame(maxWidth: bin.wallFaceWidth * 0.82)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .scaleEffect(max(min(bin.wallFaceHeight / 30, 1), 0.85))
-                    .position(bin.wallLabelPoint)
-                    .allowsHitTesting(false)
-                    .zIndex(160)
-
-                // Pulled out: one shade over the whole bin, between it and
-                // the record in your hands.
-                if model.pull == .out {
-                    Color.black.opacity(0.82)
-                        .allowsHitTesting(false)
-                        .zIndex(250)
-                        .transition(.opacity)
-                }
+                .drawingGroup()
+                .allowsHitTesting(false)
+                .zIndex(100)
 
                 // Clicks land on the projected records, topmost first.
                 Color.clear
