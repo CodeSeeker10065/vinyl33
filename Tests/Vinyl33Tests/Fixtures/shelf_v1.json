@@ -1,0 +1,60 @@
+[
+  {
+    "addedAt" : "2026-11-02T09:15:00Z",
+    "artist" : "Fleetwood Mac",
+    "artworkURL" : "https://lh3.googleusercontent.com/dreams=w544-h544-l90-rj",
+    "title" : "Dreams",
+    "videoId" : "mrZRURcb1cM"
+  },
+  {
+    "addedAt" : "2026-11-20T18:40:00Z",
+    "artist" : "Daft Punk",
+    "artworkURL" : "https://lh3.googleusercontent.com/ram=w544-h544-l90-rj",
+    "collectionId" : "MPREb_RandomAccess1",
+    "coverChecked" : true,
+    "kind" : "album",
+    "playlistId" : "OLAK5uy_randomaccess",
+    "songsCheck" : 2,
+    "title" : "Random Access Memories",
+    "tracks" : [
+      {
+        "artist" : "Daft Punk",
+        "duration" : "4:35",
+        "title" : "Give Life Back to Music",
+        "videoId" : "IluRBvnYMoY",
+        "videoType" : "MUSIC_VIDEO_TYPE_ATV"
+      },
+      {
+        "artist" : "Daft Punk",
+        "duration" : "6:09",
+        "musicVideoId" : "5NV6Rdv1a3I",
+        "title" : "Get Lucky",
+        "videoId" : "h5EofwRzit0",
+        "videoType" : "MUSIC_VIDEO_TYPE_ATV"
+      }
+    ]
+  },
+  {
+    "addedAt" : "2026-12-01T22:05:00Z",
+    "artist" : "",
+    "artworkURL" : "",
+    "collectionId" : "6F1C2B9E-3D4A-4C8B-9A61-2E7F0D5B8C13",
+    "kind" : "mixtape",
+    "title" : "Late night radio",
+    "tracks" : [
+      {
+        "artist" : "Frank Ocean",
+        "duration" : "5:07",
+        "title" : "Nights",
+        "videoId" : "r4l9bFqgMaQ"
+      }
+    ]
+  },
+  {
+    "addedAt" : "2026-12-10T07:30:00Z",
+    "artist" : "Miles Davis",
+    "artworkURL" : "https://lh3.googleusercontent.com/sowhat=w544-h544-l90-rj",
+    "kind" : "song",
+    "title" : "So What"
+  }
+]

@@ -119,6 +119,14 @@ running underneath, so the music never stops.
   each time you open it, ↻ to sync now; never changed), with **Keep on my
   shelf** to copy one here. Albums YouTube Music lists by their music videos
   play their songs instead.
+  **File → Export Shelf…** saves a copy of your shelf as a JSON file, and
+  **Import Shelf…** brings one back, on this Mac or another: records already
+  on the shelf stay as they are, the rest are added (a song already on a kept
+  album isn't added again, and an imported album takes in its songs you'd kept
+  on their own, as Keep does); nothing else is taken off. If the shelf's file
+  is ever damaged, the app keeps it aside (`shelf.unreadable-….json`, next to
+  `shelf.json` in `~/Library/Application Support/Vinyl33`) instead of saving
+  over it.
 - **Like / dislike**: rest the pointer on the deck's sleeve and a faint
   dashed heart is sketched in its corner; click it and a small heart is
   drawn there in silver paint pen, liking the song on YouTube Music itself,
