@@ -6,6 +6,13 @@ import AppKit
 @MainActor
 enum MainMenu {
     static func install() {
+        let (main, window) = build()
+        NSApp.windowsMenu = window
+        NSApp.mainMenu = main
+    }
+
+    /// The menu bar and its Window menu (no NSApp needed, so tests can read it).
+    static func build() -> (main: NSMenu, window: NSMenu) {
         let main = NSMenu()
 
         // App menu
@@ -59,6 +66,11 @@ enum MainMenu {
         view.addItem(withTitle: "Notch Island",
                      action: #selector(AppDelegate.showNotchIsland(_:)), keyEquivalent: "4")
         view.addItem(.separator())
+        // Brings up the wall that otherwise waits for a quiet minute (⇧⌘W).
+        let wall = view.addItem(withTitle: "Show Album Wall",
+                                action: #selector(AppDelegate.showAlbumWall(_:)), keyEquivalent: "w")
+        wall.keyEquivalentModifierMask = [.command, .shift]
+        view.addItem(.separator())
         view.addItem(ColoredVinylMenu.item())
         view.addItem(ColoredVinylMenu.styleItem())
         addSubmenu(view, titled: "View", to: main)
@@ -81,9 +93,7 @@ enum MainMenu {
         window.addItem(withTitle: "Close",
                        action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         addSubmenu(window, titled: "Window", to: main)
-        NSApp.windowsMenu = window
-
-        NSApp.mainMenu = main
+        return (main, window)
     }
 
     private static func addSubmenu(_ menu: NSMenu, titled title: String, to main: NSMenu) {

@@ -7,7 +7,8 @@ final class PlayerController {
     private let history: HistoryStore
     private let artworkLoader = ArtworkLoader.shared
     private var loopTask: Task<Void, Never>?
-    private var commandTask: Task<Void, Never>?
+    /// The command in flight (a newer one cancels it); also used by +Wall.
+    var commandTask: Task<Void, Never>?
     /// A mixtape from the shelf playing in its own order (see +Shelf).
     var mixtape: MixtapeRun?
     private var lyricsTask: Task<Void, Never>?
@@ -536,6 +537,8 @@ final class PlayerController {
             state.title = snapshot.title
             state.artist = snapshot.artist
             state.isPlaying = snapshot.isPlaying
+            state.pausedSince = AlbumWallIdle.pausedSince(previous: state.pausedSince,
+                                                          isPlaying: snapshot.isPlaying, now: .now)
             state.position = snapshot.position
             state.duration = snapshot.duration
             state.fetchedAt = .now
@@ -573,6 +576,8 @@ final class PlayerController {
             state.artworkURL = nil
             state.artwork = nil
             state.isPlaying = false
+            state.pausedSince = AlbumWallIdle.pausedSince(previous: state.pausedSince,
+                                                          isPlaying: false, now: .now)
             state.position = 0
             state.duration = 0
             state.shuffleMode = .unavailable
