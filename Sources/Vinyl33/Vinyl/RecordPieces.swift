@@ -89,7 +89,30 @@ struct SleeveBack: View {
     let size: CGFloat
 
     var body: some View {
-        let kraft = Int(item.hue * 1000) % 3 == 0
+        SleeveCard(kraft: Int(item.hue * 1000) % 3 == 0, title: item.title, seed: Int(item.hue * 97), size: size)
+    }
+}
+
+/// A sleeve's back with nothing on it to tell whose it is (a shuffle's
+/// records lying face down): the same card and faint lines, no title.
+struct PlainSleeveBack: View {
+    let kraft: Bool
+    let size: CGFloat
+
+    var body: some View {
+        SleeveCard(kraft: kraft, title: nil, seed: 2, size: size)
+    }
+}
+
+/// The card of a sleeve's back.
+private struct SleeveCard: View {
+    let kraft: Bool
+    let title: String?
+    /// Sets the faint lines' lengths.
+    let seed: Int
+    let size: CGFloat
+
+    var body: some View {
         let card = kraft ? Color(red: 0.55, green: 0.50, blue: 0.42) : Color(white: 0.11)
         let ink = kraft ? Color.black.opacity(0.45) : Color.white.opacity(0.28)
         return ZStack(alignment: .topLeading) {
@@ -97,15 +120,17 @@ struct SleeveBack: View {
             LinearGradient(colors: [.white.opacity(0.06), .clear, .black.opacity(0.25)],
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: size * 0.035) {
-                Text(item.title.uppercased())
-                    .font(.system(size: size * 0.06, weight: .heavy))
-                    .kerning(1)
-                    .lineLimit(1)
-                    .foregroundStyle(ink.opacity(1.6))
+                if let title {
+                    Text(title.uppercased())
+                        .font(.system(size: size * 0.06, weight: .heavy))
+                        .kerning(1)
+                        .lineLimit(1)
+                        .foregroundStyle(ink.opacity(1.6))
+                }
                 ForEach(0..<6, id: \.self) { i in
                     Capsule()
                         .fill(ink.opacity(0.6))
-                        .frame(width: size * (0.35 + 0.08 * CGFloat((i * 37 + Int(item.hue * 97)) % 5)),
+                        .frame(width: size * (0.35 + 0.08 * CGFloat((i * 37 + seed) % 5)),
                                height: size * 0.012)
                 }
             }

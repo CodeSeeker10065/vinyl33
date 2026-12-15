@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var controller: PlayerController!
     private var window: NSWindow!
     private var modes: DisplayModeController?
+    private var wall: AlbumWallModel?
+    private var wallWatch: WallWindowWatch?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Headless debug renderer: writes a PNG of the deck view and exits.
@@ -41,8 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.center()
         let modes = DisplayModeController(state: state, commands: controller, mainWindow: window)
         self.modes = modes
+        let wall = makeAlbumWall(window: window, modes: modes)
+        self.wall = wall
         window.contentView = NSHostingView(rootView: RootView(
-            state: state, history: history, commands: controller, webView: webView,
+            state: state, history: history, commands: controller, webView: webView, wall: wall,
             onChangeMode: { [weak modes] in modes?.switchTo($0) }
         ))
         window.makeKeyAndOrderFront(nil)
@@ -50,8 +54,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         NSApp.activate(ignoringOtherApps: true)
         controller.start()
+        wall.start()
         UpdateChecker.shared.start()
         DemoScript.runIfAsked(state: state, controller: controller, webView: webView, history: history)
+    }
+
+    /// The album wall: Home suggestions (else the library's albums), then
+    /// recently played; up only in the full window.
+    private func makeAlbumWall(window: NSWindow, modes: DisplayModeController) -> AlbumWallModel {
+        let wall = AlbumWallModel(state: state, sources: AlbumWallSources(
+            home: { [bridge] in await bridge?.fetchHomeFeed() },
+            library: { ShelfStore.shared.library },
+            recents: { [history] in history.entries }
+        ))
+        wall.playItem = { [weak controller] in controller?.playWallItem($0) }
+        wall.resume = { [weak controller] in controller?.resumeLastSpun($0) }
+        wall.isFullWindow = { [weak modes, weak window] in
+            guard let modes, let window else { return false }
+            return modes.mode == .full && window.isVisible && !window.isMiniaturized
+        }
+        let watch = WallWindowWatch(window: window)
+        wallWatch = watch
+        wall.pointerInWindow = { [weak watch] in watch?.pointerInside ?? true }
+        wall.pointerLeaveSuspended = { [weak watch] in watch?.isSuspended() ?? true }
+        return wall
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -64,6 +90,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func showMiniPlayer(_ sender: Any?) { modes?.switchTo(.mini) }
     @objc func showDockPill(_ sender: Any?) { modes?.switchTo(.pill) }
     @objc func showNotchIsland(_ sender: Any?) { modes?.switchTo(.notch) }
+
+    /// View → Show Album Wall (⇧⌘W): the wall now, playing or not, back in
+    /// the full window if need be.
+    @objc func showAlbumWall(_ sender: Any?) {
+        if window?.isMiniaturized == true { window.deminiaturize(nil) }
+        modes?.switchTo(.full)
+        wall?.forceShow()
+    }
 
     // MARK: Liking (Song menu: ⌘L)
 
@@ -92,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showNotchIsland(_:)): .notch
         default: nil
         }
+        if item.action == #selector(showAlbumWall(_:)) { return wall != nil && modes != nil }
         guard let target else { return true }
         item.state = modes?.mode == target ? .on : .off
         return modes != nil

@@ -15,6 +15,9 @@ final class PlayerState {
     var artworkURL: URL?
     var artwork: NSImage?
     var isPlaying = false
+    /// When playback last stopped (paused, ended, nothing loaded); nil
+    /// while playing. The album wall waits on it.
+    var pausedSince: Date?
     var position: TimeInterval = 0
     var duration: TimeInterval = 0
     var fetchedAt = Date.distantPast

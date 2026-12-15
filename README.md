@@ -53,18 +53,31 @@ running underneath, so the music never stops.
   Music's own shuffle or repeat; a change made in the web player shows here
   too. A press shows at once (the tab and the animation don't wait for
   YouTube Music; if it doesn't take the press, the tab is put right
-  quietly). Shuffle is one slow, calm pass: the records on view lift out of
-  the crate into a wide fan in the air, a clear gap between every two covers;
-  a finger runs slowly along the hand, each cover rising out of it in turn so
-  you see it (going on back and forth, as slowly, until YouTube Music's new
-  order is in); then the records move into the new order, the ones out of
-  place riding over the others to their new spots, and drop back in it one
-  after another, the open record last; turning repeat all on, a loop arrow (↻) is drawn round
+  quietly). Shuffle is one slow, calm pass, like records shuffled on a
+  shop counter: the open record stays standing in the crate while the
+  others round it (up to 14) are dealt out across the stage one at a time,
+  in one row or two, covers up; they're turned face down, plain sleeve backs
+  up, and mixed with slow sliding swaps while YouTube Music's new order comes
+  in (the app watches YouTube Music's own queue for it, so it shows as soon
+  as it lands); then they're turned face up left to right, now in the new
+  order, held a moment to be read, and filed back into the crate, the back
+  first (about 12 s). Nothing goes round again: a late order is met with
+  fresh swaps, never the same pair twice running, and with no new order in
+  8 s (or a press YouTube Music doesn't take) they're turned up as they
+  were; turning shuffle off plays the same pass back into the original
+  order. Turning repeat all on, a loop arrow (↻) is drawn round
   the REPEAT tab's ALL stamp in silver paint pen, in one stroke behind a
   small pen tip, stays while repeat all is on and is rubbed out when it's
   turned off; repeat one
   snaps a clothes peg onto the open record, and it springs off when repeat
   one is turned off.
+- **Album wall**: after 1 minute with nothing playing, the window fills
+  with a slowly drifting wall of covers from YouTube Music's Home
+  suggestions (your library's albums and recent plays if Home can't be
+  had), each record once and never the same cover side by side; or bring
+  it up any time with View > Show Album Wall (**⇧⌘W**). Click a cover to
+  play it. It closes on a key, a click between covers, ⇧⌘W again, or the
+  pointer leaving the window for 1 s.
 - **Colored vinyl**: each record is pressed in a look taken from its
   cover's colours, picked per song from 17 real pressings (translucent,
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
@@ -163,7 +176,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 #   pointer on the sleeve / on the heart: --env VINYL33_SNAPSHOT_HOVER=sleeve | sleeve-first | heart
 # other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
 # crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
-# a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> (default 1.6; later keeps the hand browsing)
+# a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> | none (default 1.5; later keeps the records mixing face down; none turns them up as they were at 8 s)
 # live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
 ```
 

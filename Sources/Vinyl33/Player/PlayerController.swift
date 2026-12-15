@@ -7,7 +7,8 @@ final class PlayerController {
     private let history: HistoryStore
     private let artworkLoader = ArtworkLoader.shared
     private var loopTask: Task<Void, Never>?
-    private var commandTask: Task<Void, Never>?
+    /// The command in flight (a newer one cancels it); also used by +Wall.
+    var commandTask: Task<Void, Never>?
     /// A mixtape from the shelf playing in its own order (see +Shelf).
     var mixtape: MixtapeRun?
     private var lyricsTask: Task<Void, Never>?
@@ -281,22 +282,48 @@ final class PlayerController {
         shuffleHold = (target, Date.now.addingTimeInterval(2.5))
         shuffleTask?.cancel()
         let before = state.queue.map(\.key)
+        let pressed = Date.now
         shuffleTask = Task { [bridge, weak self] in
             let done = await bridge.setShuffle(target)
-            // Not taken: the next poll puts it right, quietly.
-            if !done { self?.shuffleHold = self?.shuffleHold.map { ($0.mode, .now) } }
-            // The queue reorders: give YTM a moment, then read it again
-            // (the crate's records wait in the air for the new order, so
-            // keep reading a little while until it shows).
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            await self?.tick()
-            for _ in 0..<8 {
-                guard let self, !Task.isCancelled, self.queueTask != nil else { return }
-                await self.refreshQueue()
-                if self.state.queue.map(\.key) != before { return }
-                try? await Task.sleep(for: .milliseconds(250))
+            // Not taken: put it right now, quietly (no new order is coming,
+            // so the crate files its records back as they were).
+            guard done else {
+                self?.shuffleHold = self?.shuffleHold.map { ($0.mode, .now) }
+                await self?.tick()
+                return
             }
+            await self?.awaitShuffledQueue(before: before, pressed: pressed)
+        }
+    }
+
+    /// The crate's records wait in the air for YouTube Music's new order:
+    /// watch YTM's store for it (the server's answer lands there first)
+    /// and read the queue the moment it's in. See ShuffleOrderWait.
+    private func awaitShuffledQueue(before: [String], pressed: Date) async {
+        var wait = ShuffleOrderWait()
+        var confirmed = false
+        func elapsed() -> Double { Date.now.timeIntervalSince(pressed) }
+        while !Task.isCancelled, queueTask != nil, !wait.expired(at: elapsed()) {
+            // Confirm the button took (once, as before).
+            if !confirmed, elapsed() >= 0.35 {
+                confirmed = true
+                await tick()
+            }
+            if wait.asksStore {
+                wait.note(await bridge.shuffleAnswered(), at: elapsed())
+                if let at = wait.answeredAt {
+                    CratePerf.shared.event(String(format: "shuffle: new order in YouTube Music after %.2f s", at))
+                }
+            }
+            if wait.readsList(at: elapsed()) {
+                wait.didRead(at: elapsed())
+                await refreshQueue()
+                if state.queue.map(\.key) != before {
+                    CratePerf.shared.event(String(format: "shuffle: new order read after %.2f s", elapsed()))
+                    return
+                }
+            }
+            try? await Task.sleep(for: .seconds(ShuffleOrderWait.tick))
         }
     }
 
@@ -510,6 +537,8 @@ final class PlayerController {
             state.title = snapshot.title
             state.artist = snapshot.artist
             state.isPlaying = snapshot.isPlaying
+            state.pausedSince = AlbumWallIdle.pausedSince(previous: state.pausedSince,
+                                                          isPlaying: snapshot.isPlaying, now: .now)
             state.position = snapshot.position
             state.duration = snapshot.duration
             state.fetchedAt = .now
@@ -547,6 +576,8 @@ final class PlayerController {
             state.artworkURL = nil
             state.artwork = nil
             state.isPlaying = false
+            state.pausedSince = AlbumWallIdle.pausedSince(previous: state.pausedSince,
+                                                          isPlaying: false, now: .now)
             state.position = 0
             state.duration = 0
             state.shuffleMode = .unavailable

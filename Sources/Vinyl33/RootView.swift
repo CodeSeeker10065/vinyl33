@@ -9,6 +9,8 @@ struct RootView: View {
     let history: HistoryStore
     let commands: PlayerController
     let webView: WKWebView
+    /// The album wall that comes up when nothing has played for a while.
+    let wall: AlbumWallModel
     let onChangeMode: (DisplayMode) -> Void
 
     enum Mode {
@@ -36,6 +38,12 @@ struct RootView: View {
             if mode == .browse {
                 deckChip
             }
+
+            if wall.isShown {
+                AlbumWallView(model: wall)
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
@@ -44,7 +52,10 @@ struct RootView: View {
             if !wasPlaying, isPlaying, mode == .browse, Settings.shared.autoFlipToDeck {
                 withAnimation(.easeInOut(duration: 0.35)) { mode = .deck }
             }
+            wall.evaluate()
         }
+        // A record picked on the wall: the deck comes back behind it.
+        .onChange(of: wall.deckRequests) { mode = .deck }
     }
 
     private var deckChip: some View {

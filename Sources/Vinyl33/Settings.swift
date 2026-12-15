@@ -4,6 +4,10 @@ import Foundation
 final class Settings {
     static let shared = Settings()
 
+    /// The album wall comes up after this long with nothing playing and no
+    /// mouse or keyboard input.
+    nonisolated static let albumWallIdleDelay: TimeInterval = 60
+
     private let defaults = UserDefaults.standard
     private static let pollingIntervalKey = "pollingInterval"
     private static let syncedLyricsEnabledKey = "syncedLyricsEnabled"
