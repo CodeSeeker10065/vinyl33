@@ -1,0 +1,267 @@
+import AppKit
+import CoreGraphics
+import Observation
+import SwiftUI
+
+/// Where the wall's covers come from.
+struct AlbumWallSources {
+    /// YouTube Music's Home suggestions; nil when they couldn't be had.
+    var home: @MainActor () async -> [WallItem]?
+    /// The synced library's albums (the fallback).
+    var library: @MainActor () -> [ShelfRecord]
+    /// Recently played, newest first.
+    var recents: @MainActor () -> [HistoryEntry]
+}
+
+/// The covers loaded while the wall is up (so tiles that scroll back in
+/// never wait, whatever the shared cache has dropped). Emptied on hide.
+@MainActor
+final class WallImageStore {
+    private(set) var images: [String: NSImage] = [:]
+
+    func image(for artwork: String) -> NSImage? {
+        images[artwork] ?? ArtworkLoader.shared.cachedImage(forArtwork: artwork)
+    }
+
+    func load(_ artwork: String) async -> NSImage? {
+        if let image = image(for: artwork) { images[artwork] = image; return image }
+        guard let url = URL(string: PlayerController.upgradedArtworkURL(artwork)),
+              let image = await ArtworkLoader.shared.image(for: url) else { return nil }
+        images[artwork] = image
+        return image
+    }
+
+    func put(_ image: NSImage, for artwork: String) { images[artwork] = image }
+    func clear() { images.removeAll() }
+}
+
+/// The album wall that comes up when nothing has played for a while: when
+/// it shows, what's on it, and what a click does.
+@MainActor
+@Observable
+final class AlbumWallModel {
+    private(set) var isShown = false
+    private(set) var items: [WallItem] = []
+    /// The centre sleeve: the song last spun.
+    private(set) var lastSpun: WallItem?
+    /// The record a click is starting (it takes the centre meanwhile).
+    private(set) var cueing: WallItem?
+    /// Starting takes a moment: say so.
+    private(set) var cueingSlow = false
+    /// Bumped when the deck should come back behind the wall.
+    private(set) var deckRequests = 0
+    /// The drift is timed from here.
+    private(set) var shownAt = Date.now
+
+    @ObservationIgnored let images = WallImageStore()
+    /// Offscreen renders only: draw this cover as if the pointer were on it.
+    @ObservationIgnored var previewHover: String?
+    @ObservationIgnored private let state: PlayerState
+    @ObservationIgnored private let sources: AlbumWallSources
+    @ObservationIgnored var playItem: (WallItem) -> Void = { _ in }
+    @ObservationIgnored var resume: (HistoryEntry?) -> Void = { _ in }
+    /// Full window shown (not mini, pill or notch; not hidden).
+    @ObservationIgnored var isFullWindow: () -> Bool = { false }
+    @ObservationIgnored var inputIdle: () -> TimeInterval = { AlbumWallModel.systemInputIdle() }
+    @ObservationIgnored private(set) var cache = WallSuggestionCache()
+    @ObservationIgnored private var lastFailedFetch: Date?
+    @ObservationIgnored private var fetchTask: Task<Void, Never>?
+    @ObservationIgnored private var showTask: Task<Void, Never>?
+    @ObservationIgnored private var cueTask: Task<Void, Never>?
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var keyMonitor: Any?
+
+    static let fadeIn: TimeInterval = 1.8
+    static let fadeOut: TimeInterval = 1.5
+
+    init(state: PlayerState, sources: AlbumWallSources) {
+        self.state = state
+        self.sources = sources
+    }
+
+    /// Checks every few seconds whether the wall should come up.
+    func start() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.evaluate() }
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func evaluate(now: Date = .now) {
+        if isShown {
+            // Music started some other way (media key, YTM itself), or the
+            // window went to a small mode.
+            if (state.isPlaying && cueing == nil) || !isFullWindow() { hide() }
+            return
+        }
+        if AlbumWallIdle.shouldPrefetch(isPlaying: state.isPlaying, pausedSince: state.pausedSince, now: now) {
+            refreshIfStale(now: now)
+        }
+        guard showTask == nil, shouldShow(now: now) else { return }
+        showTask = Task { [weak self] in
+            await self?.prepareAndShow()
+            self?.showTask = nil
+        }
+    }
+
+    private func shouldShow(now: Date) -> Bool {
+        AlbumWallIdle.shouldShow(fullWindow: isFullWindow(), isPlaying: state.isPlaying,
+                                 pausedSince: state.pausedSince, inputIdle: inputIdle(), now: now)
+    }
+
+    private func prepareAndShow() async {
+        refreshIfStale(now: .now)
+        // Suggestions are usually in already (fetched a minute ahead).
+        for _ in 0..<24 where fetchTask != nil {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        guard !isShown, shouldShow(now: .now) else { return }
+        let home = cache.items.isEmpty ? nil : cache.items
+        let recents = sources.recents()
+        let list = AlbumWallContent.merge(home: home, library: sources.library(), recents: recents)
+        let centre = centreItem(recents: recents)
+        guard !list.isEmpty || centre != nil else { return }
+        stage(items: list, lastSpun: centre)
+        show()
+    }
+
+    /// The song still loaded (paused), else the newest recently played.
+    private func centreItem(recents: [HistoryEntry]) -> WallItem? {
+        if state.hasTrack {
+            return WallItem(kind: .song, title: state.title, subtitle: state.artist,
+                            artworkURL: state.artworkURL?.absoluteString ?? recents.first?.artworkURL ?? "",
+                            videoId: state.videoId)
+        }
+        return recents.first.map {
+            WallItem(kind: .song, title: $0.title, subtitle: $0.artist, artworkURL: $0.artworkURL, videoId: $0.videoId)
+        }
+    }
+
+    /// Fills the wall without showing it (also for offscreen renders).
+    func stage(items: [WallItem], lastSpun: WallItem?) {
+        self.items = items
+        self.lastSpun = lastSpun
+    }
+
+    func show() {
+        cueing = nil
+        cueingSlow = false
+        shownAt = .now
+        withAnimation(.easeInOut(duration: Self.fadeIn)) { isShown = true }
+        installKeyMonitor()
+    }
+
+    /// Back to what was there, playing nothing.
+    func dismiss() {
+        guard isShown, cueing == nil else { return }
+        hide()
+    }
+
+    private func hide() {
+        removeKeyMonitor()
+        cueTask?.cancel()
+        cueTask = nil
+        withAnimation(.easeInOut(duration: Self.fadeOut)) { isShown = false }
+        Task { [weak self] in
+            // Keep the covers through the fade, then let them go.
+            try? await Task.sleep(for: .seconds(Self.fadeOut + 0.2))
+            guard let self, !self.isShown else { return }
+            self.cueing = nil
+            self.cueingSlow = false
+            self.images.clear()
+        }
+    }
+
+    // MARK: Clicks
+
+    func choose(_ item: WallItem) {
+        guard isShown, cueing == nil else { return }
+        cue(item) { $0.playItem(item) }
+    }
+
+    func chooseLastSpun() {
+        guard isShown, cueing == nil, let lastSpun else { return }
+        let last = sources.recents().first
+        cue(lastSpun) { $0.resume(last) }
+    }
+
+    /// The record takes the centre and the deck comes back behind the
+    /// wall; once it plays (or after a while regardless) the wall fades.
+    private func cue(_ item: WallItem, start: (AlbumWallModel) -> Void) {
+        withAnimation(.easeInOut(duration: 0.8)) { cueing = item }
+        deckRequests += 1
+        start(self)
+        cueTask = Task { [weak self] in
+            let begun = Date.now
+            while let self, !Task.isCancelled {
+                if self.state.isPlaying { break }
+                let waited = Date.now.timeIntervalSince(begun)
+                if waited > 10 { break }
+                if waited > 0.6, !self.cueingSlow {
+                    withAnimation(.easeInOut(duration: 0.8)) { self.cueingSlow = true }
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.hide()
+        }
+    }
+
+    // MARK: Suggestions
+
+    private func refreshIfStale(now: Date) {
+        guard fetchTask == nil, cache.isStale(at: now) else { return }
+        if let failed = lastFailedFetch, now.timeIntervalSince(failed) < 5 * 60 { return }
+        fetchTask = Task { [weak self] in
+            guard let self else { return }
+            let fetched = await self.sources.home()
+            if let fetched, !fetched.isEmpty {
+                self.cache = WallSuggestionCache(items: fetched, fetchedAt: .now)
+                self.lastFailedFetch = nil
+            } else {
+                self.lastFailedFetch = .now
+            }
+            self.fetchTask = nil
+        }
+    }
+
+    // MARK: Input
+
+    /// Any key, or the scroll wheel, takes the wall away (and goes no
+    /// further: it mustn't also pause or skip).
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+            // Local monitors run on the main thread; only the verdict
+            // crosses the isolation boundary (NSEvent isn't Sendable).
+            // ⌘ shortcuts still go through (⌘Q mustn't need pressing twice).
+            let command = event.modifierFlags.contains(.command)
+            let used = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.isShown else { return false }
+                self.dismiss()
+                return true
+            }
+            return used && !command ? nil : event
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+    }
+
+    /// Seconds since the last mouse or keyboard input anywhere (no
+    /// permission needed).
+    nonisolated static func systemInputIdle() -> TimeInterval {
+        if let any = CGEventType(rawValue: ~0) {
+            return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
+        }
+        let types: [CGEventType] = [.mouseMoved, .keyDown, .leftMouseDown, .rightMouseDown,
+                                    .otherMouseDown, .scrollWheel, .leftMouseDragged, .flagsChanged]
+        return types.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
+            .min() ?? 0
+    }
+}

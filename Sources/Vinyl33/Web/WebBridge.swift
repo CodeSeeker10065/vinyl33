@@ -86,6 +86,30 @@ final class WebBridge {
         }
     }
 
+    /// A mix or playlist from its start: YTM's router first, confirmed by
+    /// the player's list ID; else the watch page for the list. Both must
+    /// be validated already.
+    func playList(playlistId: String, params: String?) async {
+        _ = await eval(YTMusicJS.softPlayList(playlistId: playlistId, params: params))
+        for _ in 0..<5 {
+            try? await Task.sleep(for: .milliseconds(600))
+            if let playing = await eval(YTMusicJS.currentPlaylistId),
+               HomeFeed.sameList(playing, playlistId) { return }
+        }
+        _ = await eval(YTMusicJS.hardPlayList(playlistId: playlistId))
+    }
+
+    /// YouTube Music's Home feed, raw (nil: couldn't ask the page).
+    func fetchHomeFeed() async -> [WallItem]? {
+        guard let webView, webView.url != nil else { return nil }
+        guard let raw = try? await webView.callAsyncJavaScript(
+            YTMusicJS.homeFeed, arguments: [:], in: nil, contentWorld: .page) as? String,
+              let json = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              json["error"] == nil, let pages = json["pages"] as? [Any] else { return nil }
+        let items = HomeFeed.parse(pages)
+        return items.isEmpty ? nil : items
+    }
+
     /// Find a song's exact video ID through YTM's search: open the results
     /// (in-app when possible) and read the matching result's watch link.
     /// Nothing is clicked, so a stale or odd page can't start the wrong song.

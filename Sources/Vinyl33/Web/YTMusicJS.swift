@@ -276,6 +276,32 @@ enum YTMusicJS {
             """)
     }
 
+    /// A whole list (a mix, a playlist, an album's list) from its start,
+    /// as YTM's own play buttons on Home do. The ID (and `params`, when
+    /// given) must already be validated.
+    static func softPlayList(playlistId: String, params: String?) -> String {
+        let extra = params.map { ", params: '\($0)'" } ?? ""
+        return navigate(endpoint: "{ watchPlaylistEndpoint: { playlistId: '\(playlistId)'\(extra) } }")
+    }
+
+    static func hardPlayList(playlistId: String) -> String {
+        """
+        (() => {
+          location.assign('https://music.youtube.com/watch?list=\(playlistId)');
+          return '1';
+        })();
+        """
+    }
+
+    /// The list the player is playing from ('' when none or unknown).
+    static let currentPlaylistId = """
+    (() => {
+      const mp = document.querySelector('#movie_player');
+      if (mp && typeof mp.getPlaylistId === 'function') { return mp.getPlaylistId() || ''; }
+      return '';
+    })();
+    """
+
     static func hardPlay(videoId: String, playlistId: String) -> String {
         """
         (() => {
@@ -760,5 +786,41 @@ enum YTMusicJS {
         if (!items.length) return JSON.stringify({error: String(e)});
       }
       return JSON.stringify({signedIn: true, items});
+    """
+
+    /// YouTube Music's Home feed (quick picks, mixes, recommended albums)
+    /// through YTM's own request helper, like `libraryAlbums`: the first
+    /// page and up to two more. Raw responses, parsed in Swift
+    /// (HomeFeed.parse), so the parsing is testable. An async function
+    /// body, for callAsyncJavaScript. {signedIn, pages:[…]} — or {error}.
+    static let homeFeed = """
+      const app = document.querySelector('ytmusic-app');
+      const nm = app && (app.networkManager || app.networkManager_);
+      const signedIn = !!(window.ytcfg && ytcfg.get('LOGGED_IN'));
+      if (!nm || typeof nm.fetch !== 'function') return JSON.stringify({error: 'no request helper'});
+      const nextToken = (node) => {
+        let found = null;
+        (function walk(n) {
+          if (found || !n || typeof n !== 'object') return;
+          if (n.nextContinuationData && n.nextContinuationData.continuation) { found = n.nextContinuationData.continuation; return; }
+          if (n.continuationCommand && n.continuationCommand.token) { found = n.continuationCommand.token; return; }
+          for (const k in n) walk(n[k]);
+        })(node);
+        return found;
+      };
+      const pages = [];
+      try {
+        let page = await nm.fetch('/browse', {browseId: 'FEmusic_home'});
+        pages.push(page);
+        for (let i = 0; i < 2; i++) {
+          const token = nextToken(page.continuationContents || page.contents || page);
+          if (!token) break;
+          page = await nm.fetch('/browse', {continuation: token});
+          pages.push(page);
+        }
+      } catch (e) {
+        if (!pages.length) return JSON.stringify({error: String(e)});
+      }
+      return JSON.stringify({signedIn, pages});
     """
 }

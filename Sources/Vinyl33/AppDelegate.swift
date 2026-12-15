@@ -41,8 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.center()
         let modes = DisplayModeController(state: state, commands: controller, mainWindow: window)
         self.modes = modes
+        let wall = makeAlbumWall(window: window, modes: modes)
         window.contentView = NSHostingView(rootView: RootView(
-            state: state, history: history, commands: controller, webView: webView,
+            state: state, history: history, commands: controller, webView: webView, wall: wall,
             onChangeMode: { [weak modes] in modes?.switchTo($0) }
         ))
         window.makeKeyAndOrderFront(nil)
@@ -50,8 +51,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         NSApp.activate(ignoringOtherApps: true)
         controller.start()
+        wall.start()
         UpdateChecker.shared.start()
         DemoScript.runIfAsked(state: state, controller: controller, webView: webView, history: history)
+    }
+
+    /// The album wall: Home suggestions (else the library's albums), then
+    /// recently played; up only in the full window.
+    private func makeAlbumWall(window: NSWindow, modes: DisplayModeController) -> AlbumWallModel {
+        let wall = AlbumWallModel(state: state, sources: AlbumWallSources(
+            home: { [bridge] in await bridge?.fetchHomeFeed() },
+            library: { ShelfStore.shared.library },
+            recents: { [history] in history.entries }
+        ))
+        wall.playItem = { [weak controller] in controller?.playWallItem($0) }
+        wall.resume = { [weak controller] in controller?.resumeLastSpun($0) }
+        wall.isFullWindow = { [weak modes, weak window] in
+            guard let modes, let window else { return false }
+            return modes.mode == .full && window.isVisible && !window.isMiniaturized
+        }
+        return wall
     }
 
     func applicationWillTerminate(_ notification: Notification) {
