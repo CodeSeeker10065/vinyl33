@@ -70,6 +70,10 @@ final class AlbumWallModel {
     @ObservationIgnored private var cueTask: Task<Void, Never>?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var keyMonitor: Any?
+    /// Brought up by hand (View → Show Album Wall): music playing doesn't
+    /// take it down, only the usual ways out do.
+    @ObservationIgnored private(set) var forced = false
+    @ObservationIgnored private var hiddenAt = Date.distantPast
 
     static let fadeIn: TimeInterval = 1.8
     static let fadeOut: TimeInterval = 1.5
@@ -94,7 +98,7 @@ final class AlbumWallModel {
         if isShown {
             // Music started some other way (media key, YTM itself), or the
             // window went to a small mode.
-            if (state.isPlaying && cueing == nil) || !isFullWindow() { hide() }
+            if (state.isPlaying && cueing == nil && !forced) || !isFullWindow() { hide() }
             return
         }
         if AlbumWallIdle.shouldPrefetch(isPlaying: state.isPlaying, pausedSince: state.pausedSince, now: now) {
@@ -112,19 +116,38 @@ final class AlbumWallModel {
                                  pausedSince: state.pausedSince, inputIdle: inputIdle(), now: now)
     }
 
-    private func prepareAndShow() async {
+    /// Brings the wall up right away, idle or not, even while music plays
+    /// (View → Show Album Wall, for trying it out). Closes as usual.
+    func forceShow() {
+        // The same keys close it (the key monitor just did): don't reopen.
+        guard !isShown, Date.now.timeIntervalSince(hiddenAt) > 0.5 else { return }
+        showTask?.cancel()
+        showTask = Task { [weak self] in
+            await self?.prepareAndShow(forced: true)
+            self?.showTask = nil
+        }
+    }
+
+    private func prepareAndShow(forced: Bool = false) async {
         refreshIfStale(now: .now)
-        // Suggestions are usually in already (fetched a minute ahead).
-        for _ in 0..<24 where fetchTask != nil {
+        // Suggestions are usually in already (fetched ahead). The window may
+        // still be coming back to full size when forced.
+        for _ in 0..<24 where fetchTask != nil || (forced && !isFullWindow()) {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        guard !isShown, shouldShow(now: .now) else { return }
+        guard !Task.isCancelled, !isShown else { return }
+        if forced {
+            guard isFullWindow() else { return }
+        } else {
+            guard shouldShow(now: .now) else { return }
+        }
         let home = cache.items.isEmpty ? nil : cache.items
         let recents = sources.recents()
         let list = AlbumWallContent.merge(home: home, library: sources.library(), recents: recents)
         let centre = centreItem(recents: recents)
         guard !list.isEmpty || centre != nil else { return }
         stage(items: list, lastSpun: centre)
+        self.forced = forced
         show()
     }
 
@@ -161,6 +184,8 @@ final class AlbumWallModel {
     }
 
     private func hide() {
+        forced = false
+        hiddenAt = .now
         removeKeyMonitor()
         cueTask?.cancel()
         cueTask = nil
@@ -184,6 +209,12 @@ final class AlbumWallModel {
 
     func chooseLastSpun() {
         guard isShown, cueing == nil, let lastSpun else { return }
+        // Forced up over the song that's playing: it's already spinning.
+        if state.isPlaying, lastSpun.videoId == nil || lastSpun.videoId == state.videoId {
+            deckRequests += 1
+            hide()
+            return
+        }
         let last = sources.recents().first
         cue(lastSpun) { $0.resume(last) }
     }
@@ -193,11 +224,14 @@ final class AlbumWallModel {
     private func cue(_ item: WallItem, start: (AlbumWallModel) -> Void) {
         withAnimation(.easeInOut(duration: 0.8)) { cueing = item }
         deckRequests += 1
+        // Forced up while playing: wait for the new song, not the old one.
+        let before = state.isPlaying ? state.videoId : nil
         start(self)
         cueTask = Task { [weak self] in
             let begun = Date.now
             while let self, !Task.isCancelled {
-                if self.state.isPlaying { break }
+                let id = self.state.videoId
+                if self.state.isPlaying, before == nil || (id != nil && id != before) { break }
                 let waited = Date.now.timeIntervalSince(begun)
                 if waited > 10 { break }
                 if waited > 0.6, !self.cueingSlow {

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Vinyl33
@@ -13,7 +14,7 @@ private func fixture(_ name: String) throws -> Any {
     let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
     let delay = Settings.albumWallIdleDelay
 
-    @Test func delayIsThreeMinutes() { #expect(delay == 180) }
+    @Test func delayIsOneMinute() { #expect(delay == 60) }
 
     @Test func pausedSinceStartsWhenPlaybackStopsAndKeepsItsTime() {
         let first = AlbumWallIdle.pausedSince(previous: nil, isPlaying: false, now: now)
@@ -50,9 +51,12 @@ private func fixture(_ name: String) throws -> Any {
                                           inputIdle: 999, now: now))
     }
 
-    @Test func prefetchesAMinuteAhead() {
-        #expect(!AlbumWallIdle.shouldPrefetch(isPlaying: false, pausedSince: now - delay + 61, now: now))
-        #expect(AlbumWallIdle.shouldPrefetch(isPlaying: false, pausedSince: now - delay + 60, now: now))
+    @Test func prefetchesHalfTheWaitAheadAtMostAMinute() {
+        #expect(AlbumWallIdle.prefetchLead(delay: 60) == 30)
+        #expect(AlbumWallIdle.prefetchLead(delay: 180) == 60)
+        let lead = AlbumWallIdle.prefetchLead(delay: delay)
+        #expect(!AlbumWallIdle.shouldPrefetch(isPlaying: false, pausedSince: now - delay + lead + 1, now: now))
+        #expect(AlbumWallIdle.shouldPrefetch(isPlaying: false, pausedSince: now - delay + lead, now: now))
         #expect(!AlbumWallIdle.shouldPrefetch(isPlaying: true, pausedSince: now - 999, now: now))
     }
 
@@ -245,5 +249,136 @@ private func fixture(_ name: String) throws -> Any {
             #expect(WallLayout.itemIndex(column: 0, tile: tile, count: 30) != WallLayout.itemIndex(column: 1, tile: tile, count: 30))
         }
         #expect(WallLayout.itemIndex(column: 3, tile: -7, count: 5) >= 0)
+    }
+}
+
+// MARK: - Showing it (automatically, and by hand)
+
+@MainActor @Suite(.serialized) struct AlbumWallShowTests {
+    /// A wall with no network: no Home suggestions, nothing in the library,
+    /// the loaded song in the middle.
+    func makeWall(playing: Bool, pausedFor: TimeInterval = 0, inputIdle: TimeInterval = 0)
+        -> (AlbumWallModel, PlayerState) {
+        let state = PlayerState()
+        state.title = "Golden Hour"
+        state.artist = "JVKE"
+        state.videoId = "PEM0Vs8jf1w"
+        state.isPlaying = playing
+        state.pausedSince = playing ? nil : .now - pausedFor
+        let wall = AlbumWallModel(state: state, sources: AlbumWallSources(
+            home: { nil }, library: { [] }, recents: { [] }))
+        wall.isFullWindow = { true }
+        wall.inputIdle = { inputIdle }
+        return (wall, state)
+    }
+
+    func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<40 where !condition() { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    @Test func comesUpAfterAQuietMinute() async {
+        let (wall, state) = makeWall(playing: false, pausedFor: 61, inputIdle: 61)
+        wall.evaluate()
+        await waitUntil { wall.isShown }
+        #expect(wall.isShown && !wall.forced)
+        // Music starting some other way still takes it down.
+        state.isPlaying = true
+        wall.evaluate()
+        #expect(!wall.isShown)
+    }
+
+    @Test func staysDownWhileActiveOrPlaying() async {
+        let (busy, _) = makeWall(playing: false, pausedFor: 61, inputIdle: 30)
+        let (playing, _) = makeWall(playing: true, inputIdle: 999)
+        busy.evaluate()
+        playing.evaluate()
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(!busy.isShown && !playing.isShown)
+    }
+
+    @Test func forceShowWorksWhilePlayingAndStaysUp() async {
+        let (wall, _) = makeWall(playing: true)
+        wall.forceShow()
+        await waitUntil { wall.isShown }
+        #expect(wall.isShown && wall.forced)
+        #expect(wall.lastSpun?.videoId == "PEM0Vs8jf1w")
+        wall.evaluate()   // the 5 s check, music still playing
+        #expect(wall.isShown)
+        wall.dismiss()    // any key, a click between covers, the pointer leaving
+        #expect(!wall.isShown && !wall.forced)
+    }
+
+    @Test func theShortcutPressedAgainClosesRatherThanReopens() async {
+        let (wall, _) = makeWall(playing: false)
+        wall.forceShow()
+        await waitUntil { wall.isShown }
+        wall.dismiss()    // the key monitor sees ⇧⌘W first…
+        wall.forceShow()  // …then the menu item fires
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(!wall.isShown)
+    }
+
+    @Test func forcedWallWaitsForTheFullWindowAndLeavesWithIt() async {
+        let (wall, _) = makeWall(playing: true)
+        var full = false
+        wall.isFullWindow = { full }
+        wall.forceShow()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(!wall.isShown)
+        full = true       // the window came back from the mini player
+        await waitUntil { wall.isShown }
+        #expect(wall.isShown)
+        full = false      // ⌘2
+        wall.evaluate()
+        #expect(!wall.isShown)
+    }
+
+    @Test func lastSpunWhilePlayingJustBringsTheDeckBack() async {
+        let (wall, _) = makeWall(playing: true)
+        var resumed = false
+        wall.resume = { _ in resumed = true }
+        wall.forceShow()
+        await waitUntil { wall.isShown }
+        let before = wall.deckRequests
+        wall.chooseLastSpun()
+        #expect(!wall.isShown && !resumed && wall.deckRequests == before + 1)
+    }
+
+    @Test func choosingWhilePlayingWaitsForTheNewSong() async {
+        let (wall, state) = makeWall(playing: true)
+        wall.forceShow()
+        await waitUntil { wall.isShown }
+        let pick = WallItem(kind: .song, title: "Midnight City", subtitle: "M83",
+                            artworkURL: "", videoId: "dX3k_QDnzHE")
+        wall.choose(pick)
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(wall.isShown && wall.cueing == pick)   // old song still playing
+        state.videoId = "dX3k_QDnzHE"
+        await waitUntil { !wall.isShown }
+        #expect(!wall.isShown)
+    }
+}
+
+@MainActor @Suite struct ShowAlbumWallMenuTests {
+    @Test func viewMenuHasShowAlbumWallOnShiftCommandW() throws {
+        let main = MainMenu.build().main
+        let view = try #require(main.items.first { $0.title == "View" }?.submenu)
+        let item = try #require(view.items.first { $0.title == "Show Album Wall" })
+        #expect(item.keyEquivalent == "w")
+        #expect(item.keyEquivalentModifierMask == [.command, .shift])
+        #expect(item.action == #selector(AppDelegate.showAlbumWall(_:)))
+    }
+
+    @Test func noOtherItemUsesShiftCommandW() {
+        func all(_ menu: NSMenu) -> [NSMenuItem] {
+            menu.items.flatMap { [$0] + ($0.submenu.map(all) ?? []) }
+        }
+        let clashes = all(MainMenu.build().main).filter {
+            $0.keyEquivalent.lowercased() == "w"
+                && $0.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control])
+                    == [.command, .shift]
+                || $0.keyEquivalent == "W" && $0.keyEquivalentModifierMask.intersection([.command, .option, .control]) == [.command]
+        }
+        #expect(clashes.map(\.title) == ["Show Album Wall"])
     }
 }

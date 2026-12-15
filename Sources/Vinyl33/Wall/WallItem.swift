@@ -147,10 +147,14 @@ enum AlbumWallIdle {
         return now.timeIntervalSince(pausedSince) >= delay && inputIdle >= delay
     }
 
+    /// How far ahead suggestions are fetched: half the wait, at most a
+    /// minute (so a short pause to answer the door fetches nothing).
+    static func prefetchLead(delay: TimeInterval) -> TimeInterval { min(60, delay / 2) }
+
     /// Fetch suggestions a little ahead, so they're ready when it shows.
     static func shouldPrefetch(isPlaying: Bool, pausedSince: Date?, now: Date,
                                delay: TimeInterval = Settings.albumWallIdleDelay) -> Bool {
         guard !isPlaying, let pausedSince else { return false }
-        return now.timeIntervalSince(pausedSince) >= max(delay - 60, 0)
+        return now.timeIntervalSince(pausedSince) >= delay - prefetchLead(delay: delay)
     }
 }

@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var controller: PlayerController!
     private var window: NSWindow!
     private var modes: DisplayModeController?
+    private var wall: AlbumWallModel?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Headless debug renderer: writes a PNG of the deck view and exits.
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let modes = DisplayModeController(state: state, commands: controller, mainWindow: window)
         self.modes = modes
         let wall = makeAlbumWall(window: window, modes: modes)
+        self.wall = wall
         window.contentView = NSHostingView(rootView: RootView(
             state: state, history: history, commands: controller, webView: webView, wall: wall,
             onChangeMode: { [weak modes] in modes?.switchTo($0) }
@@ -84,6 +86,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func showDockPill(_ sender: Any?) { modes?.switchTo(.pill) }
     @objc func showNotchIsland(_ sender: Any?) { modes?.switchTo(.notch) }
 
+    /// View → Show Album Wall (⇧⌘W): the wall now, playing or not, back in
+    /// the full window if need be.
+    @objc func showAlbumWall(_ sender: Any?) {
+        if window?.isMiniaturized == true { window.deminiaturize(nil) }
+        modes?.switchTo(.full)
+        wall?.forceShow()
+    }
+
     // MARK: Liking (Song menu: ⌘L)
 
     @objc func likeSong(_ sender: Any?) { toggleLike(.like) }
@@ -111,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showNotchIsland(_:)): .notch
         default: nil
         }
+        if item.action == #selector(showAlbumWall(_:)) { return wall != nil && modes != nil }
         guard let target else { return true }
         item.state = modes?.mode == target ? .on : .off
         return modes != nil

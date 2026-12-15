@@ -6,7 +6,7 @@ final class Settings {
 
     /// The album wall comes up after this long with nothing playing and no
     /// mouse or keyboard input.
-    nonisolated static let albumWallIdleDelay: TimeInterval = 3 * 60
+    nonisolated static let albumWallIdleDelay: TimeInterval = 60
 
     private let defaults = UserDefaults.standard
     private static let pollingIntervalKey = "pollingInterval"
