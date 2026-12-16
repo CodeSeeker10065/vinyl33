@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Nothing but this folder's own files, and YouTube's cover pictures. The record is in the
+     address after the #, which a browser keeps to itself: page.js puts it here as plain text. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
+<meta name="theme-color" content="#f7f2e8">
+<title>Someone pressed you a record</title>
+<meta name="description" content="One copy. Open it to see who it's from.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vinyl 33⅓">
+<meta property="og:title" content="Someone pressed you a record">
+<meta property="og:description" content="One copy. Open it to see who it's from.">
+<meta property="og:url" content="https://codeseeker10065.github.io/vinyl33/gift/">
+<meta property="og:image" content="https://codeseeker10065.github.io/vinyl33/gift/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A handwritten white-label record half out of its plain white sleeve">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="gift.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<main id="gift" hidden>
+  <div class="left">
+    <div class="record" aria-hidden="true">
+      <div class="inside"></div>
+      <div class="disc"><div class="label"><span class="name" id="label"></span><span class="for" id="for"></span></div></div>
+      <div class="sheen"></div>
+      <div class="sleeve"><span class="stamp" id="stamp"></span></div>
+    </div>
+    <p class="play"><a class="pill dark" id="first" target="_blank" rel="noopener noreferrer">Play the first song</a></p>
+    <details class="mac" id="mac">
+      <summary>On a Mac? Put it on a turntable</summary>
+      <p><a class="pill" id="open">Open in Vinyl 33⅓</a>
+      <a class="pill" href="https://github.com/CodeSeeker10065/vinyl33/releases/latest" rel="noopener">Get the Mac app</a></p>
+    </details>
+  </div>
+  <div class="right">
+    <div class="words">
+      <h1 id="title"></h1>
+      <p class="note" id="note" dir="auto"></p>
+    </div>
+    <ol class="songs" id="songs"></ol>
+  </div>
+</main>
+<main id="lost" class="lost" hidden>
+  <h1 id="lost-title"></h1>
+  <p id="lost-words"></p>
+</main>
+<noscript><main class="lost"><h1>Someone pressed you a record</h1><p>This page needs JavaScript to read the record from its link. Nothing is sent anywhere.</p></main></noscript>
+</body>
+</html>
