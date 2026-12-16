@@ -129,7 +129,7 @@ running underneath, so the music never stops.
   dims and a soft warm light goes round it, from one real control to the
   next, with a small paper note beside each: the sleeve, the heart,
   Lyrics, Up next, the keep button, the Shelf, the vinyl looks, the sizes, and
-  last the album wall itself.
+  last the album wall itself. The last note says where to find the tour again.
   **Next**, Return, → or a click on the lit control goes on, ← goes back, Esc
   or **Skip tour** ends it. What can't be shown right now (the heart when
   signed out, the wall with too few covers) is left out and the count says

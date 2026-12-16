@@ -55,6 +55,22 @@ enum TourStop: Int, CaseIterable, Sendable {
     var lean: Double { rawValue % 2 == 0 ? -0.8 : 0.7 }
 }
 
+/// Where the tour is once it's over (`MainMenu`): on its last note, and
+/// on "Skip tour".
+enum TourAgain {
+    static let menu = "Vinyl 33⅓", item = "Welcome Tour"
+
+    /// As it's drawn: the way there in bold, kept on one line.
+    static var text: String {
+        "See this tour again from the menu bar: **" + "\(menu) > \(item)".replacingOccurrences(of: " ", with: "\u{00A0}") + "**."
+    }
+
+    /// For the tooltip.
+    static var plain: String { "See this tour again from the menu bar: \(menu) > \(item)." }
+    /// For VoiceOver.
+    static var spoken: String { "See this tour again from the menu bar: \(menu), \(item)." }
+}
+
 /// The shape of a lit control.
 enum TourShape: Equatable, Sendable {
     case rounded(CGFloat)

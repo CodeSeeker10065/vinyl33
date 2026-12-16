@@ -21,6 +21,8 @@ final class TourView: NSView, TourStage {
     /// Carries the note and its fades.
     private let noteView = FromTheTop()
     private var note: NSHostingView<TourNoteView>?
+    /// What the note says now.
+    var shown: TourNoteView? { note?.rootView }
     /// The paper, in this view.
     private(set) var paper = CGRect.zero
     /// The note takes clicks (not while one goes and the next comes: a

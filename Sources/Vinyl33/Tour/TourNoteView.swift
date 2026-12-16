@@ -15,6 +15,14 @@ struct TourNoteView: View {
 
     @AccessibilityFocusState private var focused: Bool
 
+    /// The last note says where to find the tour again, whichever stop it's on.
+    var again: String? { isLast ? TourAgain.text : nil }
+
+    /// The note as VoiceOver says it.
+    var spoken: String {
+        "\(stop.title). \(stop.spoken)" + (isLast ? " " + TourAgain.spoken : "")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
@@ -28,9 +36,16 @@ struct TourNoteView: View {
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .textRenderer(KeyCapRenderer(cap: CrateInk.ink.opacity(0.11)))
+                if let again {
+                    KeyCapText.text(again, size: 13)
+                        .foregroundStyle(CrateInk.ink.opacity(0.7))
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
+                }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(stop.title). \(stop.spoken)")
+            .accessibilityLabel(spoken)
             HStack(spacing: 14) {
                 CratePill(title: isLast ? "Start listening" : "Next", primary: true, onPaper: true, action: next)
                     .accessibilityLabel(isLast ? "Start listening" : "Next stop")
@@ -44,6 +59,7 @@ struct TourNoteView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(TourAgain.plain)
                 }
                 Spacer(minLength: 0)
                 Text("\(count.index) of \(count.of)")
@@ -73,7 +89,7 @@ struct TourNoteView: View {
 
     /// VoiceOver reads the note out, and is on it.
     private func say() {
-        var words = AttributedString("\(stop.title). \(stop.spoken)")
+        var words = AttributedString(spoken)
         words.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(words).post()
         focused = true

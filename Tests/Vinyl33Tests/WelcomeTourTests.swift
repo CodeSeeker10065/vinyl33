@@ -45,20 +45,33 @@ import WebKit
         #expect(app.items[item - 1].title == "What's New")
         #expect(app.items[item].action == #selector(AppDelegate.showWelcomeTour(_:)))
     }
+
+    /// Where the last note and Skip tour's tooltip say it is.
+    @Test func itsWhereTheTourSaysItIs() throws {
+        let menu = try #require(MainMenu.build().main.items.first), app = try #require(menu.submenu)
+        #expect(menu.title == TourAgain.menu)
+        #expect(app.items.contains { $0.title == TourAgain.item })
+        let way = "See this tour again from the menu bar: Vinyl 33⅓ > Welcome Tour."
+        #expect(TourAgain.plain == way)
+        #expect(TourAgain.text.replacingOccurrences(of: "\u{00A0}", with: " ").replacingOccurrences(of: "**", with: "") == way)
+    }
 }
 
 // MARK: - Where the note goes
 
 @Suite struct TourNotePlaceTests {
-    private static let note = CGSize(width: 292, height: 174)
+    /// The tallest: the last one.
+    private static let note = CGSize(width: 292, height: 225)
     static let windows = [(900, 580), (1000, 620), (1280, 720), (1280, 800), (1512, 945), (1920, 1080), (2560, 1440), (1000, 1300)]
         .map { CGSize(width: $0.0, height: $0.1) }
 
     /// Controls of every size, everywhere in the window.
     @Test(arguments: windows) func neverOnTheControlNorOutOfTheWindow(window: CGSize) {
         let room = CGRect(origin: .zero, size: window)
+        // As big as the deck draws it.
+        let sleeve = min(window.height * 0.7, window.width * 0.44)
         for size in [CGSize(width: 28, height: 28), CGSize(width: 280, height: 28), CGSize(width: 66, height: 66),
-                     CGSize(width: window.height * 0.7, height: window.height * 0.7)] {
+                     CGSize(width: sleeve, height: sleeve)] {
             for x in stride(from: 0, through: window.width - size.width, by: 37) {
                 // (The big one is the sleeve: it's on the left.)
                 if size.height > 300, x > window.width * 0.12 { continue }
@@ -265,6 +278,26 @@ import WebKit
         #expect(rig.tour.stop == .sizes)
         rig.tour.next()
         #expect(!rig.tour.isOn && !rig.wall.isUp)
+    }
+
+    /// The last note there is, and no other, says where the tour is.
+    @Test(arguments: [36, 3]) func onlyTheLastNoteSaysWhereToFindItAgain(covers: Int) async throws {
+        for size in [CGSize(width: 1280, height: 720), CGSize(width: 900, height: 580)] {
+            let rig = TourRig(size: size, covers: covers, still: true)
+            let view = try await touring(rig)
+            let last: TourStop = covers == 3 ? .sizes : .wall
+            #expect(rig.tour.stops.last == last)
+            while rig.tour.isOn {
+                try await noteUp(rig)
+                let note = try #require(view.shown), stop = try #require(rig.tour.stop)
+                #expect(note.stop == stop)
+                #expect((note.again != nil) == (stop == last), "\(stop)")
+                #expect(note.spoken.contains(TourAgain.spoken) == (stop == last), "\(stop)")
+                #expect(view.paper.height < 225)
+                try check(rig, view)
+                rig.tour.next()
+            }
+        }
     }
 
     @Test func aControlOutOfTheWindowIsSkipped() async throws {

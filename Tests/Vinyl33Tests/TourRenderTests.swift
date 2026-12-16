@@ -18,6 +18,13 @@ struct TourRenderTests {
         try await film("2560x1440", CGSize(width: 2560, height: 1440), still: true)
     }
 
+    /// The note that ends the tour when there are too few covers for a wall.
+    @Test func theLastNoteWithoutTheWall() async throws {
+        for size in [CGSize(width: 1280, height: 720), CGSize(width: 900, height: 580)] {
+            try await film("\(Int(size.width))x\(Int(size.height))-no-wall", size, still: true, covers: 3, lastOnly: true)
+        }
+    }
+
     /// The light between two controls, and at the two ends of a breath.
     @Test func inMotion() async throws {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
@@ -40,14 +47,16 @@ struct TourRenderTests {
         rig.tour.closeAtOnce()
     }
 
-    private func film(_ name: String, _ size: CGSize, still: Bool) async throws {
+    private func film(_ name: String, _ size: CGSize, still: Bool, covers: Int = 36,
+                      lastOnly: Bool = false) async throws {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-        let rig = TourRig(size: size, still: still)
+        let rig = TourRig(size: size, covers: covers, still: still)
         try await rig.play()
         rig.tour.begin()
         #expect(try await rig.wait { rig.tour.stop != nil })
-        for _ in TourStop.allCases {
+        while rig.tour.isOn {
             let stop = try #require(rig.tour.stop)
+            if lastOnly, !rig.tour.isLast { rig.tour.next(); continue }
             try await rig.settle(stop == .wall ? 2.6 : 1.2)
             let png = try #require(await rig.camera()?.png())
             try png.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name)-\(rig.tour.count.index)-\(stop).png"))
