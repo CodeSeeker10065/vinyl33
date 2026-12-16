@@ -30,17 +30,20 @@ struct RootView: View {
     /// The welcome tour came in over YouTube Music.
     @State private var tourFromBrowse = false
 
+    // Watched in a few steps, as `VinylView`'s body is: the compiler's
+    // time goes up fast with one long chain.
+
     var body: some View {
+        makingWayForWhatsNew
+    }
+
+    private var faces: some View {
         ZStack {
             WebViewContainer(webView: webView)
                 .allowsHitTesting(mode == .browse)
 
             if mode == .deck {
-                VinylView(state: state, history: history, commands: commands,
-                          onBrowse: {
-                              withAnimation(.easeInOut(duration: 0.3)) { mode = .browse }
-                          },
-                          onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates, tour: tour)
+                deck
                     .allowsHitTesting(!tour.isOn)
                     .transition(.opacity)
             }
@@ -71,66 +74,94 @@ struct RootView: View {
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
-        .onChange(of: state.isPlaying) { wasPlaying, isPlaying in
-            // Song starts while browsing → flip to the turntable.
-            if !wasPlaying, isPlaying, mode == .browse, Settings.shared.autoFlipToDeck {
-                withAnimation(.easeInOut(duration: 0.35)) { mode = .deck }
+    }
+
+    private var deck: VinylView {
+        VinylView(state: state, history: history, commands: commands,
+                  onBrowse: { browse() },
+                  onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates, tour: tour)
+    }
+
+    private func browse() {
+        withAnimation(.easeInOut(duration: 0.3)) { mode = .browse }
+    }
+
+    /// The face on top, and what's told of it.
+    private var flipping: some View {
+        faces
+            .onChange(of: state.isPlaying) { (wasPlaying: Bool, isPlaying: Bool) in
+                // Song starts while browsing → flip to the turntable.
+                if !wasPlaying, isPlaying, mode == .browse, Settings.shared.autoFlipToDeck {
+                    withAnimation(.easeInOut(duration: 0.35)) { mode = .deck }
+                }
+                // A song starting under What's New: its deck is what's wanted after.
+                if !wasPlaying, isPlaying, Settings.shared.autoFlipToDeck { faceBefore = nil }
+                wall.evaluate()
+                tour.evaluate()
             }
-            // A song starting under What's New: its deck is what's wanted after.
-            if !wasPlaying, isPlaying, Settings.shared.autoFlipToDeck { faceBefore = nil }
-            wall.evaluate()
-            tour.evaluate()
-        }
-        .onChange(of: mode, initial: true) {
-            whatsNew.deckIsUp(mode == .deck)
-            tour.deckIsUp(mode == .deck)
-        }
-        .onChange(of: wall.isShown) { _, shown in tour.wallIsUp(shown) }
-        // The tour is of the deck: it comes up for it. With nothing playing
-        // at the end, YouTube Music comes back if that's where it began:
-        // there's a song to pick.
-        .onChange(of: tour.isOn) { _, on in
-            if on {
-                tourFromBrowse = mode == .browse
-                withAnimation(.easeInOut(duration: 0.35)) { mode = .deck }
-            } else if tourFromBrowse, !state.isPlaying {
-                withAnimation(.easeInOut(duration: 0.35)) { mode = .browse }
+            .onChange(of: mode, initial: true) {
+                whatsNew.deckIsUp(mode == .deck)
+                tour.deckIsUp(mode == .deck)
             }
-        }
-        .onChange(of: mode == .deck && !whatsNew.isShown && !wall.isShown && !tour.isShown, initial: true) { _, free in
-            updates.slip.deckIsFree(free)
-        }
-        // What's New is a crate on the deck: the deck comes up behind it,
-        // and the face it came in over comes back as it leaves (unless it
-        // leaves for a feature: those are on the deck; set aside, that face
-        // still counts when it's closed later, if no song started since).
-        .onChange(of: whatsNew.isShown) { _, shown in
-            if shown {
-                if !whatsNew.cameBack || mode == .browse {
-                    faceBefore = mode
-                } else if state.isPlaying, song != songBefore {
+    }
+
+    /// The tour is of the deck: it comes up for it. With nothing playing
+    /// at the end, YouTube Music comes back if that's where it began:
+    /// there's a song to pick.
+    private var makingWayForTheTour: some View {
+        flipping
+            .onChange(of: wall.isShown) { (_: Bool, shown: Bool) in tour.wallIsUp(shown) }
+            .onChange(of: tour.isOn) { (_: Bool, on: Bool) in
+                if on {
+                    tourFromBrowse = mode == .browse
+                    withAnimation(.easeInOut(duration: 0.35)) { mode = .deck }
+                } else if tourFromBrowse, !state.isPlaying {
+                    withAnimation(.easeInOut(duration: 0.35)) { mode = .browse }
+                }
+            }
+            .onChange(of: isDeckFree, initial: true) { (_: Bool, free: Bool) in
+                updates.slip.deckIsFree(free)
+            }
+    }
+
+    /// The deck is the face showing, with nothing over it.
+    private var isDeckFree: Bool {
+        mode == .deck && !whatsNew.isShown && !wall.isShown && !tour.isShown
+    }
+
+    /// What's New is a crate on the deck: the deck comes up behind it,
+    /// and the face it came in over comes back as it leaves (unless it
+    /// leaves for a feature: those are on the deck; set aside, that face
+    /// still counts when it's closed later, if no song started since).
+    private var makingWayForWhatsNew: some View {
+        makingWayForTheTour
+            .onChange(of: whatsNew.isShown) { (_: Bool, shown: Bool) in
+                if shown {
+                    if !whatsNew.cameBack || mode == .browse {
+                        faceBefore = mode
+                    } else if state.isPlaying, song != songBefore {
+                        faceBefore = nil
+                    }
+                    withAnimation(.easeInOut(duration: WhatsNewModel.Pace.scrim)) { mode = .deck }
+                } else if whatsNew.isAside {
+                    songBefore = state.isPlaying ? song : ""
+                } else if let face = faceBefore {
+                    mode = face
                     faceBefore = nil
                 }
-                withAnimation(.easeInOut(duration: WhatsNewModel.Pace.scrim)) { mode = .deck }
-            } else if whatsNew.isAside {
-                songBefore = state.isPlaying ? song : ""
-            } else if let face = faceBefore {
-                mode = face
-                faceBefore = nil
             }
-        }
-        .onChange(of: whatsNew.isLeaving) { _, leaving in
-            guard leaving, let face = faceBefore, !whatsNew.willComeBack else { return }
-            faceBefore = nil
-            guard whatsNew.leavingFor == nil else { return }
-            withAnimation(.easeInOut(duration: WhatsNewModel.Pace.leaveFade).delay(0.2)) { mode = face }
-        }
-        .onChange(of: whatsNew.request) { _, request in
-            if request?.action == .albumWall { wall.forceShow() }
-            if request?.action == .welcomeTour { tour.begin() }
-        }
-        // A record picked on the wall: the deck comes back behind it.
-        .onChange(of: wall.deckRequests) { mode = .deck }
+            .onChange(of: whatsNew.isLeaving) { (_: Bool, leaving: Bool) in
+                guard leaving, let face = faceBefore, !whatsNew.willComeBack else { return }
+                faceBefore = nil
+                guard whatsNew.leavingFor == nil else { return }
+                withAnimation(.easeInOut(duration: WhatsNewModel.Pace.leaveFade).delay(0.2)) { mode = face }
+            }
+            .onChange(of: whatsNew.request) { (_: WhatsNewModel.Request?, request: WhatsNewModel.Request?) in
+                if request?.action == .albumWall { wall.forceShow() }
+                if request?.action == .welcomeTour { tour.begin() }
+            }
+            // A record picked on the wall: the deck comes back behind it.
+            .onChange(of: wall.deckRequests) { mode = .deck }
     }
 
     private var song: String { state.title + "|" + state.artist }
