@@ -13,6 +13,8 @@ struct RootView: View {
     let wall: AlbumWallModel
     /// The crate of new features that comes in after an update.
     let whatsNew: WhatsNewModel
+    /// The welcome tour of the deck's controls.
+    let tour: WelcomeTour
     var updates = UpdateChecker.shared
     let onChangeMode: (DisplayMode) -> Void
 
@@ -25,6 +27,8 @@ struct RootView: View {
     @State private var faceBefore: Mode?
     /// The song playing when What's New was set aside ("": none was).
     @State private var songBefore = ""
+    /// The welcome tour came in over YouTube Music.
+    @State private var tourFromBrowse = false
 
     var body: some View {
         ZStack {
@@ -36,7 +40,8 @@ struct RootView: View {
                           onBrowse: {
                               withAnimation(.easeInOut(duration: 0.3)) { mode = .browse }
                           },
-                          onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates)
+                          onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates, tour: tour)
+                    .allowsHitTesting(!tour.isOn)
                     .transition(.opacity)
             }
 
@@ -53,8 +58,15 @@ struct RootView: View {
 
             if wall.isShown {
                 AlbumWallView(model: wall)
+                    .allowsHitTesting(!tour.isOn)
                     .transition(.opacity)
                     .zIndex(10)
+            }
+
+            if tour.isShown {
+                TourLayer(tour: tour)
+                    .id(tour.run)
+                    .zIndex(11)
             }
         }
         .ignoresSafeArea()
@@ -67,9 +79,25 @@ struct RootView: View {
             // A song starting under What's New: its deck is what's wanted after.
             if !wasPlaying, isPlaying, Settings.shared.autoFlipToDeck { faceBefore = nil }
             wall.evaluate()
+            tour.evaluate()
         }
-        .onChange(of: mode, initial: true) { whatsNew.deckIsUp(mode == .deck) }
-        .onChange(of: mode == .deck && !whatsNew.isShown && !wall.isShown, initial: true) { _, free in
+        .onChange(of: mode, initial: true) {
+            whatsNew.deckIsUp(mode == .deck)
+            tour.deckIsUp(mode == .deck)
+        }
+        .onChange(of: wall.isShown) { _, shown in tour.wallIsUp(shown) }
+        // The tour is of the deck: it comes up for it. With nothing playing
+        // at the end, YouTube Music comes back if that's where it began:
+        // there's a song to pick.
+        .onChange(of: tour.isOn) { _, on in
+            if on {
+                tourFromBrowse = mode == .browse
+                withAnimation(.easeInOut(duration: 0.35)) { mode = .deck }
+            } else if tourFromBrowse, !state.isPlaying {
+                withAnimation(.easeInOut(duration: 0.35)) { mode = .browse }
+            }
+        }
+        .onChange(of: mode == .deck && !whatsNew.isShown && !wall.isShown && !tour.isShown, initial: true) { _, free in
             updates.slip.deckIsFree(free)
         }
         // What's New is a crate on the deck: the deck comes up behind it,
@@ -99,6 +127,7 @@ struct RootView: View {
         }
         .onChange(of: whatsNew.request) { _, request in
             if request?.action == .albumWall { wall.forceShow() }
+            if request?.action == .welcomeTour { tour.begin() }
         }
         // A record picked on the wall: the deck comes back behind it.
         .onChange(of: wall.deckRequests) { mode = .deck }

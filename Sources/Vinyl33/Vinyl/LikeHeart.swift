@@ -151,10 +151,13 @@ struct SleeveLikeHeart: View {
         let liked = status == .like
         let usable = status != .unavailable
         let debug = LikeHeartDebug.shared.hover
-        let overSleeve = usable && (sleeveHovered || debug != nil)
+        // The welcome tour is on it: there without the pointer.
+        let pointedOut = LikeHeartDebug.shared.isPointedOut
+        let overSleeve = usable && (sleeveHovered || debug != nil || pointedOut)
         let overHeart = usable && (hovering || debug == .heart)
         let lifts = liked && overHeart && settled && !PenCue.shared.isDrawing
-        let showHint = (overHeart && (!liked || settled)) || (overSleeve && !liked && !(debug == nil ? hintSeen : debug != .sleeveFirst))
+        let showHint = !pointedOut && ((overHeart && (!liked || settled))
+            || (overSleeve && !liked && !(debug == nil ? hintSeen : debug != .sleeveFirst)))
 
         ZStack {
             if overSleeve && !liked {
@@ -172,6 +175,7 @@ struct SleeveLikeHeart: View {
                 .scaleEffect(lifts ? 1.06 : 1)
         }
         .frame(width: width, height: width * 0.9)
+        .tourStop(.like, .around, there: usable)
         .overlay(alignment: .leading) {
             if showHint {
                 Text(liked ? "Unlike" : "Like")
@@ -248,7 +252,8 @@ struct LikeMenuItems: View {
     }
 }
 
-/// Snapshot hook: holds every pen mark at one point of its animation.
+/// Snapshot hook: holds every pen mark at one point of its animation. The
+/// welcome tour points the deck sleeve's heart out through it too.
 @MainActor
 @Observable
 final class LikeHeartDebug {
@@ -257,4 +262,11 @@ final class LikeHeartDebug {
     /// Holds the deck sleeve's heart as if the pointer were on it.
     enum Hover: String { case sleeve, sleeveFirst = "sleeve-first", heart }
     var hover: Hover?
+
+    private(set) var isPointedOut = false
+
+    func pointOut(_ on: Bool) {
+        guard on != isPointedOut else { return }
+        withAnimation(.easeInOut(duration: 0.6)) { isPointedOut = on }
+    }
 }

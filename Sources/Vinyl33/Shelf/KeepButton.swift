@@ -33,6 +33,7 @@ struct KeepButton: View {
                     .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovered)
             }
             .buttonStyle(.plain)
+            .tourStop(.keep, .capsule)
             .onHover { hovered = $0 }
             .help(inAlbum.map { "Kept — it's on your shelf in the album \($0.title)" }
                   ?? (kept ? "Kept on your shelf — click to take it off"

@@ -338,32 +338,47 @@ private struct ArrivalsDivider: View {
 
 // MARK: - Key caps in the text
 
-private struct KeyCap: TextAttribute {}
+struct KeyCap: TextAttribute {}
 
-private enum KeyCapText {
-    /// Plain text, `keys` between backticks marked to be drawn as caps.
+enum KeyCapText {
+    /// Plain text, `keys` between backticks marked to be drawn as caps and
+    /// **bold** between stars.
     static func text(_ string: String, size: CGFloat) -> Text {
         string.split(separator: "`", omittingEmptySubsequences: false).enumerated()
             .reduce(Text("")) { text, part in
                 let piece = part.offset % 2 == 0
-                    ? Text(String(part.element)).font(.system(size: size, design: .serif))
+                    ? words(part.element, size: size)
                     : Text("\u{2009}\(String(part.element))\u{2009}")
                         .font(.system(size: size * 0.83, weight: .semibold))
                         .customAttribute(KeyCap())
                 return Text("\(text)\(piece)")
             }
     }
+
+    private static func words(_ string: Substring, size: CGFloat) -> Text {
+        string.split(separator: "**", omittingEmptySubsequences: false).enumerated()
+            .reduce(Text("")) { text, part in
+                let piece = Text(String(part.element))
+                    .font(.system(size: size, weight: part.offset % 2 == 0 ? .regular : .bold, design: .serif))
+                return Text("\(text)\(piece)")
+            }
+    }
 }
 
-private struct KeyCapRenderer: TextRenderer {
+struct KeyCapRenderer: TextRenderer {
+    /// The cap: light on the dark crate, ink on paper.
+    var cap = Color.white.opacity(0.14)
+
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
             for run in line {
                 if run[KeyCap.self] != nil {
                     let box = run.typographicBounds.rect
+                    // (A cap's own thin space, left behind at a line's end.)
+                    guard box.width > box.height * 0.4 else { continue }
                     context.fill(Path(roundedRect: box.insetBy(dx: -box.height * 0.12, dy: -box.height * 0.06),
                                       cornerRadius: box.height * 0.24),
-                                 with: .color(.white.opacity(0.14)))
+                                 with: .color(cap))
                 }
                 context.draw(run)
             }

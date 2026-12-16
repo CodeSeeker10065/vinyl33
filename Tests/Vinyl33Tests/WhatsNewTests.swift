@@ -142,6 +142,22 @@ private let sample = WhatsNewNotes(releases: [
         #expect(notes.release("1.1.8")?.features.isEmpty == true)
     }
 
+    /// The next version's entry is in the file early: this one leaves it be.
+    @Test func theNextVersionsEntryWaitsForIt() {
+        let tour = "Welcome tour"
+        #expect(notes.atLaunch(seen: "1.1.11", current: "1.1.11", usedBefore: true) == .nothing)
+        #expect(!notes.features(after: "1.1.0", upTo: "1.1.11").contains { $0.title == tour })
+        for from in [nil, "1.1.10", "1.1.11"] {
+            let reopened = notes.featuresToReopen(current: "1.1.11", updatedFrom: from)
+            #expect(!reopened.isEmpty && !reopened.contains { $0.title == tour })
+        }
+        guard case .show(let new) = notes.atLaunch(seen: "1.1.11", current: "1.1.12", usedBefore: true) else {
+            Issue.record("1.1.12 shows nothing")
+            return
+        }
+        #expect(new.contains { $0.title == tour && $0.action == .welcomeTour })
+    }
+
     @Test func everyFeatureIsToldInAFewWords() {
         let features = notes.releases.flatMap(\.features)
         #expect(Set(features.map(\.id)).count == features.count)
@@ -765,7 +781,7 @@ private let sample = WhatsNewNotes(releases: [
         model.isFullWindow = { true }
         model.takeTurns(with: wall)
         let view = NSHostingView(rootView: RootView(state: state, history: HistoryStore(), commands: controller, webView: web,
-                                                    wall: wall, whatsNew: model, onChangeMode: { _ in }))
+                                                    wall: wall, whatsNew: model, tour: WelcomeTour(state: state), onChangeMode: { _ in }))
         view.frame = CGRect(x: 0, y: 0, width: 1280, height: 720)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

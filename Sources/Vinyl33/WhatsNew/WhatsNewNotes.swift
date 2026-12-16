@@ -7,7 +7,7 @@ import Foundation
 
 /// What a feature's "Show me" opens.
 enum WhatsNewAction: String, CaseIterable, Sendable {
-    case albumWall, upNext, shelf
+    case albumWall, upNext, shelf, welcomeTour
 }
 
 /// One new feature: a record in the crate.

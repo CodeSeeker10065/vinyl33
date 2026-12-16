@@ -16,6 +16,8 @@ struct VinylView: View {
     var whatsNew: WhatsNewModel?
     /// The Update pill and its slip.
     var updates = UpdateChecker.shared
+    /// The welcome tour, whose stops are this view's controls.
+    var tour: WelcomeTour?
 
     var initialShowLyrics = false // snapshot/debug hook
     var initialShowQueue = false  // snapshot/debug hook
@@ -48,6 +50,7 @@ struct VinylView: View {
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
+        .environment(\.welcomeTour, tour)
         .onAppear {
             if initialShowLyrics { showLyrics = true }
             if initialShowQueue { showQueue = true }
@@ -78,7 +81,7 @@ struct VinylView: View {
                 switch request?.action {
                 case .upNext: showQueue = true
                 case .shelf: showShelf = true
-                case .albumWall, nil: break
+                case .albumWall, .welcomeTour, nil: break
                 }
             }
             if request?.action == .upNext { leaveEmptyCrate() }
@@ -86,14 +89,29 @@ struct VinylView: View {
         // Set aside, What's New comes back once nothing's open here.
         // (What's open by now, not what it was told: SwiftUI can leave out the
         // last of several changes in one pass, such as the slip closing Up next.)
-        .onChange(of: onDeck, initial: true) { whatsNew?.deckHas(onDeck) }
+        .onChange(of: onDeck, initial: true) {
+            whatsNew?.deckHas(onDeck)
+            tour?.deckHas(onDeck, coverAway: isCoverAway)
+        }
+        .onChange(of: isCoverAway) { tour?.deckHas(onDeck, coverAway: isCoverAway) }
+        // The welcome tour wants the deck as it is with nothing open.
+        .onChange(of: tour?.isOn) { _, on in
+            guard on == true else { return }
+            showLooks = false
+            withAnimation(.easeInOut(duration: 0.3)) {
+                (showQueue, showShelf, showLyrics, sleeveFlipped) = (false, false, false, false)
+            }
+        }
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)
         }
         .onReceive(NotificationCenter.default.publisher(for: .vinyl33DemoOpenCrate)) { _ in
             withAnimation(.easeInOut(duration: 0.3)) { showQueue = true }
         }
-        .onChange(of: state.title) { placeDropIfReady() }
+        .onChange(of: state.title) {
+            placeDropIfReady()
+            tour?.evaluate()
+        }
         .onChange(of: state.artwork) { placeDropIfReady() }
     }
 
@@ -102,6 +120,9 @@ struct VinylView: View {
         WhatsNewModel.OnDeck(upNext: showQueue, shelf: showShelf, looks: showLooks,
                              landing: drop != nil, slip: updates.slip.isShown)
     }
+
+    /// The lyrics or the sleeve's back are where its front would be.
+    private var isCoverAway: Bool { showLyrics || sleeveFlipped }
 
     /// What's New opened Up next and there's nothing in it: its label says
     /// so for a moment, then it closes and What's New comes back.
@@ -464,6 +485,7 @@ private struct AlbumSleeve: View {
     @State private var hovered = false
 
     var body: some View {
+        let _ = CratePerf.shared.countSleeve()
         Group {
             if let artwork {
                 Image(nsImage: artwork)
@@ -492,6 +514,7 @@ private struct AlbumSleeve: View {
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.18)) { hovered = inside }
         }
+        .tourStop(.cover, .rounded(6))
         .rotationEffect(.degrees(-3.5))
         .shadow(color: .black.opacity(0.55), radius: 26, x: -6, y: 14)
     }
@@ -624,6 +647,7 @@ private struct RecordView: View {
     let diameter: CGFloat
 
     var body: some View {
+        let _ = CratePerf.shared.countRecord()
         PressingReader(source: .image(state.artwork), title: state.title) { pressing in
             RecordDiscFace(title: state.hasTrack ? state.title : "VINYL 33⅓",
                            artist: state.hasTrack ? state.artist : "drop a record",
@@ -776,6 +800,7 @@ private struct TopBar: View {
             if let onChangeMode {
                 // This view only lives in the full window: Deck is current.
                 ModeSwitcher(current: .full, labeled: true, onSelect: onChangeMode)
+                    .tourStop(.sizes, .capsule)
             }
         }
         .padding(.top, 10)
@@ -972,6 +997,7 @@ private struct BottomBar: View {
                                            : "Flip through what's playing next (autoplay included)") {
                     withAnimation(.easeInOut(duration: 0.3)) { showQueue.toggle() }
                 }
+                .tourStop(.upNext, .capsule)
                 ShelfControls(state: state, showShelf: $showShelf)
             }
 

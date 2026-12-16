@@ -13,6 +13,9 @@ struct WallLayout {
     let rows: Int
     let left: CGFloat
 
+    /// The sleeve in the middle (at 1440×900).
+    static let centreSize: CGFloat = 340
+
     /// Points per second (at 1440×900), one per column, all 14–22.
     static let speeds: [Double] = [17, 14, 20, 15.5, 22, 18, 14.5, 19, 16, 21, 15, 20.5]
 
@@ -146,7 +149,7 @@ struct AlbumWallView: View {
 
     @ViewBuilder private func centre(_ layout: WallLayout) -> some View {
         if let item = model.cueing ?? model.lastSpun {
-            let size = 340 * layout.scale
+            let size = WallLayout.centreSize * layout.scale
             let y = layout.size.height * 0.44
             ZStack {
                 WallCover(artwork: item.artworkURL, size: size * 1.35, corner: 0, store: model.images)

@@ -68,6 +68,8 @@ final class AlbumWallModel {
     @ObservationIgnored var isHeldBack: () -> Bool = { false }
     /// The wall has faded out, or couldn't come up when asked for.
     @ObservationIgnored var onGone: () -> Void = {}
+    /// The welcome tour is showing it: keys and the pointer are the tour's.
+    @ObservationIgnored var isGuided: () -> Bool = { false }
     @ObservationIgnored var inputIdle: () -> TimeInterval = { AlbumWallModel.systemInputIdle() }
     /// The pointer is over the window (title bar included).
     @ObservationIgnored var pointerInWindow: () -> Bool = { true }
@@ -147,6 +149,12 @@ final class AlbumWallModel {
         if isShown { dismiss(); return }
         // ⇧⌘W again: the key monitor has just closed it; don't reopen.
         guard Date.now.timeIntervalSince(hiddenAt) > 0.5 else { return }
+        bringUp()
+    }
+
+    /// On its way up by hand, whatever is playing.
+    func bringUp() {
+        guard !isShown else { return }
         showTask?.cancel()
         asks += 1
         let ask = asks
@@ -159,6 +167,23 @@ final class AlbumWallModel {
             self.asked = nil
             if !self.isShown { self.onGone() }
         }
+    }
+
+    /// Suggestions asked for ahead, if there are none to hand; back once
+    /// they're in (or couldn't be had).
+    func prefetch() async {
+        refreshIfStale(now: .now)
+        await fetchTask?.value
+    }
+
+    /// Covers enough for a wall this size with no record beside itself.
+    /// Nil: too few so far, with suggestions still on their way.
+    func canFill(_ size: CGSize) -> Bool? {
+        let recents = sources.recents()
+        let covers = AlbumWallContent.merge(home: cache.items.isEmpty ? nil : cache.items, library: sources.library(),
+                                            recents: recents, excluding: centreItem(recents: recents)).count
+        if covers >= WallLayout(size: size).coversForNoSharedNeighbours { return true }
+        return fetchTask == nil ? false : nil
     }
 
     private func prepareAndShow(forced: Bool = false) async {
@@ -212,6 +237,17 @@ final class AlbumWallModel {
         withAnimation(.easeInOut(duration: Self.fadeIn)) { isShown = true }
         installKeyMonitor()
         startPointerWatch()
+    }
+
+    /// On its way up by hand.
+    var isComing: Bool { asked != nil && !isShown }
+
+    /// Sent away, or called off when it's still on its way up by hand.
+    func sendAway() {
+        guard isComing else { dismiss(); return }
+        showTask?.cancel()
+        showTask = nil
+        asked = nil
     }
 
     /// Back to what was there, playing nothing.
@@ -348,7 +384,7 @@ final class AlbumWallModel {
             let reaction = AlbumWallModel.reaction(to: event.type, isRepeat: event.type == .keyDown && event.isARepeat,
                                                    modifiers: event.modifierFlags)
             let shown = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.isShown else { return false }
+                guard let self, self.isShown, !self.isGuided() else { return false }
                 if reaction == .dismissAndPass || reaction == .dismissAndSwallow { self.dismiss() }
                 return true
             }
@@ -375,6 +411,7 @@ final class AlbumWallModel {
     func checkPointer(now: Date = .now) {
         guard isShown else { return }
         if !isFullWindow() { hide(); return }
+        if isGuided() { pointerAwaySince = nil; return }
         if pointerLeaveSuspended() {
             // Count again from scratch once the menu or the resize is over.
             pointerSeenInside = false

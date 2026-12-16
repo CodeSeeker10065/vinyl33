@@ -24,7 +24,7 @@ struct UpdateSlipView: View {
         .foregroundStyle(CrateInk.ink)
         .background {
             RoundedRectangle(cornerRadius: 2)
-                .fill(Self.paper)
+                .fill(CrateInk.litPaper)
                 .shadow(color: .black.opacity(0.5), radius: 2.5, y: 2)
                 .shadow(color: .black.opacity(0.6), radius: 23, y: 18)
         }
@@ -40,12 +40,6 @@ struct UpdateSlipView: View {
 
     private static let top: CGFloat = 22
     private static let bottom: CGFloat = 18
-    /// `CrateInk.paper`, catching a little light.
-    private static let paper = LinearGradient(
-        stops: [.init(color: Color(red: 0.90, green: 0.85, blue: 0.75), location: 0),
-                .init(color: Color(red: 0.95, green: 0.92, blue: 0.84), location: 0.35),
-                .init(color: Color(red: 0.92, green: 0.87, blue: 0.78), location: 1)],
-        startPoint: UnitPoint(x: 0, y: 0.42), endPoint: UnitPoint(x: 1, y: 0.58))
 
     /// "4 new things to try".
     static func title(_ count: Int) -> String {
