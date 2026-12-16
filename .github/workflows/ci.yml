@@ -18,7 +18,18 @@ jobs:
         run: swift build
       - name: Test
         # One at a time: some count the deck frames drawn in the whole process.
+        # Unbuffered, so if one hangs, the log's last line says which.
         run: swift test --no-parallel
+        timeout-minutes: 12
+        env:
+          NSUnbufferedIO: "YES"
+      - name: Where the tests got stuck
+        # (Their process outlives the step's time limit.)
+        if: failure()
+        run: |
+          for pid in $(pgrep swiftpm-testing); do
+            sample "$pid" 3 -file "stuck-$pid.txt" > /dev/null && head -c 60000 "stuck-$pid.txt"
+          done
       - name: Test the web page
         # It reads a friend's record from its link just as the app does.
         run: node --test Tests/site/*.test.mjs
