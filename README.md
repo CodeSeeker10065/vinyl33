@@ -111,8 +111,9 @@ running underneath, so the music never stops.
   crate slides in over the deck, each new feature a record in it: a coloured
   sleeve with a picture (or a printed cover) and a line or two beside it.
   ↑/↓, **Next** or a click on the record flips to the next one, **Show me**
-  closes the crate and opens the feature, and Esc or **Close** sends it away,
-  back to the face you were on. The divider's tab says which version the
+  sets the crate aside and opens the feature (close it, and the crate slides
+  back in on the next record you haven't looked at), and Esc or **Close**
+  sends it away, back to the face you were on. The divider's tab says which version the
   record came in, ringed in silver pen; skip a few versions and the crate
   holds what each of them brought, newest first. It opens by itself once per
   update (never on a fresh install, and in the full player only, so it waits

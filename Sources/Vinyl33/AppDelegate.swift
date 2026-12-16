@@ -88,17 +88,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// The What's New crate: over the deck in the full window, never at the
-    /// same time as the album wall. One that's waiting (the app was small
-    /// or put away) opens when the full window is back.
+    /// same time as the album wall. One that's waiting, or set aside by
+    /// "Show me" (the app was small or put away), comes when the full
+    /// window is back.
     private func makeWhatsNew(window: NSWindow, modes: DisplayModeController,
                               wall: AlbumWallModel) -> WhatsNewModel {
         let whatsNew = WhatsNewModel()
         whatsNew.isFullWindow = wall.isFullWindow
-        whatsNew.clearStage = { [weak wall] in
-            wall?.dismiss()
-            return wall?.isShown != true
-        }
-        wall.isBlocked = { [weak whatsNew] in whatsNew?.isShown == true }
+        whatsNew.isInterrupted = { [weak window] in NSApp.modalWindow != nil || window?.attachedSheet != nil }
+        whatsNew.takeTurns(with: wall)
         modes.onSwitched = { [weak whatsNew] mode in
             if mode == .full { whatsNew?.fullPlayerShown() } else { whatsNew?.closeAtOnce() }
         }
@@ -128,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func showAlbumWall(_ sender: Any?) {
         if window?.isMiniaturized == true { window.deminiaturize(nil) }
         modes?.switchTo(.full)
-        // One at a time: What's New leaves, then the wall comes up.
+        // One at a time: What's New is set aside, then the wall comes up.
         if let whatsNew, whatsNew.isShown { whatsNew.close(for: .albumWall) } else { wall?.forceShow() }
     }
 

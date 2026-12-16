@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The What's New crate: when it opens (by itself once, after the version
 /// goes up; from the menu any time), which record is open, and how it
-/// comes and goes.
+/// comes and goes. "Show me" only sets it aside: once the feature it opened
+/// is closed it slides back in, on the next record not looked at yet.
 @MainActor
 @Observable
 final class WhatsNewModel {
@@ -25,6 +26,33 @@ final class WhatsNewModel {
     }
 
     private(set) var request: Request?
+
+    /// Set aside by "Show me": what it comes back with, and on which record.
+    struct Aside: Equatable {
+        let features: [WhatsNewFeature]
+        let index: Int
+    }
+
+    @ObservationIgnored private(set) var aside: Aside?
+    var isAside: Bool { aside != nil }
+    /// This time it came back from being set aside.
+    @ObservationIgnored private(set) var cameBack = false
+    /// The records that have been the open one.
+    @ObservationIgnored private var looked: Set<String> = []
+
+    /// What's open on the deck, as its view tells it.
+    struct OnDeck: Equatable {
+        var upNext = false
+        var shelf = false
+        /// The vinyl looks' picker.
+        var looks = false
+        /// A record from Up next on its way onto the turntable.
+        var landing = false
+    }
+
+    @ObservationIgnored private(set) var onDeck = OnDeck()
+    /// The deck is the face showing (not YouTube Music).
+    @ObservationIgnored private var isDeckUp = false
 
     // How far each thing has come in (0 = not yet, 1 = there). `arrive` and
     // `leave` run evenly; the crate's slide eases them (`CrateSlide`).
@@ -66,6 +94,9 @@ final class WhatsNewModel {
         static let flip = 0.9
         static let leave = 1.2
         static let leaveFade = 0.8
+        /// Set aside: the deck has had nothing on it this long before the
+        /// crate comes back.
+        static let settle = 0.6
         /// Reduce Motion: every one of these is a plain fade.
         static let fade = 0.4
     }
@@ -78,6 +109,10 @@ final class WhatsNewModel {
     @ObservationIgnored var isFullWindow: () -> Bool = { false }
     /// Sends away what's over the deck (the album wall); false: not yet.
     @ObservationIgnored var clearStage: () -> Bool = { true }
+    /// The album wall is up, on its way up or still fading.
+    @ObservationIgnored var isWallUp: () -> Bool = { false }
+    /// A dialog has the window.
+    @ObservationIgnored var isInterrupted: () -> Bool = { false }
     /// Waiting for the full player, to open by itself.
     @ObservationIgnored private(set) var pending: [WhatsNewFeature]?
     @ObservationIgnored private var launched = false
@@ -85,6 +120,7 @@ final class WhatsNewModel {
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var ringTask: Task<Void, Never>?
     @ObservationIgnored private var leaveTask: Task<Void, Never>?
+    @ObservationIgnored private var backTask: Task<Void, Never>?
     @ObservationIgnored private var monitor: Any?
 
     init(version: String = UpdateChecker.currentVersion, notes: WhatsNewNotes = .bundled(),
@@ -115,44 +151,57 @@ final class WhatsNewModel {
         }
     }
 
-    /// The full player came (back) on screen: a crate still waiting opens.
+    /// The full player came (back) on screen: a crate still waiting opens,
+    /// one set aside may come back.
     func fullPlayerShown() {
-        guard launched, let pending, openTask == nil, !isShown, isFullWindow() else { return }
-        bring(pending)
+        if launched, let pending, openTask == nil, !isShown, isFullWindow() { bring(pending) }
+        comeBackIfClear()
     }
 
     /// Vinyl 33⅓ ▸ What's New.
     func reopen() {
         guard !isShown else { return }
         openTask?.cancel()
-        bring(pending ?? notes.featuresToReopen(current: version, updatedFrom: memory.updatedFrom))
+        stopComingBack()
+        // Set aside: back at once, where it would have come back.
+        if let aside {
+            bring(aside.features, at: aside.index, back: true)
+        } else {
+            bring(pending ?? notes.featuresToReopen(current: version, updatedFrom: memory.updatedFrom))
+        }
     }
 
     var canReopen: Bool {
         pending != nil || !notes.featuresToReopen(current: version, updatedFrom: memory.updatedFrom).isEmpty
     }
 
-    private func bring(_ features: [WhatsNewFeature]) {
+    private func bring(_ features: [WhatsNewFeature], at index: Int = 0, back: Bool = false) {
         openTask = Task { [weak self] in
             await self?.load(features)
             // The window may still be coming back, or the wall leaving.
             for _ in 0..<24 {
                 guard !Task.isCancelled, let self else { return }
                 if self.isFullWindow(), self.clearStage() {
-                    self.show(features)
+                    self.show(features, at: index, back: back)
                     break
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             guard !Task.isCancelled else { return }
             self?.openTask = nil
+            self?.comeBackIfClear()
         }
     }
 
-    func show(_ features: [WhatsNewFeature]) {
-        guard !features.isEmpty, !isShown else { return }
+    func show(_ features: [WhatsNewFeature], at index: Int = 0, back: Bool = false) {
+        guard features.indices.contains(index), !isShown else { return }
         self.features = features
-        index = 0
+        self.index = index
+        if !back { looked = [] }
+        looked.insert(features[index].id)
+        cameBack = back
+        stopComingBack()
+        aside = nil
         pending = nil
         isLeaving = false
         leavingFor = nil
@@ -201,6 +250,7 @@ final class WhatsNewModel {
     func flip(to target: Int) {
         guard isShown, !isLeaving, features.indices.contains(target), target != index else { return }
         let sameVersion = features[target].version == features[index].version
+        looked.insert(features[target].id)
         withAnimation(reduceMotion ? .easeInOut(duration: Pace.fade)
                                    : .spring(duration: Pace.flip, bounce: 0.12)) { index = target }
         // Another version on the tab: the pen rings that one too.
@@ -218,7 +268,7 @@ final class WhatsNewModel {
 
     // MARK: Leaving
 
-    /// "Show me": the crate leaves and the feature opens.
+    /// "Show me": the crate is set aside and the feature opens.
     func showMe() {
         guard let action = open?.action else { return }
         close(for: action)
@@ -240,15 +290,21 @@ final class WhatsNewModel {
         leaveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(length))
             guard let self, !Task.isCancelled else { return }
+            self.setAside()
             self.gone()
-            if let action { self.request = Request(id: (self.request?.id ?? 0) + 1, action: action) }
+            guard let action else { return }
+            self.request = Request(id: (self.request?.id ?? 0) + 1, action: action)
+            // Nothing opened after all (no covers for the wall): back it comes.
+            self.comeBackIfClear()
         }
     }
 
-    /// Shrunk to the mini player, pill or notch: gone at once.
+    /// Shrunk to the mini player, pill or notch: gone at once (or set aside,
+    /// when it was leaving for a feature).
     func closeAtOnce() {
         guard isShown else { return }
         leaveTask?.cancel()
+        setAside()
         gone()
     }
 
@@ -258,6 +314,77 @@ final class WhatsNewModel {
         isShown = false
         isLeaving = false
         pictures = [:]
+    }
+
+    // MARK: Set aside, and back
+
+    /// The next record in order that hasn't been the open one, going round.
+    private var nextToLookAt: Int? {
+        (1..<max(features.count, 1)).map { (index + $0) % features.count }
+            .first { !looked.contains(features[$0].id) }
+    }
+
+    /// Leaving for a feature, with records still to look at.
+    var willComeBack: Bool { leavingFor != nil && nextToLookAt != nil }
+
+    private func setAside() {
+        guard leavingFor != nil, let next = nextToLookAt else { return }
+        aside = Aside(features: features, index: next)
+    }
+
+    /// The deck came up, or made way for YouTube Music.
+    func deckIsUp(_ up: Bool) {
+        isDeckUp = up
+        comeBackIfClear()
+    }
+
+    /// Something opened or closed on the deck.
+    func deckHas(_ open: OnDeck) {
+        onDeck = open
+        comeBackIfClear()
+    }
+
+    /// The deck in the full window with nothing on it, and no record on its
+    /// way to the turntable.
+    private var isClear: Bool {
+        isFullWindow() && isDeckUp && onDeck == OnDeck() && !isWallUp() && !isInterrupted()
+    }
+
+    /// Called whenever something closes (or opens) while the crate is set
+    /// aside: it comes back once the deck has been clear for a moment.
+    func comeBackIfClear() {
+        guard aside != nil, !isShown, openTask == nil, isClear else { stopComingBack(); return }
+        guard backTask == nil else { return }
+        backTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Pace.settle))
+            guard !Task.isCancelled, let self, let aside = self.aside, self.isClear else {
+                if !Task.isCancelled { self?.backTask = nil }
+                return
+            }
+            await self.load(aside.features)
+            guard !Task.isCancelled else { return }
+            self.backTask = nil
+            guard self.isClear else { self.pictures = [:]; return }
+            self.show(aside.features, at: aside.index, back: true)
+        }
+    }
+
+    private func stopComingBack() {
+        backTask?.cancel()
+        backTask = nil
+    }
+
+    /// The crate and the album wall: one at a time, and the wall doesn't
+    /// come up by itself while the crate is set aside (by hand it does).
+    func takeTurns(with wall: AlbumWallModel) {
+        clearStage = { [weak wall] in
+            wall?.dismiss()
+            return wall?.isShown != true
+        }
+        isWallUp = { [weak wall] in wall?.isUp == true }
+        wall.isBlocked = { [weak self] in self?.isShown == true }
+        wall.isHeldBack = { [weak self] in self?.isAside == true }
+        wall.onGone = { [weak self] in self?.comeBackIfClear() }
     }
 
     // MARK: Pictures

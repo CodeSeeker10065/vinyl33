@@ -29,6 +29,7 @@ struct VinylView: View {
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var showShelf = false
+    @State private var showLooks = false
     /// A record taken from the queue crate on its way onto the turntable.
     @State private var drop: RecordDrop?
     /// The sleeve shows its back (kept across songs).
@@ -71,6 +72,12 @@ struct VinylView: View {
                 case .albumWall, nil: break
                 }
             }
+            if request?.action == .upNext { leaveEmptyCrate() }
+        }
+        // Set aside, What's New comes back once nothing's open here.
+        .onChange(of: WhatsNewModel.OnDeck(upNext: showQueue, shelf: showShelf, looks: showLooks,
+                                           landing: drop != nil), initial: true) { _, open in
+            whatsNew?.deckHas(open)
         }
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)
@@ -80,6 +87,21 @@ struct VinylView: View {
         }
         .onChange(of: state.title) { placeDropIfReady() }
         .onChange(of: state.artwork) { placeDropIfReady() }
+    }
+
+    /// What's New opened Up next and there's nothing in it: its label says
+    /// so for a moment, then it closes and What's New comes back.
+    private func leaveEmptyCrate() {
+        Task { @MainActor in
+            var empty = 0.0
+            // Never read in all that time (YouTube Music isn't up): the same.
+            for _ in 0..<32 where empty < 3 {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard showQueue, state.queue.isEmpty, whatsNew?.isAside == true else { return }
+                if state.queueLoaded { empty += 0.25 }
+            }
+            withAnimation(.easeInOut(duration: 0.3)) { showQueue = false }
+        }
     }
 
     // MARK: Crate → turntable
@@ -300,7 +322,7 @@ struct VinylView: View {
                     .animation(.easeOut(duration: 0.35), value: deckCleared)
 
                 // Vinyl looks: beside the tonearm's pivot, clear of its swing.
-                VinylLooksButton()
+                VinylLooksButton(open: $showLooks)
                     .position(x: pivot.x - 60, y: pivot.y + 6)
                     .opacity(deckCleared ? 0 : 1)
 

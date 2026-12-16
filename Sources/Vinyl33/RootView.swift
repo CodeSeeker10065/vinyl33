@@ -22,6 +22,8 @@ struct RootView: View {
     @State private var mode: Mode = .browse
     /// The face What's New came in over, to go back to when it's closed.
     @State private var faceBefore: Mode?
+    /// The song playing when What's New was set aside ("": none was).
+    @State private var songBefore = ""
 
     var body: some View {
         ZStack {
@@ -65,20 +67,28 @@ struct RootView: View {
             if !wasPlaying, isPlaying, Settings.shared.autoFlipToDeck { faceBefore = nil }
             wall.evaluate()
         }
+        .onChange(of: mode, initial: true) { whatsNew.deckIsUp(mode == .deck) }
         // What's New is a crate on the deck: the deck comes up behind it,
         // and the face it came in over comes back as it leaves (unless it
-        // leaves for a feature: those are on the deck).
+        // leaves for a feature: those are on the deck; set aside, that face
+        // still counts when it's closed later, if no song started since).
         .onChange(of: whatsNew.isShown) { _, shown in
             if shown {
-                faceBefore = mode
+                if !whatsNew.cameBack || mode == .browse {
+                    faceBefore = mode
+                } else if state.isPlaying, song != songBefore {
+                    faceBefore = nil
+                }
                 withAnimation(.easeInOut(duration: WhatsNewModel.Pace.scrim)) { mode = .deck }
+            } else if whatsNew.isAside {
+                songBefore = state.isPlaying ? song : ""
             } else if let face = faceBefore {
                 mode = face
                 faceBefore = nil
             }
         }
         .onChange(of: whatsNew.isLeaving) { _, leaving in
-            guard leaving, let face = faceBefore else { return }
+            guard leaving, let face = faceBefore, !whatsNew.willComeBack else { return }
             faceBefore = nil
             guard whatsNew.leavingFor == nil else { return }
             withAnimation(.easeInOut(duration: WhatsNewModel.Pace.leaveFade).delay(0.2)) { mode = face }
@@ -89,6 +99,8 @@ struct RootView: View {
         // A record picked on the wall: the deck comes back behind it.
         .onChange(of: wall.deckRequests) { mode = .deck }
     }
+
+    private var song: String { state.title + "|" + state.artist }
 
     private var deckChip: some View {
         VStack {

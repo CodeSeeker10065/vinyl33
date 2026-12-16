@@ -349,6 +349,407 @@ private let sample = WhatsNewNotes(releases: [
     }
 }
 
+// MARK: - Set aside by "Show me"
+
+/// A crate over a deck that's all closures: the full window, with nothing
+/// open on it until a test says so.
+@MainActor private final class AsideRig {
+    let memory = WhatsNewMemory(defaults: WhatsNewFiles.scratchDefaults())
+    let model: WhatsNewModel
+    var full = true
+    var dialog = false
+    /// What "Show me" opened last, as the deck would (tests close it).
+    private(set) var opened: WhatsNewAction?
+
+    static let five: [WhatsNewFeature] = (0..<5).map {
+        var feature = WhatsNewFeature(version: "1.1.11", title: "\($0)", text: "Something new.")
+        feature.action = $0 == 4 ? .shelf : $0 == 3 ? .upNext : .albumWall
+        return feature
+    }
+
+    init() {
+        model = WhatsNewModel(version: "1.1.11", notes: sample, memory: memory, folder: nil)
+        model.isFullWindow = { [unowned self] in full }
+        model.isInterrupted = { [unowned self] in dialog }
+        model.deckIsUp(true)
+    }
+
+    func wait(_ seconds: Double = 5, until done: () -> Bool) async throws {
+        let end = Date.now.addingTimeInterval(seconds)
+        while !done(), Date.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(done())
+    }
+
+    /// Nothing comes back, though it's had the time to.
+    func staysAway(_ seconds: Double = WhatsNewModel.Pace.settle + 0.5) async throws {
+        try await Task.sleep(for: .seconds(seconds))
+        #expect(!model.isShown && model.isAside)
+    }
+
+    /// Opens the crate and presses "Show me" on `index`; `onDeck` is then open.
+    func showMe(on index: Int, opening onDeck: WhatsNewModel.OnDeck = .init(upNext: true),
+                features: [WhatsNewFeature] = AsideRig.five) async throws {
+        model.show(features)
+        model.flip(to: index)
+        model.showMe()
+        try await wait { !model.isShown }
+        model.deckHas(onDeck)
+    }
+
+    func closeAll() { model.deckHas(.init()) }
+}
+
+@MainActor @Suite struct WhatsNewAsideTests {
+    @Test func comesBackByItselfOnTheNextRecordAfterAMoment() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 3)
+        #expect(rig.model.request?.action == .upNext && rig.model.isAside)
+        try await rig.staysAway() // Up next is open
+        rig.closeAll()
+        let closed = Date.now
+        try await rig.wait { rig.model.isShown }
+        let took = Date.now.timeIntervalSince(closed)
+        #expect(took >= WhatsNewModel.Pace.settle && took < WhatsNewModel.Pace.settle + 0.4)
+        #expect(rig.model.index == 4 && rig.model.features == AsideRig.five)
+        #expect(rig.model.cameBack && !rig.model.isAside && !rig.model.isLeaving)
+        // The whole entrance again: nothing left over from leaving.
+        #expect(rig.model.arrive == 0 && rig.model.leave == 0 && rig.model.ringStart == nil)
+        rig.model.closeAtOnce()
+    }
+
+    @Test func goesRoundPastWhatsBeenLookedAt() async throws {
+        // 0, 4, 3 looked at, "Show me" on 3: past 4 and 0, on to 1.
+        let rig = AsideRig()
+        rig.model.show(AsideRig.five)
+        rig.model.previous()
+        rig.model.previous()
+        #expect(rig.model.index == 3 && rig.model.open?.action == .upNext)
+        rig.model.showMe()
+        try await rig.wait { rig.model.isShown && rig.model.cameBack }
+        #expect(rig.model.index == 1)
+        // What was looked at before it was set aside still counts: 2 next...
+        rig.model.showMe()
+        try await rig.wait { !rig.model.isShown }
+        try await rig.wait { rig.model.isShown }
+        #expect(rig.model.index == 2)
+        // ... and that was the last one: this time it's gone for good.
+        rig.model.showMe()
+        #expect(!rig.model.willComeBack)
+        try await rig.wait { !rig.model.isShown }
+        #expect(!rig.model.isAside && rig.model.request?.id == 3)
+        try await Task.sleep(for: .seconds(WhatsNewModel.Pace.settle + 0.4))
+        #expect(!rig.model.isShown)
+    }
+
+    @Test func oneRecordOnlyDoesNotComeBack() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 0, features: [AsideRig.five[0]])
+        #expect(!rig.model.isAside && rig.model.request?.action == .albumWall)
+    }
+
+    @Test func anyOtherFeatureToo() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 4, opening: .init(shelf: true))
+        #expect(rig.model.request?.action == .shelf)
+        try await rig.staysAway()
+        rig.closeAll()
+        try await rig.wait { rig.model.isShown }
+        #expect(rig.model.index == 1) // 0 and 4 looked at
+        rig.model.closeAtOnce()
+    }
+
+    @Test func theRecordLandsFirst() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 3)
+        // Play now: Up next closes as the record leaves for the turntable.
+        rig.model.deckHas(.init(landing: true))
+        try await rig.staysAway()
+        rig.closeAll()
+        try await rig.wait { rig.model.isShown }
+        rig.model.closeAtOnce()
+    }
+
+    @Test func whenNothingOpensItComesStraightBack() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 0, opening: .init())
+        try await rig.wait(1.2) { rig.model.isShown }
+        #expect(rig.model.index == 1)
+        rig.model.closeAtOnce()
+    }
+
+    @Test func waitsOutTheMiniPillNotchOrAMinimisedWindow() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 3)
+        rig.full = false
+        rig.model.closeAtOnce() // what every small mode calls
+        rig.closeAll()
+        try await rig.staysAway()
+        // Back, but Up next is open: still not.
+        rig.model.deckHas(.init(upNext: true))
+        rig.full = true
+        rig.model.fullPlayerShown()
+        try await rig.staysAway()
+        rig.closeAll()
+        try await rig.wait { rig.model.isShown }
+        #expect(rig.model.index == 4)
+        rig.model.closeAtOnce()
+        // Nothing open: the full player coming back is enough.
+        try await rig.showMe(on: 3)
+        rig.full = false
+        rig.closeAll()
+        try await rig.staysAway()
+        rig.full = true
+        rig.model.fullPlayerShown()
+        try await rig.wait { rig.model.isShown }
+        rig.model.closeAtOnce()
+    }
+
+    @Test func shrinkingInTheLastMomentStillHoldsItBack() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 3)
+        rig.closeAll()
+        try await Task.sleep(for: .seconds(WhatsNewModel.Pace.settle / 2))
+        rig.full = false // nobody says so
+        try await rig.staysAway()
+        rig.full = true
+        rig.model.fullPlayerShown()
+        try await rig.wait { rig.model.isShown }
+        rig.model.closeAtOnce()
+    }
+
+    @Test func shrunkWhileLeavingForAFeatureIsSetAsideToo() async throws {
+        let rig = AsideRig()
+        rig.model.show(AsideRig.five)
+        rig.model.showMe()
+        rig.full = false
+        rig.model.closeAtOnce()
+        #expect(!rig.model.isShown && rig.model.aside?.index == 1 && rig.model.request == nil)
+        rig.full = true
+        rig.model.fullPlayerShown()
+        try await rig.wait { rig.model.isShown }
+        rig.model.closeAtOnce()
+        #expect(!rig.model.isAside) // shown, then shrunk: over, as before
+    }
+
+    @Test func neverPullsThemFromYouTubeMusicOrTheShelf() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 3)
+        rig.model.deckIsUp(false)
+        rig.closeAll()
+        try await rig.staysAway()
+        rig.model.deckHas(.init(shelf: true))
+        rig.model.deckIsUp(true)
+        try await rig.staysAway()
+        rig.model.deckHas(.init(looks: true))
+        try await rig.staysAway()
+        // Opened just before it would have come: the wait starts over.
+        rig.closeAll()
+        try await Task.sleep(for: .seconds(WhatsNewModel.Pace.settle * 0.7))
+        rig.model.deckHas(.init(shelf: true))
+        rig.closeAll()
+        try await Task.sleep(for: .seconds(WhatsNewModel.Pace.settle * 0.7))
+        #expect(!rig.model.isShown)
+        try await rig.wait { rig.model.isShown }
+        rig.model.closeAtOnce()
+    }
+
+    @Test func waitsForADialog() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 3)
+        rig.dialog = true
+        rig.closeAll()
+        try await rig.staysAway()
+        rig.dialog = false
+        rig.model.fullPlayerShown() // the window's key again
+        try await rig.wait { rig.model.isShown }
+        rig.model.closeAtOnce()
+    }
+
+    @Test func escAndCloseStillEndIt() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 3)
+        rig.closeAll()
+        try await rig.wait { rig.model.isShown }
+        #expect(rig.model.press(53))
+        try await rig.wait { !rig.model.isShown }
+        #expect(!rig.model.isAside)
+        try await Task.sleep(for: .seconds(WhatsNewModel.Pace.settle + 0.4))
+        #expect(!rig.model.isShown)
+        // Afterwards the menu starts from the top again.
+        rig.model.reopen()
+        try await rig.wait { rig.model.isShown }
+        #expect(rig.model.index == 0 && !rig.model.cameBack)
+        rig.model.closeAtOnce()
+    }
+
+    @Test func theMenuBringsItBackAtOnceOnTheSameRecord() async throws {
+        let rig = AsideRig()
+        try await rig.showMe(on: 3)
+        #expect(rig.model.canReopen)
+        rig.model.reopen() // over Up next: the deck closes that
+        try await rig.wait(0.4) { rig.model.isShown }
+        #expect(rig.model.index == 4 && rig.model.features == AsideRig.five && !rig.model.isAside)
+        rig.model.closeAtOnce()
+    }
+
+    @Test func quittingMeanwhileLeavesItToTheMenu() async throws {
+        let rig = AsideRig()
+        rig.memory.markSeen("1.1.9")
+        try await rig.showMe(on: 3)
+        let next = WhatsNewModel(version: "1.1.11", notes: sample, memory: rig.memory, folder: nil)
+        next.isFullWindow = { true }
+        next.deckIsUp(true)
+        next.start(usedBefore: true)
+        #expect(next.pending == nil && !next.isAside)
+        next.reopen()
+        try await rig.wait { next.isShown }
+        #expect(next.features.map(\.title) == ["eleven", "ten a", "ten b"] && next.index == 0)
+        next.closeAtOnce()
+    }
+}
+
+/// With the real album wall (no network), as the app joins the two.
+@MainActor @Suite struct WhatsNewAndTheWallTests {
+    private static func rigs(covers: Bool = true, playing: Bool = false) -> (AsideRig, WallRig) {
+        let aside = AsideRig(), wall = WallRig(playing: playing, pausedFor: 600, inputIdle: 600)
+        if !covers { (wall.state.title, wall.state.artist) = ("", "") }
+        aside.model.takeTurns(with: wall.wall)
+        return (aside, wall)
+    }
+
+    /// "Show me" on the album wall, which comes up.
+    private func wallUp(_ aside: AsideRig, _ wall: WallRig) async throws {
+        aside.model.show(AsideRig.five)
+        aside.model.showMe()
+        try await aside.wait { !aside.model.isShown }
+        wall.wall.forceShow() // what RootView does with the request
+        try await aside.wait { wall.wall.isShown }
+        wall.wall.checkPointer()
+        try await aside.staysAway()
+    }
+
+    /// Back on record 1, once the wall has faded out and a moment after.
+    private func comesBack(_ aside: AsideRig, _ wall: WallRig) async throws {
+        #expect(!wall.wall.isShown && wall.wall.isUp && !aside.model.isShown)
+        let closed = Date.now
+        try await aside.wait { aside.model.isShown }
+        let took = Date.now.timeIntervalSince(closed), due = AlbumWallModel.fadeOut + WhatsNewModel.Pace.settle
+        #expect(took > due - 0.2 && took < due + 0.5)
+        #expect(aside.model.index == 1 && !wall.wall.isUp)
+        aside.model.closeAtOnce()
+    }
+
+    @Test func aKeyEscOrAClickBetweenCovers() async throws {
+        let (aside, wall) = Self.rigs()
+        try await wallUp(aside, wall)
+        #expect(AlbumWallModel.reaction(to: .keyDown, isRepeat: false, modifiers: []) == .dismissAndSwallow)
+        wall.wall.dismiss() // what any key and the background's click call
+        try await comesBack(aside, wall)
+    }
+
+    @Test func shiftCommandW() async throws {
+        let (aside, wall) = Self.rigs()
+        try await wallUp(aside, wall)
+        // By the keys: the monitor closes it, then the menu item fires.
+        wall.wall.dismiss()
+        wall.wall.forceShow()
+        try await comesBack(aside, wall)
+        // By the menu with the mouse.
+        let (other, menu) = Self.rigs()
+        try await wallUp(other, menu)
+        menu.wall.forceShow()
+        try await comesBack(other, menu)
+    }
+
+    @Test func thePointerLeaving() async throws {
+        let (aside, wall) = Self.rigs()
+        try await wallUp(aside, wall)
+        wall.pointerInside = false
+        wall.run(seconds: 1.4)
+        try await comesBack(aside, wall)
+    }
+
+    @Test func aCoverPickedAndItsSongStarting() async throws {
+        let (aside, wall) = Self.rigs()
+        try await wallUp(aside, wall)
+        wall.wall.choose(WallItem(kind: .song, title: "Slow Rotation", subtitle: "Nova Lane",
+                                  artworkURL: "", videoId: "dX3k_QDnzHE"))
+        // Cueing: the wall's still up, and so it waits.
+        try await aside.staysAway()
+        #expect(wall.wall.isShown)
+        (wall.state.isPlaying, wall.state.videoId) = (true, "dX3k_QDnzHE")
+        try await aside.wait { !wall.wall.isShown }
+        try await comesBack(aside, wall)
+        #expect(wall.state.isPlaying)
+    }
+
+    @Test func aCoverPickedWhoseSongNeverStarts() async throws {
+        let (aside, wall) = Self.rigs()
+        try await wallUp(aside, wall)
+        wall.wall.choose(WallItem(kind: .song, title: "Slow Rotation", subtitle: "Nova Lane",
+                                  artworkURL: "", videoId: "dX3k_QDnzHE"))
+        try await aside.wait(12) { !wall.wall.isShown } // the wall gives up after 10 s
+        try await comesBack(aside, wall)
+    }
+
+    @Test func noCoversToShow() async throws {
+        let (aside, wall) = Self.rigs(covers: false)
+        aside.model.show(AsideRig.five)
+        aside.model.showMe()
+        try await aside.wait { !aside.model.isShown }
+        wall.wall.forceShow()
+        try await aside.wait { aside.model.isShown }
+        #expect(aside.model.index == 1 && !wall.wall.isShown && !wall.wall.isUp)
+        aside.model.closeAtOnce()
+    }
+
+    @Test func itWaitsWhileTheWallIsStillLookingForCovers() async throws {
+        let (aside, wall) = Self.rigs()
+        aside.model.show(AsideRig.five)
+        aside.model.showMe()
+        try await aside.wait { !aside.model.isShown }
+        wall.full = false // holds the wall up on its way, as a slow fetch does
+        wall.wall.forceShow()
+        wall.wall.forceShow() // asked for twice: the second one counts
+        try await aside.staysAway(1.5)
+        #expect(wall.wall.isUp && !wall.wall.isShown)
+        wall.full = true
+        try await aside.wait { wall.wall.isShown }
+        wall.wall.dismiss()
+        try await comesBack(aside, wall)
+    }
+
+    @Test func theIdleWallStaysAwayInTheGap() async throws {
+        // A minute since the music stopped, nobody at the Mac: it would come.
+        let (aside, wall) = Self.rigs()
+        try await aside.showMe(on: 3)
+        for _ in 0..<5 {
+            wall.wall.evaluate()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(!wall.wall.isShown && aside.model.isAside)
+        aside.closeAll()
+        wall.wall.evaluate()
+        try await aside.wait { aside.model.isShown }
+        wall.wall.evaluate()
+        #expect(!wall.wall.isShown)
+        // Closed for good: the wall may come by itself again.
+        aside.model.closeAtOnce()
+        wall.wall.evaluate()
+        try await aside.wait { wall.wall.isShown }
+        wall.wall.dismiss()
+    }
+
+    @Test func theMenuSendsTheWallAwayAndBringsItBack() async throws {
+        let (aside, wall) = Self.rigs()
+        try await wallUp(aside, wall)
+        aside.model.reopen()
+        try await aside.wait(0.6) { aside.model.isShown }
+        #expect(!wall.wall.isShown && aside.model.index == 1)
+        aside.model.closeAtOnce()
+    }
+}
+
 // MARK: - Over the deck
 
 /// The real window's view in a window that's never put on screen (no page,
@@ -356,11 +757,14 @@ private let sample = WhatsNewNotes(releases: [
 @MainActor @Suite(.serialized) struct WhatsNewOverTheDeckTests {
     let state = PlayerState()
 
-    private func host(_ model: WhatsNewModel) -> NSWindow {
+    private func host(_ model: WhatsNewModel, wall: AlbumWallModel? = nil) -> NSWindow {
         _ = NSApplication.shared
         let web = WKWebView(frame: .zero)
         let controller = PlayerController(state: state, bridge: WebBridge(webView: web), history: HistoryStore())
-        let wall = AlbumWallModel(state: state, sources: AlbumWallSources(home: { nil }, library: { [] }, recents: { [] }))
+        let wall = wall ?? AlbumWallModel(state: state, sources: AlbumWallSources(
+            home: { nil }, library: { [] }, recents: { [] }))
+        model.isFullWindow = { true }
+        model.takeTurns(with: wall)
         let view = NSHostingView(rootView: RootView(state: state, history: HistoryStore(), commands: controller, webView: web,
                                                     wall: wall, whatsNew: model, onChangeMode: { _ in }))
         view.frame = CGRect(x: 0, y: 0, width: 1280, height: 720)
@@ -412,6 +816,109 @@ private let sample = WhatsNewNotes(releases: [
         try await Task.sleep(for: .seconds(2))
         #expect(!model.isShown)
         #expect(try await deckRuns(window))
+        window.close()
+    }
+}
+
+/// "Show me" and back, in the same window.
+extension WhatsNewOverTheDeckTests {
+    /// The view keeps up while waiting.
+    private func wait(_ window: NSWindow, _ seconds: Double = 8, until done: () -> Bool) async throws {
+        let end = Date.now.addingTimeInterval(seconds)
+        while !done(), Date.now < end {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(done())
+    }
+
+    private func wallWithACover() -> AlbumWallModel {
+        let wall = AlbumWallModel(state: state, sources: AlbumWallSources(
+            home: { nil }, library: { [] },
+            recents: { [HistoryEntry(title: "Slow Rotation", artist: "Nova Lane", videoId: nil, artworkURL: "", playedAt: .now)] }))
+        wall.isFullWindow = { true }
+        wall.watchesPointer = false
+        return wall
+    }
+
+    @Test func theWallAndBackThenCloseGoesToYouTubeMusic() async throws {
+        let model = model(), wall = wallWithACover()
+        let window = host(model, wall: wall)
+        model.show(AsideRig.five)
+        #expect(try await deckRuns(window))
+        model.showMe()
+        try await wait(window) { wall.isShown }
+        #expect(try await deckRuns(window)) // it stays on the deck meanwhile
+        wall.dismiss()
+        try await wait(window) { model.isShown }
+        #expect(model.index == 1)
+        try await wait(window) { model.arrive == 1 && model.scrim == 1 }
+        model.close()
+        try await wait(window) { !model.isShown }
+        #expect(try await !deckRuns(window)) // YouTube Music, where it first came in
+        window.close()
+    }
+
+    @Test func aSongStartedMeanwhileKeepsTheDeck() async throws {
+        (state.title, state.artist, state.isPlaying) = ("Golden Hour", "JVKE", true)
+        let model = model(), wall = wallWithACover()
+        let window = host(model, wall: wall)
+        model.show(AsideRig.five)
+        #expect(try await deckRuns(window))
+        model.showMe()
+        try await wait(window) { wall.isShown }
+        (state.title, state.artist) = ("Slow Rotation", "Nova Lane") // playing on from one to the other
+        wall.dismiss()
+        try await wait(window) { model.isShown }
+        #expect(state.isPlaying)
+        model.close()
+        try await wait(window) { !model.isShown }
+        #expect(try await deckRuns(window))
+        window.close()
+    }
+
+    @Test func anEmptyUpNextSaysSoThenItComesBack() async throws {
+        state.queueLoaded = true
+        let model = model()
+        let window = host(model)
+        model.show(AsideRig.five)
+        model.flip(to: 3)
+        #expect(try await deckRuns(window))
+        model.showMe()
+        try await wait(window) { model.onDeck.upNext }
+        let opened = Date.now
+        try await wait(window) { !model.onDeck.upNext }
+        #expect(Date.now.timeIntervalSince(opened) > 2.5)
+        try await wait(window) { model.isShown }
+        #expect(model.index == 4)
+        model.closeAtOnce()
+        window.close()
+    }
+
+    @Test func upNextWithRecordsStaysOpenUntilClosed() async throws {
+        state.queueLoaded = true
+        let queue = [QueueItem(key: "a", videoId: "dX3k_QDnzHE", title: "Slow Rotation", artist: "Nova Lane",
+                                 duration: "3:20", artwork: "", current: true, autoplay: false)]
+        state.queue = queue
+        let model = model()
+        let window = host(model)
+        model.show(AsideRig.five)
+        model.flip(to: 3)
+        #expect(try await deckRuns(window))
+        model.showMe()
+        try await wait(window) { model.onDeck.upNext }
+        for _ in 0..<45 {
+            // (The blank page has no queue: its reads would empty this one.)
+            state.queue = queue
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(model.onDeck.upNext && !model.isShown && model.isAside)
+        // The menu: over Up next, which closes.
+        model.reopen()
+        try await wait(window) { model.isShown && !model.onDeck.upNext }
+        #expect(model.index == 4)
+        model.closeAtOnce()
         window.close()
     }
 }
