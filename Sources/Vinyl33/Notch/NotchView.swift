@@ -7,9 +7,9 @@ struct NotchView: View {
     let commands: PlayerController
     let onSwitch: (DisplayMode) -> Void
 
-    /// Synced lines exist for this track (SYNC on + LRCLIB hit): show the
-    /// lyric strip under the collapsed island.
-    private var showsLyric: Bool { !state.currentSyncedLines.isEmpty }
+    /// This track has timed lines (or may yet, after one that had): show
+    /// the lyric strip under the collapsed island.
+    private var showsLyric: Bool { state.showsLyricStrip }
 
     private var islandSize: CGSize {
         metrics.islandSize(expanded: model.isExpanded, hasTrack: state.hasTrack,
@@ -40,7 +40,7 @@ struct NotchView: View {
         .clipShape(islandShape)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: model.isExpanded)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: state.hasTrack)
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: showsLyric)
+        .animation(.easeInOut(duration: 0.6), value: showsLyric)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .preferredColorScheme(.dark)
     }
@@ -48,7 +48,7 @@ struct NotchView: View {
 
 /// Collapsed while a track is loaded: a tiny spinning record on the left and
 /// audio bars on the right, peeking out either side of the notch — plus,
-/// with synced lyrics, the line being sung in a strip under the notch.
+/// with timed lyrics, the line being sung in a strip under the notch.
 private struct NotchCollapsedView: View {
     let state: PlayerState
     let metrics: NotchMetrics

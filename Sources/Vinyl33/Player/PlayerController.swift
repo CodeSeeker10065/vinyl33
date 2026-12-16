@@ -17,21 +17,20 @@ final class PlayerController {
     /// A friend's record has played its last song: its label stays on while
     /// that song does.
     var lastSong: ShelfTrack?
-    private var lyricsTask: Task<Void, Never>?
-    private var lyricsCache: [String: (text: String, source: String, lines: [LyricLine])] = [:]
+    let lyrics: LyricsFinder
     /// Who is showing lyrics right now: the deck's panel, the mini player's
     /// drawer, the dock pill, the notch island. Fetching has side effects (hidden tab switch /
     /// network), so it only runs while at least one of them is.
     enum LyricsConsumer: Hashable { case deck, mini, pill, notch }
     private var lyricsConsumers: Set<LyricsConsumer> = []
-    private var lyricsEnabled: Bool { !lyricsConsumers.isEmpty }
     private var playbackActivity: NSObjectProtocol?
     private let nowPlaying = NowPlayingBroadcast()
 
-    init(state: PlayerState, bridge: WebBridge, history: HistoryStore) {
+    init(state: PlayerState, bridge: WebBridge, history: HistoryStore, lyrics: LyricsFinder.Sources? = nil) {
         self.state = state
         self.bridge = bridge
         self.history = history
+        self.lyrics = LyricsFinder(state: state, sources: lyrics ?? .live(bridge))
         state.syncedLyricsPreferred = Settings.shared.syncedLyricsEnabled
     }
 
@@ -443,104 +442,15 @@ final class PlayerController {
     // MARK: Lyrics
 
     func setLyricsEnabled(_ enabled: Bool, by consumer: LyricsConsumer = .deck) {
-        let wasEnabled = lyricsEnabled
-        if enabled {
-            lyricsConsumers.insert(consumer)
-            refreshLyrics()
-        } else {
-            lyricsConsumers.remove(consumer)
-            if wasEnabled, !lyricsEnabled {
-                lyricsTask?.cancel()
-                // A fetch cut short must not leave "loading" behind, or the
-                // next open would wait on it forever.
-                if state.lyricsStatus == .loading {
-                    state.lyricsStatus = .idle
-                    state.lyricsTrackID = ""
-                }
-            }
-        }
+        if enabled { lyricsConsumers.insert(consumer) } else { lyricsConsumers.remove(consumer) }
+        lyrics.setWanted(!lyricsConsumers.isEmpty)
     }
 
-    /// User toggle for LRCLIB synced-lyrics lookups (opt-in, persisted).
+    /// The Synced Lyrics switch: whether LRCLIB may be asked at all.
     func setSyncedLyricsEnabled(_ enabled: Bool) {
         Settings.shared.syncedLyricsEnabled = enabled
         state.syncedLyricsPreferred = enabled
-        if lyricsEnabled {
-            state.lyricsTrackID = "" // force a re-fetch in the new mode
-            state.lyricsStatus = .idle
-            refreshLyrics()
-        }
-    }
-
-    private func refreshLyrics() {
-        guard lyricsEnabled, state.isReady, state.hasTrack else {
-            state.lyricsStatus = .idle
-            return
-        }
-        let synced = Settings.shared.syncedLyricsEnabled
-        let key = state.trackID + (synced ? "|synced" : "|scrape")
-        // Anything already loaded/loading/known-missing for this TRACK stands;
-        // a mode switch resets lyricsTrackID explicitly to force a re-fetch.
-        if state.lyricsTrackID.hasPrefix(state.trackID + "|"), state.lyricsStatus != .idle {
-            return
-        }
-        if let cached = lyricsCache[key] {
-            state.lyricsTrackID = key
-            state.lyricsText = cached.text
-            state.lyricsSource = cached.source
-            state.lyricsLines = cached.lines
-            state.lyricsStatus = .loaded
-            return
-        }
-        state.lyricsTrackID = key
-        state.lyricsText = ""
-        state.lyricsSource = ""
-        state.lyricsLines = []
-        state.lyricsStatus = .loading
-        let title = state.title
-        let artist = state.artist
-        let duration = state.duration
-        lyricsTask?.cancel()
-        lyricsTask = Task { [bridge, weak self] in
-            var text = ""
-            var source = ""
-            var lines: [LyricLine] = []
-
-            // 1) LRCLIB (only when the user opted in): synced, else plain.
-            if synced, let hit = await LyricsProvider.fetch(title: title, artist: artist,
-                                                            duration: duration) {
-                if !hit.lines.isEmpty {
-                    lines = hit.lines
-                    text = hit.lines.map(\.text).joined(separator: "\n")
-                    source = "LRCLIB · synced"
-                } else if let plain = hit.plain, !plain.isEmpty {
-                    text = plain
-                    source = "LRCLIB"
-                }
-            }
-
-            // 2) Fallback: the player's own Lyrics tab (static).
-            if text.isEmpty {
-                let result = await bridge.fetchLyrics()
-                if result.status == "ok", let scraped = result.lyrics, !scraped.isEmpty {
-                    text = scraped
-                    source = result.source ?? ""
-                }
-            }
-
-            guard let self, !Task.isCancelled else { return }
-            guard self.state.lyricsTrackID == key else { return } // track moved on
-            if text.isEmpty {
-                self.state.lyricsStatus = .unavailable
-            } else {
-                self.lyricsCache[key] = (text, source, lines)
-                if self.lyricsCache.count > 40 { self.lyricsCache.removeAll() }
-                self.state.lyricsText = text
-                self.state.lyricsSource = source
-                self.state.lyricsLines = lines
-                self.state.lyricsStatus = .loaded
-            }
-        }
+        lyrics.switchChanged()
     }
 
     // MARK: State application
@@ -578,10 +488,7 @@ final class PlayerController {
                                videoId: videoId,
                                artworkURL: Self.upgradedArtworkURL(artwork))
             }
-            if lyricsEnabled, state.hasTrack,
-               !state.lyricsTrackID.hasPrefix(state.trackID + "|") {
-                refreshLyrics() // track changed while the lyrics panel is open
-            }
+            if state.hasTrack { lyrics.polled() } // a new song, or its length
 
         case .notReady:
             state.isReady = false

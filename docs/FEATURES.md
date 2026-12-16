@@ -24,11 +24,23 @@ running underneath, so the music never stops.
 - **Turntable deck**: sleeve + spinning record with motor spin-up/down,
   groove-accurate tonearm (angle solved from real geometry), drag-to-seek,
   needle-drop to cue, blurred-artwork ambience.
-- **Lyrics**: scraped from YouTube Music's own Lyrics tab (source attribution
-  shown). Optional **SYNC** mode fetches time-synced lyrics from
-  [LRCLIB](https://lrclib.net) — karaoke-style current line following
-  playback. Opt-in and off by default: it sends only title/artist/duration,
-  one lookup per new song.
+- **Lyrics**: timed ones when they exist, karaoke-style, the line being sung
+  lit and kept in the middle. Scroll to read ahead: the list stays where you
+  put it, then glides back about four seconds after you stop. The app takes
+  the best it finds: timed lines for this exact recording from
+  [LRCLIB](https://lrclib.net) (same song, same artist, same length within 3
+  seconds, so a live or sped-up version's timing is never used), else the
+  words on YouTube Music's own Lyrics tab, else LRCLIB's plain words. Both
+  are asked at once; plain words wait about two seconds for timed ones at
+  most, and timed ones that come later fade in. The source is shown.
+  **What is sent**: on by default, for each new song while lyrics are showing
+  (the deck's panel, the mini player's drawer, the pill or the notch), its
+  title, artist and length go to lrclib.net, one lookup per song (a second
+  search request if the exact one finds no timed lines). Nothing about you or
+  your account is sent. **To turn it off**, untick **View → Synced Lyrics
+  (LRCLIB)**, or the same item on the right-click menu of the mini player,
+  pill or notch: LRCLIB is then never asked, and you get YouTube Music's own
+  words. If you had turned it off before, it stays off.
 - **The crate**: every track you play stacks a sleeve; click one to spin it
   again — it replays that exact song directly. Plus a "search…" box that
   flips to YouTube Music's search results so you can pick what to play.
@@ -205,7 +217,7 @@ running underneath, so the music never stops.
 - **Mini player & dock pill**: shrink the deck to a small floating window
   (sleeve + spinning record, seekable progress, transport, optional lyrics
   drawer with karaoke) or to a long pill that floats over everything and
-  shows the line being sung when SYNC is on. Both stay on top across Spaces
+  shows the line being sung when the song has timed lyrics. Both stay on top across Spaces
   and full-screen apps, drag anywhere to move (position is remembered),
   double-click to go back to the full player, right-click for options.
   **Resizable**: drag an edge of the mini player or pill (proportions stay
@@ -217,8 +229,8 @@ running underneath, so the music never stops.
   one is on screen at a time; the main window is only hidden, so the web
   player keeps playing underneath.
 - **Notch island** (from NotchTune, **⌘4**): the MacBook notch shows a tiny
-  spinning record + audio bars (and, with SYNC on, the line being sung in a
-  slim strip under the notch); hover it to expand into a player (seek,
+  spinning record + audio bars (and, when the song has timed lyrics, the line being
+  sung in a slim strip under the notch; it stays open from one such song to the next); hover it to expand into a player (seek,
   transport, the synced lyric line, the mode switcher). Falls back
   to a top-centre pill on notchless screens.
 - **Gapless-aware timing**: position/duration come from the player bar (the
