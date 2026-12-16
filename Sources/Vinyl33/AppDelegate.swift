@@ -241,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if item.action == #selector(showAlbumWall(_:)) { return wall != nil && modes != nil }
         if item.action == #selector(showWhatsNew(_:)) { return whatsNew?.canReopen == true && modes != nil }
         if item.action == #selector(showWelcomeTour(_:)) { return tour?.isOn == false && modes != nil }
-        if item.action == #selector(exportShelf(_:)) { return !ShelfStore.shared.records.isEmpty }
+        if item.action == #selector(exportShelf(_:)) { return !ShelfStore.shared.records.isEmpty || !ShelfStore.shared.friends.isEmpty }
         guard let target else { return true }
         item.state = modes?.mode == target ? .on : .off
         return modes != nil

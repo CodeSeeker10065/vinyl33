@@ -35,6 +35,8 @@ struct VinylView: View {
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var showShelf = false
+    /// The friend's record on the deck was opened from the shelf.
+    @State private var giftFromShelf = false
     @State private var showLooks = false
     /// A record taken from the queue crate on its way onto the turntable.
     @State private var drop: RecordDrop?
@@ -100,7 +102,14 @@ struct VinylView: View {
                 if on == true { clearTheStage() }
             }
             .onChange(of: gifts?.arrival != nil) { (_: Bool, here: Bool) in
-                if here { clearTheStage(); showLooks = false }
+                if here {
+                    giftFromShelf = showShelf && gifts?.arrival?.parcel.isFromShelf == true
+                    clearTheStage()
+                    showLooks = false
+                } else if giftFromShelf, gifts?.wasPlayed == false {
+                    // Put away again: back to the shelf it was opened from.
+                    withAnimation(.easeInOut(duration: 0.3)) { showShelf = true }
+                }
             }
             .onChange(of: whatsNew?.request) { (_: WhatsNewModel.Request?, request: WhatsNewModel.Request?) in
                 open(request?.action)

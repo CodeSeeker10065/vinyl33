@@ -180,8 +180,7 @@ import WebKit
         rig.gifts.start()
         #expect(try await rig.wait { rig.gifts.arrival?.stage == .sealed })
         rig.gifts.playArrival() // still in its mailer
-        rig.gifts.keepArrival()
-        #expect(played.isEmpty && rig.shelf.records.isEmpty && rig.state.isPlaying)
+        #expect(played.isEmpty && rig.state.isPlaying)
         // Return pulls the tab, then plays.
         #expect(rig.gifts.press(36))
         #expect(try await rig.wait { rig.gifts.arrival?.stage == .open })
@@ -192,22 +191,56 @@ import WebKit
         #expect(try await rig.wait { rig.gifts.isIdle })
     }
 
-    @Test func keptOnceHoweverOftenItComes() async throws {
+    /// Saved before anything is done with it, whatever is done with it then.
+    @Test func savedTheMomentItLandsAndOnlyOnce() async throws {
         let rig = try await rig()
         rig.gifts.start()
-        for round in 0..<2 {
+        for round in 0..<3 {
             rig.gifts.receive([try url(GiftSamples.mei)])
             #expect(try await rig.wait { rig.gifts.arrival?.stage == .sealed })
-            #expect(rig.gifts.arrival?.isKept == (round == 1)) // it knows it's there already
-            rig.gifts.arrival?.pull()
-            #expect(try await rig.wait { rig.gifts.arrival?.stage == .open })
-            rig.gifts.keepArrival()
-            rig.gifts.keepArrival()
-            #expect(rig.shelf.records.count == 1 && rig.gifts.arrival?.isKept == true)
+            #expect(rig.shelf.friends.map(\.gift) == [GiftSamples.mei.card] && rig.shelf.records.isEmpty)
+            #expect(rig.gifts.arrival?.isSaved == true)
+            #expect(rig.shelf.friends.first?.sealed == (round < 2 ? true : nil)) // closed before it was opened: still sealed
+            if round == 1 {
+                rig.gifts.arrival?.pull()
+                #expect(rig.shelf.friends.first?.sealed == nil) // closed half way through, it's open
+            }
             #expect(rig.gifts.press(53)) // esc
             #expect(try await rig.wait { rig.gifts.isIdle })
         }
-        #expect(rig.shelf.records.first?.gift == GiftSamples.mei.card)
+        #expect(rig.shelf.friends.count == 1)
+    }
+
+    /// The app can be quit while one waits its turn.
+    @Test func savedWhileItStillWaits() throws {
+        let store = ShelfStore(folder: nil, checksAlbums: false), gifts = GiftPost(store: store)
+        gifts.receive([try url(GiftSamples.mei), try url(GiftSamples.chinese), try url(GiftSamples.mei)])
+        #expect(gifts.arrival == nil && store.friends.map(\.title) == ["Songs for the night bus", "深夜巴士"])
+        #expect(store.friends.allSatisfy { $0.sealed == true })
+    }
+
+    /// "Open the parcel again", or a sealed one clicked on the shelf.
+    @Test func itsParcelIsOpenedFromTheShelf() async throws {
+        let rig = try await rig()
+        rig.gifts.start()
+        rig.shelf.receive(GiftSamples.mei)
+        let record = try #require(rig.shelf.friends.first)
+        for sealed in [true, nil] {
+            #expect(rig.shelf.friends.first?.sealed == sealed)
+            rig.gifts.open(record)
+            #expect(rig.gifts.arrival?.gift == GiftSamples.mei && rig.gifts.arrival?.parcel.isFromShelf == true)
+            rig.gifts.open(record) // twice
+            rig.gifts.receive([try url(GiftSamples.mei)]) // and its link
+            #expect(rig.gifts.waiting.isEmpty)
+            #expect(try await rig.wait { rig.gifts.arrival?.stage == .sealed })
+            rig.gifts.arrival?.pull()
+            #expect(try await rig.wait { rig.gifts.arrival?.stage == .open })
+            rig.gifts.close()
+            #expect(try await rig.wait { rig.gifts.isIdle })
+        }
+        #expect(rig.shelf.friends.count == 1 && rig.shelf.friends.first?.addedAt == record.addedAt)
+        rig.gifts.open(GiftSamples.mixtape(GiftSamples.mei)) // the listener's own: no parcel
+        #expect(rig.gifts.arrival == nil && rig.gifts.waiting.isEmpty)
     }
 
     @Test func brokenAndNewerOnesSaySoAndOthersAreNotOurs() async throws {
@@ -220,8 +253,7 @@ import WebKit
             #expect(try await rig.wait { rig.gifts.arrival != nil })
             #expect(rig.gifts.arrival?.parcel.failure == failure && rig.gifts.arrival?.gift == nil && rig.mailer == nil)
             rig.gifts.playArrival()
-            rig.gifts.keepArrival()
-            #expect(rig.shelf.records.isEmpty)
+            #expect(rig.shelf.friends.isEmpty)
             #expect(rig.gifts.press(36)) // Return: OK
             #expect(try await rig.wait { rig.gifts.isIdle })
         }
@@ -372,8 +404,8 @@ import WebKit
             return rig.hosting.hitTest(rig.hosting.convert(point, to: rig.hosting.superview))
         }
         #expect(hit(92, 679) is MailerView) // the deck's play button
-        let play = try #require(hit(880, 452)), keep = try #require(hit(1044, 452)) // Play It, Keep on My Shelf
-        #expect(!(play is MailerView) && !(keep is MailerView))
+        #expect(try #require(hit(880, 452)) is MailerView == false) // Play It
+        #expect(hit(1044, 452) is MailerView) // (nothing beside it)
         rig.gifts.close()
         #expect(try await rig.wait { rig.gifts.isIdle })
     }
@@ -389,7 +421,8 @@ import WebKit
         let record = GiftSamples.mei.record(at: Date(timeIntervalSince1970: 1_765_000_000))
         store.add(record)
         store.add(GiftSamples.mei.record()) // the same again, later
-        let reopened = ShelfStore(folder: folder, checksAlbums: false).records
+        let again = ShelfStore(folder: folder, checksAlbums: false), reopened = again.friends
+        #expect(again.records.isEmpty && store.records.isEmpty) // (not among the listener's own)
         #expect(reopened == [record])
         #expect(reopened.first?.gift == GiftSamples.mei.card && reopened.first?.kind == .mixtape)
         #expect(reopened.first?.tracks?.map(\.videoId) == GiftSamples.mei.songs.map(\.videoId))
@@ -411,7 +444,7 @@ import WebKit
         let store = ShelfStore(folder: nil, checksAlbums: false)
         #expect(store.importRecords(exported) == 1)
         #expect(store.importRecords(exported) == 0)
-        #expect(store.records == [record])
+        #expect(store.friends == [record] && store.records.isEmpty)
     }
 
     /// A song or an album that was sent is the friend's white label too.
@@ -423,8 +456,8 @@ import WebKit
             let store = ShelfStore(folder: nil, checksAlbums: false)
             store.add(record)
             store.add(gift.record())
-            #expect(store.records.count == 2) // beside the friend's own copy of it
-            #expect(store.records.last?.gift == press.card && store.records.last?.countLabel == count)
+            #expect(store.records.count == 1 && store.friends.count == 1) // beside the friend's own copy of it
+            #expect(store.friends.last?.gift == press.card && store.friends.last?.countLabel == count)
         }
         #expect(GiftSamples.mixtape(GiftSamples.mei).countLabel == "Mixtape · 8 songs")
     }

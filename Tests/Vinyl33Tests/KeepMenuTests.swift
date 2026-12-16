@@ -55,48 +55,53 @@ final class KeepMenu {
                              })
 }
 
-@MainActor @Suite(.serialized) struct KeepMenuTests {
-    private func sent(_ titles: [String]) -> [String] {
-        titles.firstIndex(of: "Send to a Friend").map { Array(titles[($0 + 1)...]) } ?? []
-    }
+/// What looks at `ShelfStore.shared`, staged: one at a time.
+@Suite(.serialized) enum SharedShelf {}
 
-    @Test func offersTheSongItsAlbumAndUpNext() async throws {
-        let menu = KeepMenu(album: KeepMenu.album)
-        let titles = try await menu.titles()
-        #expect(sent(titles) == ["Send “Night Bus Home”", "Send the whole album “Last Stop” · 12 songs", "Send Up next as a mixtape"])
-        // What was there is as it was.
-        #expect(titles.prefix(6) == ["This song", "Keep “Night Bus Home”", "Its album", "Keep the whole album “Last Stop” · 12 songs",
-                                          "Up next", "Keep Up next as a mixtape"])
-    }
+extension SharedShelf {
+    @MainActor @Suite struct KeepMenuTests {
+        private func sent(_ titles: [String]) -> [String] {
+            titles.firstIndex(of: "Send to a Friend").map { Array(titles[($0 + 1)...]) } ?? []
+        }
 
-    @Test func leavesOutAnAlbumThatIsntThere() async throws {
-        let single = try await KeepMenu(album: nil).titles(), without = try await KeepMenu(album: nil, gifts: false).titles()
-        #expect(sent(single) == ["Send “Night Bus Home”", "Send Up next as a mixtape"])
-        #expect(!without.isEmpty && sent(without).isEmpty)
-    }
+        @Test func offersTheSongItsAlbumAndUpNext() async throws {
+            let menu = KeepMenu(album: KeepMenu.album)
+            let titles = try await menu.titles()
+            #expect(sent(titles) == ["Send “Night Bus Home”", "Send the whole album “Last Stop” · 12 songs", "Send Up next as a mixtape"])
+            // What was there is as it was.
+            #expect(titles.prefix(6) == ["This song", "Keep “Night Bus Home”", "Its album", "Keep the whole album “Last Stop” · 12 songs",
+                                              "Up next", "Keep Up next as a mixtape"])
+        }
 
-    @Test func sendsTheSong() async throws {
-        let menu = KeepMenu(album: nil)
-        try await menu.pick("Send “Night Bus Home”")
-        let press = try #require(menu.gifts.pressing)
-        #expect(press.label == "Night Bus Home" && press.told == "1 song goes with it" && press.canPress)
-        #expect(press.gift.songs == [GiftSong(videoId: GiftSamples.id(1), title: "Night Bus Home", artist: "Ida Vale")])
-        #expect(ShelfStore.shared.records.isEmpty) // it needn't be on the shelf, and isn't put there
-        menu.gifts.close()
-    }
+        @Test func leavesOutAnAlbumThatIsntThere() async throws {
+            let single = try await KeepMenu(album: nil).titles(), without = try await KeepMenu(album: nil, gifts: false).titles()
+            #expect(sent(single) == ["Send “Night Bus Home”", "Send Up next as a mixtape"])
+            #expect(!without.isEmpty && sent(without).isEmpty)
+        }
 
-    @Test func sendsTheAlbumKeptOrNot() async throws {
-        for kept in [false, true] {
-            let album = KeepMenu.album
-            let record = ShelfRecord(title: album.title, artist: album.artist, videoId: nil, artworkURL: "", addedAt: .now, kind: .album,
-                                     tracks: album.tracks.map { ShelfTrack(title: $0.title, artist: album.artist, videoId: $0.videoId, duration: $0.duration) },
-                                     collectionId: album.id)
-            let menu = KeepMenu(album: kept ? nil : album, kept: kept ? [record] : [])
-            try await menu.pick("Send the whole album “Last Stop” · 12 songs")
+        @Test func sendsTheSong() async throws {
+            let menu = KeepMenu(album: nil)
+            try await menu.pick("Send “Night Bus Home”")
             let press = try #require(menu.gifts.pressing)
-            #expect(press.label == "Last Stop" && press.told == "All 12 songs go with it" && press.gift.songs.count == 12)
+            #expect(press.label == "Night Bus Home" && press.told == "1 song goes with it" && press.canPress)
+            #expect(press.gift.songs == [GiftSong(videoId: GiftSamples.id(1), title: "Night Bus Home", artist: "Ida Vale")])
+            #expect(ShelfStore.shared.records.isEmpty) // it needn't be on the shelf, and isn't put there
             menu.gifts.close()
         }
-        ShelfStore.shared.stage([], order: .artist)
+
+        @Test func sendsTheAlbumKeptOrNot() async throws {
+            for kept in [false, true] {
+                let album = KeepMenu.album
+                let record = ShelfRecord(title: album.title, artist: album.artist, videoId: nil, artworkURL: "", addedAt: .now, kind: .album,
+                                         tracks: album.tracks.map { ShelfTrack(title: $0.title, artist: album.artist, videoId: $0.videoId, duration: $0.duration) },
+                                         collectionId: album.id)
+                let menu = KeepMenu(album: kept ? nil : album, kept: kept ? [record] : [])
+                try await menu.pick("Send the whole album “Last Stop” · 12 songs")
+                let press = try #require(menu.gifts.pressing)
+                #expect(press.label == "Last Stop" && press.told == "All 12 songs go with it" && press.gift.songs.count == 12)
+                menu.gifts.close()
+            }
+            ShelfStore.shared.stage([], order: .artist)
+        }
     }
 }

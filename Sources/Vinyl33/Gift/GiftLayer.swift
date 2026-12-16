@@ -47,14 +47,16 @@ struct GiftControls: View {
         GeometryReader { geo in
             let s = min(geo.size.width / 1280, geo.size.height / 720)
             let open = arrival.stage == .open, sealed = arrival.stage == .sealed
-            HStack(spacing: 12 * s) {
-                GiftPill(title: "Play It", primary: true, scale: s) { gifts.playArrival() }
-                GiftPill(title: arrival.isKept ? "On Your Shelf ✓" : "Keep on My Shelf", primary: false, scale: s) {
-                    gifts.keepArrival()
+            GiftPill(title: "Play It", primary: true, scale: s) { gifts.playArrival() }
+                .fixedSize()
+                .overlay(alignment: .topLeading) {
+                    Text(arrival.isSaved ? "Saved on your shelf, under From friends"
+                         : "It couldn't be saved on your shelf. Keep the link.")
+                        .font(.system(size: max(15 * s, 12), weight: .medium))
+                        .foregroundStyle(Color(red: 0.91, green: 0.85, blue: 0.79).opacity(0.62))
+                        .fixedSize()
+                        .offset(y: 52 * s + max(16 * s, 12))
                 }
-                .disabled(arrival.isKept)
-            }
-            .fixedSize()
             .frame(width: 350 * s, alignment: .leading)
             .position(x: geo.size.width / 2 + (1001 - 640) * s, y: geo.size.height / 2 + (452 - 360) * s)
             .opacity(open ? 1 : 0)

@@ -124,6 +124,16 @@ extension Gift {
         return "gift-" + digest.prefix(10).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// A friend's record as it came, to open its parcel again; nil when it
+    /// isn't one.
+    init?(_ record: ShelfRecord) {
+        guard let card = record.gift else { return nil }
+        self = Gift(card: card, songs: record.songs.map {
+            GiftSong(videoId: $0.videoId ?? "", title: $0.title, artist: $0.artist)
+        }).tidied()
+        if songs.isEmpty { return nil }
+    }
+
     /// Filed as a mixtape (it plays in its own order) that remembers what
     /// was written on it.
     func record(at date: Date = .now) -> ShelfRecord {

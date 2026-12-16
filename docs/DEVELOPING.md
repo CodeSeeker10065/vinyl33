@@ -38,7 +38,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # the welcome tour, offscreen (every stop, three window sizes): VINYL33_TOUR_RENDER=<folder> swift test --filter TourRender
 #   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
 #   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
-# a record going to a friend, offscreen (the keep button's menu, pressing it, the mailer, the opening frame by frame, playing, on the shelf):
+# a record going to a friend, offscreen (the keep button's menu, pressing it, the mailer, the opening frame by frame, playing, on the shelf, From friends):
 #   VINYL33_GIFT_RENDER=<folder> swift test --no-parallel --filter GiftRender
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
 # everything that shows lyrics, with timed and with plain ones, and the swap between them, offscreen: VINYL33_LYRICS_RENDER=<folder> swift test --filter LyricsRender
@@ -81,7 +81,12 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   ones): `swift test --filter GiftLink` and `node --test Tests/site/*.test.mjs`. A format older
   apps can't read needs a new version number at its start; they then ask to be updated.
 - The link doesn't say whether a song, an album or a mixtape was sent: it's a label, a note and so many
-  songs, and a kept one is filed as a mixtape with a `gift` on it.
+  songs, and it's filed as a mixtape with a `gift` on it (and `sealed` until its parcel is opened).
+- What friends sent is in `friends.json`, beside `shelf.json`, and under its own `friends` key in an
+  exported shelf: an app from before that would drop the note and the sender from a file it saves
+  again, and this way it never has them in its hands. Ones kept in `shelf.json` by earlier builds move
+  over when the shelf is loaded, and leave it only once they're saved.
+- Tests never use the real shelf: `ShelfStore.shared` is in memory in a test run.
 - How the mailer's strip tears is one function of how far it's torn, `StripPose` in
   `Gift/MailerView.swift`: a drag and a click both go through it.
 - An incoming link is never trusted: its size is capped before and after unpacking, video IDs must

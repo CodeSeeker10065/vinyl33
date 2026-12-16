@@ -5,6 +5,7 @@ import SwiftUI
 /// Records for friends, going out and coming in: the pressing screen, and
 /// what a link opened in the app brings. One that comes in waits its turn
 /// behind the welcome tour and What's New, then lands on the dimmed deck.
+/// It's on the shelf, under From friends, from the moment it came.
 /// `GiftLayer` draws them.
 @MainActor
 @Observable
@@ -82,10 +83,24 @@ final class GiftPost {
     func receive(_ urls: [URL]) -> Bool {
         let parcels = urls.compactMap { GiftLink.read($0).map(GiftArrival.Parcel.init) }
         for parcel in parcels where parcel != arrival?.parcel && !waiting.contains(parcel) && waiting.count < Self.mostWaiting {
+            // (At once, not when it lands: the app may be quit while it waits.)
+            if let gift = parcel.gift { store.receive(gift) }
             waiting.append(parcel)
         }
         waitForTurn()
         return !parcels.isEmpty
+    }
+
+    /// One of a friend's on the shelf: its parcel lands again, still sealed
+    /// or not.
+    func open(_ record: ShelfRecord) {
+        guard !isShown, let gift = Gift(record) else { return }
+        var parcel = GiftArrival.Parcel(.success(gift))
+        parcel.isFromShelf = true
+        waiting.removeAll { $0 == parcel }
+        waiting.insert(parcel, at: 0)
+        bringIfClear()
+        waitForTurn()
     }
 
     /// The window's up: what came in before it was (the link opened the app)
@@ -109,7 +124,10 @@ final class GiftPost {
     private func bringIfClear() {
         guard !isShown, leaveTask == nil, isFullWindow(), !isInterrupted(), clearStage(), !waiting.isEmpty else { return }
         let arrival = GiftArrival(waiting.removeFirst(), reduceMotion: prefersReducedMotion())
-        arrival.isKept = arrival.gift.map { store.contains($0.record()) } ?? false
+        if let gift = arrival.gift {
+            arrival.isSaved = store.receive(gift)
+            arrival.onOpened = { [store] in store.opened(gift) }
+        }
         wasPlayed = false
         self.arrival = arrival
         installMonitor()
@@ -123,12 +141,6 @@ final class GiftPost {
         wasPlayed = true
         play(gift.record())
         close()
-    }
-
-    func keepArrival() {
-        guard let arrival, let gift = arrival.gift, arrival.stage == .open, !arrival.isKept else { return }
-        store.add(gift.record())
-        arrival.isKept = true
     }
 
     // MARK: Closing
@@ -242,6 +254,11 @@ final class GiftArrival {
     struct Parcel: Equatable {
         var gift: Gift?
         var failure: GiftLink.Failure?
+        /// Opened from the shelf, not by its link: it goes back there.
+        var isFromShelf = false
+
+        /// The same record is the same parcel, wherever it's opened from.
+        static func == (a: Parcel, b: Parcel) -> Bool { a.gift == b.gift && a.failure == b.failure }
 
         init(_ result: Result<Gift, GiftLink.Failure>) {
             switch result {
@@ -277,7 +294,10 @@ final class GiftArrival {
     var gift: Gift? { parcel.gift }
     let reduceMotion: Bool
     private(set) var stage = Stage.landing
-    var isKept = false
+    /// It's in the shelf's file (it may not be: no room on the disk, say).
+    @ObservationIgnored var isSaved = true
+    /// The strip's coming off: it isn't sealed any more.
+    @ObservationIgnored var onOpened: () -> Void = {}
     /// The tab was pulled (or Return pressed): `MailerView` opens it.
     @ObservationIgnored var onPull: () -> Void = {}
     /// Closed: it fades it away.
@@ -294,6 +314,7 @@ final class GiftArrival {
     func pull() {
         guard stage == .sealed, gift != nil else { return }
         stage = .opening
+        onOpened()
         onPull()
     }
 

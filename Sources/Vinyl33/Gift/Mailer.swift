@@ -120,6 +120,26 @@ struct MailerCard: View {
     }
 }
 
+/// The whole mailer, not opened yet, as small as it's wanted: how a sealed
+/// one stands on the shelf.
+struct SealedMailer: View {
+    let card: GiftCard
+    let side: CGFloat
+
+    var body: some View {
+        let full = MailerCard.side
+        ZStack {
+            MailerCard(piece: .front, card: card)
+            MailerCard(piece: .flap, card: card)
+            MailerCard(piece: .strip, card: card)
+            MailerCard.Tab().position(MailerCard.tabCentre)
+        }
+        .frame(width: full, height: full)
+        .scaleEffect(side / full)
+        .frame(width: side, height: side)
+    }
+}
+
 /// The strip's other side, as it's seen once it's torn off and doubles back
 /// over itself behind the tab: plain card, turning away from the light where
 /// it folds (at its right), its edges ragged.

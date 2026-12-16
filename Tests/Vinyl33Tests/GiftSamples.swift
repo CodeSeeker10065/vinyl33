@@ -28,6 +28,27 @@ enum GiftSamples {
         })
     }
 
+    /// Received from several friends, one of them not opened yet.
+    static func friends() -> [ShelfRecord] {
+        let sent: [(label: String, from: String, note: String, songs: Int)] = [
+            ("Paper Lanterns", "Theo", "This one's you all over.", 1),
+            ("Last Stop", "Grandma Rosalind", "", 12),
+            (mei.card.label, mei.card.from, mei.card.note, 8),
+            ("Kitchen dancing", "Ravi", "For the washing up.", 14),
+            ("深夜巴士", "阿樂", "關燈再聽。", 2),
+            ("", "", "", 3),
+            ("Sunday, slowly", "Noor", "No talking until track three.", 9),
+            ("Happy birthday!!", "Ines", "Another year, another record.", 6),
+        ]
+        return sent.enumerated().map { index, one in
+            let songs = one.label == mei.card.label ? mei.songs : long(one.songs).songs
+            let card = GiftCard(label: one.label, to: "Mei", from: one.from, note: one.note)
+            var record = Gift(card: card, songs: songs).record(at: Date(timeIntervalSince1970: 1_765_000_000 + Double(index) * 86_400 * 3))
+            if index == sent.count - 2 { record.sealed = true }
+            return record
+        }
+    }
+
     /// Shaped like a real one, of no real video.
     static func id(_ index: Int) -> String {
         let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")

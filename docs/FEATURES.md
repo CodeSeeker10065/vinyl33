@@ -169,12 +169,14 @@ running underneath, so the music never stops.
   mixtapes a hand-written card), A–Z by artist behind letter dividers or most
   recently added first. Rest the pointer on a spine and its record tips out of the row to show its cover, click to pull it out,
   then **Play** it (or any song on an album or mixtape) or **Take off shelf**.
-  The **My shelf | YouTube Music library** switch shows instead the albums
+  The **My shelf | YouTube Music library | From friends** switch shows instead the albums
   saved in your YouTube Music library (read through the signed-in page, synced
   each time you open it, ↻ to sync now; never changed), with **Keep on my
   shelf** to copy one here. Albums YouTube Music lists by their music videos
-  play their songs instead.
-  **File → Export Shelf…** saves a copy of your shelf as a JSON file, and
+  play their songs instead. **From friends** has every record friends sent you (see
+  below), newest first or A–Z by who sent it.
+  **File → Export Shelf…** saves a copy of your shelf as a JSON file, friends' records
+  and all, and
   **Import Shelf…** brings one back, on this Mac or another: records already
   on the shelf stay as they are, the rest are added (a song already on a kept
   album isn't added again, and an imported album takes in its songs you'd kept
@@ -200,11 +202,15 @@ running underneath, so the music never stops.
     way and it lies back down. The record
     comes out in its plain white sleeve, with the note. **Play It** plays its
     songs in order, and the white label stays on the turntable for the whole
-    record; **Keep on My Shelf** files it as a white-label record that remembers its label,
-    note and sender, whatever was sent, so the white label is back whenever you play it. Esc closes
-    it. Whatever is playing plays on until you press Play It, and a record that
+    record. Esc closes it. Whatever is playing plays on until you press Play It, and a record that
     comes during the welcome tour or What's New waits its turn. With Reduce Motion
     everything just fades.
+  - **It's never lost**: a record is saved on your shelf, under **From friends**, the moment it
+    comes, whatever you do next (the same link opened again doesn't make a second one). It's a
+    white-label record with its label by hand and who it's from on its spine, and the white label is
+    back whenever you play it. Pull it out for the note, the day it came and its songs, to send it
+    on, or to **Open the parcel again**. **Take off shelf** deletes it, and asks first. A parcel you
+    closed without opening stands in the row as its little cardboard mailer: click it to open it.
   - **Without it**, the link is a web page with the sleeve, the note and the songs,
     each a link to YouTube Music. It works on a phone.
   - Everything is in the link itself, after the `#`, which browsers don't send to

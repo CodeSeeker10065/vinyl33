@@ -13,6 +13,10 @@ enum ShelfTransfer {
         var format: Int
         var exportedAt: Date
         var records: [ShelfRecord]
+        /// What friends sent, apart from the rest: an app from before that
+        /// was kept leaves them out and takes the others, rather than take
+        /// them for mixtapes with the note gone.
+        var friends: [ShelfRecord]? = nil
     }
 
     enum Failure: Error, Equatable {
@@ -22,9 +26,10 @@ enum ShelfTransfer {
         case newer(Int)
     }
 
-    static func export(_ records: [ShelfRecord], at date: Date = .now) throws -> Data {
+    static func export(_ records: [ShelfRecord], friends: [ShelfRecord] = [], at date: Date = .now) throws -> Data {
         let file = File(app: app, format: format, exportedAt: date,
-                        records: records.filter { $0.fromLibrary != true })
+                        records: records.filter { $0.fromLibrary != true },
+                        friends: friends.isEmpty ? nil : friends)
         return try ShelfStore.coder().0.encode(file)
     }
 
@@ -35,7 +40,7 @@ enum ShelfTransfer {
         if let file = try? decoder.decode(File.self, from: data) {
             guard file.app == app else { throw .notAShelf }
             guard file.format <= format else { throw .newer(file.format) }
-            return file.records
+            return file.records + (file.friends ?? [])
         }
         if let records = try? decoder.decode([ShelfRecord].self, from: data) { return records }
         throw .notAShelf
@@ -62,14 +67,14 @@ enum ShelfTransfer {
 @MainActor
 extension ShelfTransfer {
     static func exportFromMenu() {
-        let records = ShelfStore.shared.records
+        let store = ShelfStore.shared
         let panel = NSSavePanel()
         panel.title = "Export Shelf"
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "Vinyl 33⅓ Shelf \(Date.now.formatted(.iso8601.year().month().day())).json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try export(records).write(to: url, options: .atomic)
+            try export(store.records, friends: store.friends).write(to: url, options: .atomic)
         } catch {
             let alert = NSAlert()
             alert.messageText = "Couldn't export your shelf"

@@ -53,34 +53,62 @@ struct GiftRenderTests {
                                   tracks: GiftSamples.mei.songs.map {
                                       ShelfTrack(title: $0.title, artist: $0.artist, videoId: $0.videoId, duration: "3:42")
                                   }, collectionId: "fake-mixtape")
-        let kept = GiftSamples.mei.record(), single = records[3]
+        let single = records[3]
         var album = GiftSamples.album(GiftSamples.long(12))
         album.artworkURL = try cover(17)
         var waiting = album // (its songs not in yet)
         (waiting.title, waiting.tracks, waiting.collectionId) = ("Harbour Lights", nil, "not-a-real-one")
-        records += [mixtape, kept, album, waiting]
+        records += [mixtape, album, waiting]
         ShelfStore.shared.stage(records, order: .artist)
         defer { ShelfStore.shared.stage([], order: .artist) }
 
         for (size, name) in [(Self.large, "1280x720"), (Self.small, "900x580")] {
             for (record, step) in [(mixtape, "1-shelf-send-button"), (single, "1-shelf-song"), (album, "1-shelf-album"),
-                                   (waiting, "1-shelf-album-waiting"), (kept, "9-shelf-kept")] {
-                let state = PlayerState()
-                (state.title, state.artist, state.isPlaying, state.artwork) = ("Slow Rotation", "Nova Lane", true, WhatsNewRenderTests.cover)
-                (state.position, state.duration, state.fetchedAt) = (292, 332, .now)
-                let controller = PlayerController(state: state, bridge: WebBridge(webView: WKWebView(frame: .zero)), history: HistoryStore())
-                let hosting = NSHostingView(rootView: VinylView(state: state, history: HistoryStore(), commands: controller, onBrowse: {},
-                                                               onChangeMode: { _ in }, initialShowShelf: true, initialShelfPull: record.id)
-                    .environment(GiftPost(store: ShelfStore(folder: nil, checksAlbums: false))).environment(\.colorScheme, .dark))
-                hosting.frame = CGRect(origin: .zero, size: size)
-                let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                window.appearance = NSAppearance(named: .darkAqua)
-                window.contentView = hosting // never ordered front
-                hosting.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .seconds(1.2))
-                try await save(hosting.layer.flatMap { TourRig.Camera($0, size: size) }, "\(step)-\(name)")
+                                   (waiting, "1-shelf-album-waiting")] {
+                try await openShelf(size, pulling: record.id, as: "\(step)-\(name)")
             }
+        }
+    }
+
+    /// The shelf as it's staged, open over the deck.
+    private func openShelf(_ size: CGSize, pulling pulled: String? = nil, as name: String) async throws {
+        let rig = ShelfRig(size, pulling: pulled)
+        try await Task.sleep(for: .seconds(1.2))
+        try await save(rig.camera(), name)
+    }
+
+    // MARK: From friends
+
+    @Test func friends() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gift-covers-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let records = try GiftSamples.friends().enumerated().map { index, record in
+            let file = folder.appendingPathComponent("\(index).png")
+            let tiff = try #require(Self.cover(index * 5 + 2).tiffRepresentation)
+            try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])).write(to: file)
+            SpinePalette.shared.prime(fileURL: file.absoluteString)
+            var record = record
+            record.artworkURL = file.absoluteString
+            return record
+        }
+        let mei = try #require(records.first { $0.title == GiftSamples.mei.card.label })
+        defer { ShelfStore.shared.stage([], order: .artist) }
+        for (size, name) in [(Self.large, "1280x720"), (Self.small, "900x580")] {
+            ShelfStore.shared.stage([], friends: records, order: .recent, source: .friends)
+            try await openShelf(size, as: "friends/1-from-friends-\(name)")
+            try await openShelf(size, pulling: mei.id, as: "friends/3-pulled-out-\(name)")
+            ShelfStore.shared.stage([], friends: records, order: .artist, source: .friends)
+            try await openShelf(size, as: "friends/1-from-friends-a-z-\(name)")
+            ShelfStore.shared.stage([], order: .recent, source: .friends)
+            try await openShelf(size, as: "friends/2-empty-\(name)")
+
+            let rig = TourRig(size: size)
+            _ = try await land(rig)
+            rig.gifts.arrival?.pull()
+            #expect(try await rig.wait { rig.gifts.arrival?.stage == .open })
+            try await rig.settle(1)
+            try await save(rig.camera(), "friends/4-arrived-\(name)")
         }
     }
 
@@ -189,9 +217,6 @@ struct GiftRenderTests {
             #expect(try await rig.wait { rig.gifts.arrival?.stage == .open })
             try await rig.settle(1)
             try await save(rig.camera(), "5-opened-\(name)")
-            rig.gifts.keepArrival()
-            try await rig.settle(0.8)
-            try await save(rig.camera(), "5-opened-kept-\(name)")
         }
     }
 
