@@ -31,6 +31,7 @@ import Testing
         let press = GiftSamples.press(GiftSamples.mei, clipboard: clipboard)
         (press.to, press.from, press.note) = ("Mei", "Lena", GiftSamples.mei.card.note)
         #expect(press.canPress && !press.isCopied && press.told == "All 8 songs go with it")
+        #expect(GiftSamples.press(GiftSamples.chinese).told == "Both songs go with it")
         press.press()
         #expect(press.isCopied)
         let link = try #require(clipboard.string(forType: .string).flatMap(URL.init))

@@ -88,7 +88,13 @@ final class GiftPress {
         let all = record.tracks?.count ?? 0, going = gift.songs.count
         if isLooking { return "Finding its songs on YouTube Music…" }
         if going == 0 { return "None of its songs could be found on YouTube Music, so there's nothing to press." }
-        if going == all { return all == 1 ? "Its one song goes with it" : "All \(all) songs go with it" }
+        if going == all {
+            return switch all {
+            case 1: "Its one song goes with it"
+            case 2: "Both songs go with it"
+            default: "All \(all) songs go with it"
+            }
+        }
         var parts: [String] = []
         if going + notFound < all {
             parts.append("Only the first \(going + notFound) of its \(all) songs fit in a link.")

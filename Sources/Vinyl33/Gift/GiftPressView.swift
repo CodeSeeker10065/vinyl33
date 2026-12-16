@@ -90,14 +90,15 @@ struct GiftPressView: View {
             let all = Field.allCases
             focus = all[(field.rawValue + step + all.count) % all.count]
         }
-        .padding(.horizontal, -HandwritingField.inset)
         return VStack(alignment: .leading, spacing: 2 * s) {
             Text(title)
                 .font(.system(size: max(14 * s, 10.5)))
                 .foregroundStyle(Color(red: 0.85, green: 0.776, blue: 0.714))
             if lines > 1 {
-                ScrollView(.vertical, showsIndicators: false) { written }
+                // (Its edges stand off from the words: some letters lean out.)
+                ScrollView(.vertical, showsIndicators: false) { written.padding(.horizontal, 8 * s) }
                     .frame(height: 114 * s)
+                    .padding(.horizontal, -8 * s)
             } else {
                 written.frame(height: 32 * s)
             }

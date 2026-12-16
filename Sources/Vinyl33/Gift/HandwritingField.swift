@@ -17,9 +17,6 @@ struct HandwritingField: NSViewRepresentable {
     /// Tab (1) and Shift-Tab (-1).
     let onTab: (Int) -> Void
 
-    /// What AppKit leaves on either side of the words.
-    static let inset: CGFloat = 2
-
     /// The height those words take at that width, one line or more.
     static func height(_ text: String, _ font: NSFont, width: CGFloat, lines: Int) -> CGFloat {
         func height(_ text: String) -> CGFloat {
