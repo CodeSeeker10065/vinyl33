@@ -1,8 +1,9 @@
 import AppKit
 import Observation
 
-/// A mixtape on its way to a friend: what's being written on it, which of
-/// its songs can go, and the link once it's pressed.
+/// A record on its way to a friend (a song, an album or a mixtape): what's
+/// being written on it, which of its songs can go, and the link once it's
+/// pressed.
 @MainActor
 @Observable
 final class GiftPress {
@@ -13,7 +14,7 @@ final class GiftPress {
     var from: String { didSet { written(\.from, oldValue, Gift.Room.name) } }
     var note = "" { didSet { written(\.note, oldValue, Gift.Room.note) } }
 
-    /// The mixtape's first songs (as many as a record takes), with the
+    /// The record's first songs (as many as a record takes), with the
     /// videos found for those saved without one.
     private(set) var tracks: [ShelfTrack]
     /// Still looking for some of them.
@@ -29,9 +30,9 @@ final class GiftPress {
         self.record = record
         self.defaults = defaults
         self.pasteboard = pasteboard
-        label = Gift.tidy(record.title, Gift.Room.label)
+        label = Gift.named(record.title)
         from = Gift.tidy(defaults.string(forKey: Self.fromKey) ?? "", Gift.Room.name)
-        tracks = Array((record.tracks ?? []).prefix(Gift.maxSongs))
+        tracks = Array(record.songs.prefix(Gift.maxSongs))
         measure()
     }
 
@@ -54,7 +55,7 @@ final class GiftPress {
 
     /// What goes: the songs with a known video, as many as the link can carry.
     private(set) var gift = Gift(card: GiftCard(label: "", to: "", from: "", note: ""), songs: [])
-    /// Songs of the mixtape's first `maxSongs` that can't be sent.
+    /// Songs of the record's first `maxSongs` that can't be sent.
     private(set) var notFound = 0
 
     private func measure() {
@@ -85,12 +86,14 @@ final class GiftPress {
 
     /// How many songs go, plainly.
     var told: String {
-        let all = record.tracks?.count ?? 0, going = gift.songs.count
-        if isLooking { return "Finding its songs on YouTube Music…" }
-        if going == 0 { return "None of its songs could be found on YouTube Music, so there's nothing to press." }
+        let all = record.songs.count, going = gift.songs.count
+        if isLooking { return "Finding \(record.isSong ? "it" : all == 1 ? "its song" : "its songs") on YouTube Music…" }
+        if going == 0 {
+            return "\(record.isSong ? "This song" : all == 1 ? "Its song" : "None of its songs") \(all == 1 ? "couldn't" : "could") be found on YouTube Music, so there's nothing to press."
+        }
         if going == all {
             return switch all {
-            case 1: "Its one song goes with it"
+            case 1: "1 song goes with it"
             case 2: "Both songs go with it"
             default: "All \(all) songs go with it"
             }

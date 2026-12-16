@@ -61,7 +61,7 @@ struct GiftControls: View {
             .allowsHitTesting(open)
             .accessibilityHidden(!open)
 
-            Text("Pull the red tab")
+            Text("Pull the red tab to the left")
                 .font(.system(size: max(17 * s, 12), weight: .medium))
                 .foregroundStyle(Color(red: 0.91, green: 0.85, blue: 0.79).opacity(0.85))
                 .position(x: geo.size.width / 2, y: geo.size.height / 2 + (614 - 360) * s)

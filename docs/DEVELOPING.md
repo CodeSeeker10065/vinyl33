@@ -38,8 +38,8 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # the welcome tour, offscreen (every stop, three window sizes): VINYL33_TOUR_RENDER=<folder> swift test --filter TourRender
 #   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
 #   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
-# a mixtape going to a friend, offscreen (pressing it, the mailer, the opening frame by frame, playing, on the shelf):
-#   VINYL33_GIFT_RENDER=<folder> swift test --filter GiftRender
+# a record going to a friend, offscreen (the keep button's menu, pressing it, the mailer, the opening frame by frame, playing, on the shelf):
+#   VINYL33_GIFT_RENDER=<folder> swift test --no-parallel --filter GiftRender
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
 # everything that shows lyrics, with timed and with plain ones, and the swap between them, offscreen: VINYL33_LYRICS_RENDER=<folder> swift test --filter LyricsRender
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
@@ -80,6 +80,10 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   links, `Tests/Vinyl33Tests/Fixtures/gift_links.json` (good ones with what's in them, and bad
   ones): `swift test --filter GiftLink` and `node --test Tests/site/*.test.mjs`. A format older
   apps can't read needs a new version number at its start; they then ask to be updated.
+- The link doesn't say whether a song, an album or a mixtape was sent: it's a label, a note and so many
+  songs, and a kept one is filed as a mixtape with a `gift` on it.
+- How the mailer's strip tears is one function of how far it's torn, `StripPose` in
+  `Gift/MailerView.swift`: a drag and a click both go through it.
 - An incoming link is never trusted: its size is capped before and after unpacking, video IDs must
   be exactly YouTube's shape, and text is trimmed and only ever shown as text.
 - The page's address is one constant, `GiftLink.page` (also in the `og:` tags of

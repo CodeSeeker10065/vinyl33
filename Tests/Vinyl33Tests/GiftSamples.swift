@@ -48,6 +48,23 @@ enum GiftSamples {
                     }, collectionId: "mix-1")
     }
 
+    /// The same songs as one album of one artist's.
+    static func album(_ gift: Gift, missing: Set<Int> = []) -> ShelfRecord {
+        var record = mixtape(gift, missing: missing)
+        (record.kind, record.title, record.artist, record.collectionId) = (.album, "Last Stop", "Ida Vale", "MPREb_madeupalbum")
+        return record
+    }
+
+    static func song(_ index: Int = 1, missing: Bool = false) -> ShelfRecord {
+        let song = mei.songs[index]
+        return ShelfRecord(title: song.title, artist: song.artist, videoId: missing ? nil : song.videoId, artworkURL: "",
+                           addedAt: Date(timeIntervalSince1970: 1_765_000_000))
+    }
+
+    static func press(_ record: ShelfRecord) -> GiftPress {
+        GiftPress(record, defaults: WhatsNewFiles.scratchDefaults(), pasteboard: clipboard())
+    }
+
     static func press(_ gift: Gift, missing: Set<Int> = [], defaults: UserDefaults = WhatsNewFiles.scratchDefaults(),
                       clipboard: NSPasteboard? = nil) -> GiftPress {
         GiftPress(mixtape(gift, missing: missing), defaults: defaults, pasteboard: clipboard ?? Self.clipboard())

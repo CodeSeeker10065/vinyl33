@@ -4,13 +4,16 @@ import SwiftUI
 /// Bottom bar, right after the song's name: a little record with ＋ on its
 /// label puts the song on the shelf (✓ once it's there; it gives a spin).
 /// Its ▾, or a right-click, also keeps the song's whole album, or
-/// everything in Up next as a mixtape.
+/// everything in Up next as a mixtape, and sends any of the three to a
+/// friend, on the shelf or not.
 struct KeepButton: View {
     let state: PlayerState
     let commands: PlayerController
     /// The deck's album lookup (the back of the sleeve shares it).
     let albumBack: AlbumBackModel
 
+    /// Where "Send to a Friend" takes them.
+    @Environment(GiftPost.self) private var gifts: GiftPost?
     private var store: ShelfStore { ShelfStore.shared }
     @State private var copying = false
     @State private var spin = 0.0
@@ -37,7 +40,7 @@ struct KeepButton: View {
             .onHover { hovered = $0 }
             .help(inAlbum.map { "Kept — it's on your shelf in the album \($0.title)" }
                   ?? (kept ? "Kept on your shelf — click to take it off"
-                           : "Keep this song on your shelf (▾ for its album or Up next)"))
+                           : "Keep this song on your shelf (▾ for its album or Up next, or to send it to a friend)"))
 
             Menu {
                 menuItems(single: single, inAlbum: inAlbum)
@@ -50,7 +53,7 @@ struct KeepButton: View {
             .fixedSize()
             .frame(width: 16, height: 28)
             .tint(.white.opacity(0.7))
-            .help("Keep its whole album, or Up next as a mixtape")
+            .help("Keep its whole album, or Up next as a mixtape, or send one to a friend")
         }
         .contextMenu { menuItems(single: single, inAlbum: inAlbum) }
         .fixedSize()
@@ -89,7 +92,28 @@ struct KeepButton: View {
             Button(copying ? "Copying Up next…" : "Keep Up next as a mixtape") { keepUpNext() }
                 .disabled(copying)
         }
+        if let gifts {
+            Section("Send to a Friend") {
+                Button("Send “\(state.title)”") { gifts.press(songRecord) }
+                if let album = albumToSend {
+                    Button("Send the whole album “\(album.title)” · \(Self.count(album.songs))") { gifts.press(album) }
+                }
+                Button(copying ? "Copying Up next…" : "Send Up next as a mixtape") { sendUpNext(with: gifts) }
+                    .disabled(copying)
+            }
+        }
     }
+
+    /// The song's album as it's kept, or as it was looked up; nil while it
+    /// isn't known (or there is none).
+    private var albumToSend: ShelfRecord? {
+        let kept = store.album(holding: state.title, artist: state.artist, videoId: state.videoId)
+        if let kept, !kept.songs.isEmpty { return kept }
+        guard case .loaded(let album) = albumStatus, !album.tracks.isEmpty else { return nil }
+        return store.album(id: album.id) ?? albumRecord(album)
+    }
+
+    private static func count(_ songs: [ShelfTrack]) -> String { "\(songs.count) song\(songs.count == 1 ? "" : "s")" }
 
     @ViewBuilder
     private var albumItem: some View {
@@ -109,7 +133,7 @@ struct KeepButton: View {
             } else {
                 let record = albumRecord(album)
                 let singles = store.singles(on: record).count
-                Button("Keep the whole album “\(album.title)” · \(album.tracks.count) songs") {
+                Button("Keep the whole album “\(album.title)” · \(Self.count(record.songs))") {
                     ShelfFlight.shared.put(record, from: "sleeve", artwork: state.artwork)
                 }
                 if singles > 0 {
@@ -158,6 +182,14 @@ struct KeepButton: View {
     }
 
     private func keepUpNext() {
+        copyUpNext { ShelfFlight.shared.put($0, from: "sleeve", artwork: state.artwork) }
+    }
+
+    private func sendUpNext(with gifts: GiftPost) {
+        copyUpNext { gifts.press($0) }
+    }
+
+    private func copyUpNext(then use: @escaping (ShelfRecord) -> Void) {
         copying = true
         Task {
             defer { copying = false }
@@ -165,7 +197,7 @@ struct KeepButton: View {
                 NSSound.beep() // nothing in Up next to copy
                 return
             }
-            ShelfFlight.shared.put(mixtape, from: "sleeve", artwork: state.artwork)
+            use(mixtape)
         }
     }
 }

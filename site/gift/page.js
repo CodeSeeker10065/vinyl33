@@ -33,6 +33,7 @@ async function show() {
   $('for').textContent = gift.to && 'for ' + gift.to;
   $('stamp').textContent = `Pressed for ${gift.to || 'you'} · 1 of 1`;
   $('stamp').classList.toggle('long', [...gift.to].length > 9);
+  $('first').textContent = gift.songs.length > 1 ? 'Play the first song' : 'Play the song';
   $('first').href = song(gift.songs[0].id);
   $('open').href = 'vinyl33://gift#' + payload; // (read: nothing but letters, digits, - _ and .)
   $('songs').replaceChildren(...gift.songs.map(row));

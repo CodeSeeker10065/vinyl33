@@ -17,7 +17,7 @@ struct ShelfView: View {
     let onClose: () -> Void
 
     @State private var model: ShelfModel
-    /// Where "Send to a Friend" takes a mixtape.
+    /// Where "Send to a Friend" takes a record.
     @Environment(GiftPost.self) private var gifts: GiftPost?
     private var store: ShelfStore { ShelfStore.shared }
 
@@ -267,7 +267,7 @@ struct ShelfView: View {
                     .lineLimit(2)
             }
             if let gift = record.gift { written(gift) }
-            Text(([record.tracks == nil && library ? "Album" : record.countLabel ?? "Song"]
+            Text(([record.kind == .album && record.songs.isEmpty ? "Album" : record.countLabel ?? "Song"]
                   + (library ? [] : ["added " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year())]))
                     .joined(separator: " · "))
                 .lineLimit(1)
@@ -276,7 +276,7 @@ struct ShelfView: View {
                 .foregroundStyle(.white.opacity(0.45))
             if let tracks = record.tracks, !tracks.isEmpty {
                 tracklist(tracks, rows: rows(record, in: size))
-            } else if library {
+            } else if record.kind == .album {
                 HStack(spacing: 8) {
                     if model.tracksFailed {
                         Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
@@ -291,30 +291,29 @@ struct ShelfView: View {
                 .frame(height: 40)
             }
             HStack(spacing: 10) {
-                ShelfPill(title: record.isSong ? "Play" : "Play from the top", symbol: "play.fill",
+                ShelfPill(title: record.songs.count == 1 ? "Play" : "Play from the top", symbol: "play.fill",
                           primary: true) { model.play() }
                 ShelfPill(title: "Put back", symbol: nil, primary: false) { model.putBack() }
             }
             .padding(.top, 8)
-            if library {
-                // Your YouTube Music library is only read, never changed:
-                // the one thing to do here is keep a copy on this Mac.
-                let kept = store.contains(record)
-                Button { store.keep(record) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: kept ? "checkmark.circle.fill" : "plus.circle")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(kept ? "On my shelf too" : "Keep on my shelf")
-                            .font(.system(size: 11.5, weight: .semibold))
+            HStack(spacing: 14) {
+                SendToFriend(missing: model.songsMissing(from: record)) { gifts?.press(record) }
+                if library {
+                    // Your YouTube Music library is only read, never changed:
+                    // the one thing to do here is keep a copy on this Mac.
+                    let kept = store.contains(record)
+                    Button { store.keep(record) } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: kept ? "checkmark.circle.fill" : "plus.circle")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(kept ? "On my shelf too" : "Keep on my shelf")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.white.opacity(kept ? 0.45 : 0.75))
                     }
-                    .foregroundStyle(.white.opacity(kept ? 0.45 : 0.75))
-                }
-                .buttonStyle(.plain)
-                .disabled(kept || record.tracks == nil)
-                .padding(.top, 2)
-            } else {
-                HStack(spacing: 14) {
-                    if record.kind == .mixtape { SendToFriend { gifts?.press(record) } }
+                    .buttonStyle(.plain)
+                    .disabled(kept || record.tracks == nil)
+                } else {
                     Button { model.takeOff() } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "minus.circle").font(.system(size: 10, weight: .semibold))
@@ -324,8 +323,8 @@ struct ShelfView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.top, 2)
             }
+            .padding(.top, 2)
         }
     }
 
@@ -350,10 +349,11 @@ struct ShelfView: View {
     }
 
     /// How many show at once: fewer under a friend's note, and where the
-    /// mixtape's extra button would push the rest out of a small window.
+    /// buttons would be pushed out of a small window.
     private func rows(_ record: ShelfRecord, in size: CGSize) -> Int {
-        guard record.kind == .mixtape else { return 9 }
-        return (record.gift == nil ? 9 : 6) - (size.height < 560 ? 3 : 0)
+        let most = record.gift == nil ? 9 : 6
+        guard size.height < 560 else { return most }
+        return most - (record.artist.isEmpty && record.gift == nil ? 3 : 4)
     }
 
     /// An album's or mixtape's songs; click one to play from there.
@@ -626,7 +626,7 @@ final class ShelfModel {
     @ObservationIgnored private let commands: PlayerController
     @ObservationIgnored private let onClose: () -> Void
     @ObservationIgnored private var monitor: Any?
-    /// A mixtape is being pressed over the shelf: the keys are for that.
+    /// A record is being pressed over the shelf: the keys are for that.
     @ObservationIgnored var isCovered: () -> Bool = { false }
     @ObservationIgnored private var pullTask: Task<Void, Never>?
 
@@ -652,7 +652,7 @@ final class ShelfModel {
     /// Back down into the slot.
     static let putBackDuration = 0.75
 
-    /// Its songs couldn't be fetched (a library album pulled out).
+    /// Its songs couldn't be fetched (an album pulled out).
     var tracksFailed = false
     @ObservationIgnored private var tracksTask: Task<Void, Never>?
 
@@ -669,14 +669,21 @@ final class ShelfModel {
         if source == .library { commands.syncLibrary() }
     }
 
-    /// A library album's songs, the first time it comes out.
+    /// Why it can't be sent to a friend (nil: it can).
+    func songsMissing(from record: ShelfRecord) -> String? {
+        if !record.songs.isEmpty { return nil }
+        return tracksFailed ? "Its songs couldn't be loaded, so it can't be sent. Put it back and pull it out to try again."
+            : record.kind == .album ? "Getting its songs first…" : "There are no songs on it to send"
+    }
+
+    /// An album's songs, the first time it comes out.
     private func loadTracks(_ record: ShelfRecord, then play: Int? = nil) {
         tracksFailed = false
         tracksTask?.cancel()
         tracksTask = Task { [weak self] in
             let full = await ShelfStore.shared.withTracks(record)
             guard let self, !Task.isCancelled, self.pulled?.id == record.id else { return }
-            guard let full else { self.tracksFailed = true; return }
+            guard let full, !full.songs.isEmpty else { self.tracksFailed = true; return }
             self.pulled = full
             if let play { self.play(track: play) }
         }
@@ -684,7 +691,7 @@ final class ShelfModel {
 
     func pull(_ record: ShelfRecord) {
         guard pulled == nil else { return }
-        if record.fromLibrary == true, record.tracks == nil || !record.songsCurrent { loadTracks(record) }
+        if record.kind == .album, record.songs.isEmpty || (record.fromLibrary == true && !record.songsCurrent) { loadTracks(record) }
         tipTask?.cancel()
         hovered = nil
         tipped = nil
@@ -712,7 +719,7 @@ final class ShelfModel {
     /// to the deck.
     func play(track: Int = 0) {
         guard let record = pulled else { return }
-        if record.fromLibrary == true, record.tracks == nil {
+        if record.kind == .album, record.songs.isEmpty {
             loadTracks(record, then: track) // plays once its songs are in
             return
         }
@@ -1013,7 +1020,7 @@ private struct SpineView: View {
     /// The small print down the spine: the artist; a mixtape says so.
     private var spineByline: String {
         if let from = record.gift?.from, !from.isEmpty { return "FROM " + from.uppercased() }
-        if record.kind == .mixtape { return "MIXTAPE · \(record.tracks?.count ?? 0)" }
+        if record.kind == .mixtape { return (record.gift == nil ? "MIXTAPE" : "WHITE LABEL") + " · \(record.songs.count)" }
         return record.artist.uppercased()
     }
 
@@ -1392,6 +1399,8 @@ private struct ShelfPill: View {
 
 /// "Send to a Friend": the shelf's pill, with the mailer's own stamp on it.
 private struct SendToFriend: View {
+    /// Why it can't be sent just now: it's dimmed, and says so.
+    let missing: String?
     let action: () -> Void
 
     var body: some View {
@@ -1409,5 +1418,8 @@ private struct SendToFriend: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
+        .disabled(missing != nil)
+        .opacity(missing == nil ? 1 : 0.45)
+        .help(missing ?? "Press it as a one-off record and get a link to send")
     }
 }

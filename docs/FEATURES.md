@@ -163,7 +163,8 @@ running underneath, so the music never stops.
   the Up next crate) and its cover flies down onto the shelf. Keep's **▾**
   also keeps the song's **whole album** (any of its songs you'd already kept
   get filed inside it) or **Up next as a mixtape**: a copy of the playlist or
-  radio as it is now, played back in its own order. Records stand as spines in
+  radio as it is now, played back in its own order (and sends any of the three
+  to a friend, see below). Records stand as spines in
   a frosted glass shelf in the deck's own light, each in a colour from its cover (albums a fatter gatefold,
   mixtapes a hand-written card), A–Z by artist behind letter dividers or most
   recently added first. Rest the pointer on a spine and its record tips out of the row to show its cover, click to pull it out,
@@ -181,20 +182,26 @@ running underneath, so the music never stops.
   is ever damaged, the app keeps it aside (`shelf.unreadable-….json`, next to
   `shelf.json` in `~/Library/Application Support/Vinyl33`) instead of saving
   over it.
-- **Send a mixtape to a friend**: pull a mixtape out of the shelf and press
-  **Send to a Friend**. It becomes a one-off white-label record: write what's on
-  the label, who it's for, who it's from (remembered for next time) and a short
+- **Send a record to a friend**: a song, a whole album or a mixtape. From the
+  deck, click the **▾** beside the keep button and pick one under **Send to a
+  Friend**: the song that's playing, its album, or Up next as a mixtape (none of
+  them has to be on your shelf). Or pull any record out of the shelf, on either side of its switch, and
+  press **Send to a Friend** (dimmed while an album's songs are still being
+  fetched). It becomes a one-off white-label record: write what's on
+  the label (it starts as the song's, album's or mixtape's name), who it's for, who it's from (remembered for next time) and a short
   note, and the record takes the words as you type them. **Press It and Copy the
   Link** puts a link on the clipboard to paste into any chat. A record takes up
   to 30 songs (fewer if their names are very long, so the link gets through chat
-  apps); the screen says plainly when not all of them fit, or when some couldn't be
-  found on YouTube Music.
+  apps); the screen says plainly how many go, and why if it isn't all of them (they
+  don't fit, or couldn't be found on YouTube Music).
   - **With the app**, opening the link brings the record in the post: a cardboard
-    mailer lands on the dimmed deck. Pull (or click) its red tab and the record
+    mailer lands on the dimmed deck. Pull its red tab to the left, all the way
+    across (or just click it), and the strip tears off behind it; let go before a third of the
+    way and it lies back down. The record
     comes out in its plain white sleeve, with the note. **Play It** plays its
     songs in order, and the white label stays on the turntable for the whole
-    record; **Keep on My Shelf** files it as a mixtape that remembers its label,
-    note and sender, so the white label is back whenever you play it. Esc closes
+    record; **Keep on My Shelf** files it as a white-label record that remembers its label,
+    note and sender, whatever was sent, so the white label is back whenever you play it. Esc closes
     it. Whatever is playing plays on until you press Play It, and a record that
     comes during the welcome tour or What's New waits its turn. With Reduce Motion
     everything just fades.

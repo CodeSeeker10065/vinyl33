@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class GiftPost {
-    /// The mixtape being written on, on the pressing screen.
+    /// The record being written on, on the pressing screen.
     private(set) var pressing: GiftPress?
     /// What came in, on the deck now.
     private(set) var arrival: GiftArrival?
@@ -61,9 +61,10 @@ final class GiftPost {
 
     // MARK: Going out
 
-    /// "Send to a Friend" on a mixtape pulled out of the shelf.
+    /// "Send to a Friend": on a record pulled out of the shelf, or for what's
+    /// playing (the keep button's menu).
     func press(_ record: ShelfRecord) {
-        guard record.kind == .mixtape, !isShown else { return }
+        guard !record.songs.isEmpty, !isShown else { return }
         press(GiftPress(record))
     }
 
@@ -255,8 +256,12 @@ final class GiftArrival {
     enum Pace {
         static let dim = 0.8
         static let land = 1.2
-        /// The strip pulled off and the top lifted.
+        /// The strip pulled off, from the right end to the left.
         static let tear = 1.4
+        /// It drops away, and the top lifts off.
+        static let fall = 0.8
+        /// …the mailer setting off this long after the strip's off.
+        static let lift = 0.4
         /// The mailer sinks away from the record, which slides over, its
         /// vinyl part way out, the note beside it.
         static let out = 1.9

@@ -38,3 +38,24 @@ test('nothing on the page comes from anywhere else', () => {
   assert.ok(!/<script(?![^>]* src="page\.js")/.test(html) && !/<style|\sstyle=|\son[a-z]+=/i.test(html));
   assert.ok(!/@import|url\(/.test(file('site/gift/gift.css')));
 });
+
+// The page itself, with just enough of a browser under it.
+test('the page says what was sent', async () => {
+  const element = () => ({ classList: { toggle() {} }, append() {}, addEventListener() {}, replaceChildren(...rows) { this.rows = rows; } });
+  const parts = new Map();
+  const part = (id) => { if (!parts.has(id)) parts.set(id, element()); return parts.get(id); };
+  Object.assign(globalThis, {
+    document: { getElementById: part, createElement: element }, Image: function () { return element(); }, location: { hash: '' },
+    matchMedia: () => ({ matches: true, addEventListener() {} }), addEventListener: (_, show) => { globalThis.show = show; },
+  });
+  await import('../../site/gift/page.js');
+  const counts = good.map(({ gift }) => gift.songs.length);
+  assert.ok(counts.includes(1) && Math.max(...counts) > 1);
+  for (const { payload, gift } of good) {
+    location.hash = '#' + payload;
+    await globalThis.show();
+    assert.equal(part('first').textContent, gift.songs.length === 1 ? 'Play the song' : 'Play the first song');
+    assert.equal(part('songs').rows.length, gift.songs.length);
+    assert.ok(part('title').textContent.endsWith('pressed you a record'));
+  }
+});

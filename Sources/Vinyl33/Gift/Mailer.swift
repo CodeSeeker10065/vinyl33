@@ -19,11 +19,11 @@ struct MailerCard: View {
     let piece: Piece
     let card: GiftCard
 
-    static let side: CGFloat = 496
-    static let strip: (top: CGFloat, height: CGFloat) = (44, 30)
-    static let tabSize = CGSize(width: 62, height: 42)
-    /// The tab's middle, sticking out over the right edge.
-    static let tabCentre = CGPoint(x: 485, y: 59)
+    nonisolated static let side: CGFloat = 496
+    nonisolated static let strip: (top: CGFloat, height: CGFloat) = (44, 30)
+    nonisolated static let tabSize = CGSize(width: 62, height: 42)
+    /// The tab's middle, sticking out over the right edge: it's pulled to the left.
+    nonisolated static let tabCentre = CGPoint(x: 485, y: 59)
 
     var body: some View {
         let side = Self.side
@@ -102,11 +102,13 @@ struct MailerCard: View {
             .shadow(color: .black.opacity(0.27), radius: 2.5, y: 2))
     }
 
-    /// "Pull".
+    /// "‹ Pull", the way it goes.
     struct Tab: View {
         var body: some View {
-            Text("Pull")
-                .font(.system(size: 15, weight: .bold))
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left").font(.system(size: 11, weight: .heavy))
+                Text("Pull").font(.system(size: 15, weight: .bold))
+            }
                 .foregroundStyle(.white)
                 .frame(width: MailerCard.tabSize.width, height: MailerCard.tabSize.height)
                 .background(RoundedRectangle(cornerRadius: 5)
@@ -115,6 +117,58 @@ struct MailerCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.14), lineWidth: 1))
                 .shadow(color: .black.opacity(0.4), radius: 5, y: 4)
         }
+    }
+}
+
+/// The strip's other side, as it's seen once it's torn off and doubles back
+/// over itself behind the tab: plain card, turning away from the light where
+/// it folds (at its right), its edges ragged.
+struct LooseStrip: View {
+    static let size = CGSize(width: 110, height: 36)
+
+    var body: some View {
+        LinearGradient(stops: [.init(color: Color(red: 0.70, green: 0.545, blue: 0.36), location: 0),
+                               .init(color: Color(red: 0.80, green: 0.65, blue: 0.455), location: 0.35),
+                               .init(color: Color(red: 0.90, green: 0.765, blue: 0.575), location: 0.74),
+                               .init(color: Color(red: 0.72, green: 0.555, blue: 0.365), location: 0.91),
+                               .init(color: Color(red: 0.40, green: 0.275, blue: 0.15), location: 1)],
+                       startPoint: .leading, endPoint: .trailing)
+            .overlay {
+                Canvas { context, size in
+                    var flutes = Path()
+                    for x in stride(from: 3, to: size.width, by: 5) { flutes.addRect(CGRect(x: x, y: 0, width: 1, height: size.height)) }
+                    context.fill(flutes, with: .color(.black.opacity(0.05)))
+                }
+            }
+            .clipShape(Ragged())
+            .frame(width: Self.size.width, height: Self.size.height)
+    }
+
+    private struct Ragged: Shape {
+        func path(in rect: CGRect) -> Path {
+            var rough = Roughness(seed: 31)
+            return Path { path in
+                path.move(to: CGPoint(x: rect.minX, y: rect.minY + 2))
+                for x in stride(from: rect.minX + 6, to: rect.maxX - 7, by: 6) { path.addLine(to: CGPoint(x: x, y: rect.minY + 2 + rough.next() * 0.6)) }
+                path.addLine(to: CGPoint(x: rect.maxX - 6, y: rect.minY + 2))
+                // Round the fold.
+                path.addCurve(to: CGPoint(x: rect.maxX - 6, y: rect.maxY - 2),
+                              control1: CGPoint(x: rect.maxX + 2, y: rect.minY + 5), control2: CGPoint(x: rect.maxX + 2, y: rect.maxY - 5))
+                for x in stride(from: rect.maxX - 12, to: rect.minX, by: -6) { path.addLine(to: CGPoint(x: x, y: rect.maxY - 2 + rough.next() * 0.6)) }
+                path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - 2))
+                path.closeSubpath()
+            }
+        }
+    }
+}
+
+/// Uneven, the same every time: between -2.5 and 2.5.
+private struct Roughness {
+    var seed: UInt32
+
+    mutating func next() -> CGFloat {
+        seed = seed &* 1_103_515_245 &+ 12_345
+        return CGFloat((seed >> 16) % 100) / 100 * 5 - 2.5
     }
 }
 
@@ -158,19 +212,15 @@ private struct TornEdge: Shape {
     init(at y: CGFloat, keepsTop: Bool) { (self.y, self.keepsTop) = (y, keepsTop) }
 
     func path(in rect: CGRect) -> Path {
-        var seed: UInt32 = keepsTop ? 7 : 19
-        func rough() -> CGFloat {
-            seed = seed &* 1_103_515_245 &+ 12_345
-            return CGFloat((seed >> 16) % 100) / 100 * 5 - 2.5
-        }
+        var rough = Roughness(seed: keepsTop ? 7 : 19)
         let far = keepsTop ? rect.minY : rect.maxY
         return Path { path in
             path.move(to: CGPoint(x: rect.minX, y: far))
-            path.addLine(to: CGPoint(x: rect.minX, y: y + rough()))
+            path.addLine(to: CGPoint(x: rect.minX, y: y + rough.next()))
             var x = rect.minX
             while x < rect.maxX {
-                x = min(x + 5 + rough(), rect.maxX)
-                path.addLine(to: CGPoint(x: x, y: y + rough()))
+                x = min(x + 5 + rough.next(), rect.maxX)
+                path.addLine(to: CGPoint(x: x, y: y + rough.next()))
             }
             path.addLine(to: CGPoint(x: rect.maxX, y: far))
             path.closeSubpath()

@@ -5,7 +5,7 @@ import Testing
 import WebKit
 @testable import Vinyl33
 
-/// Offscreen renders of a mixtape going to a friend, the whole window
+/// Offscreen renders of a record going to a friend, the whole window
 /// composited into a texture (nothing on screen, no web page, no network,
 /// made-up songs). Runs only when VINYL33_GIFT_RENDER names a folder:
 ///   VINYL33_GIFT_RENDER=build/gift swift test --filter GiftRender
@@ -53,13 +53,18 @@ struct GiftRenderTests {
                                   tracks: GiftSamples.mei.songs.map {
                                       ShelfTrack(title: $0.title, artist: $0.artist, videoId: $0.videoId, duration: "3:42")
                                   }, collectionId: "fake-mixtape")
-        let kept = GiftSamples.mei.record()
-        records += [mixtape, kept]
+        let kept = GiftSamples.mei.record(), single = records[3]
+        var album = GiftSamples.album(GiftSamples.long(12))
+        album.artworkURL = try cover(17)
+        var waiting = album // (its songs not in yet)
+        (waiting.title, waiting.tracks, waiting.collectionId) = ("Harbour Lights", nil, "not-a-real-one")
+        records += [mixtape, kept, album, waiting]
         ShelfStore.shared.stage(records, order: .artist)
         defer { ShelfStore.shared.stage([], order: .artist) }
 
         for (size, name) in [(Self.large, "1280x720"), (Self.small, "900x580")] {
-            for (record, step) in [(mixtape, "1-shelf-send-button"), (kept, "9-shelf-kept")] {
+            for (record, step) in [(mixtape, "1-shelf-send-button"), (single, "1-shelf-song"), (album, "1-shelf-album"),
+                                   (waiting, "1-shelf-album-waiting"), (kept, "9-shelf-kept")] {
                 let state = PlayerState()
                 (state.title, state.artist, state.isPlaying, state.artwork) = ("Slow Rotation", "Nova Lane", true, WhatsNewRenderTests.cover)
                 (state.position, state.duration, state.fetchedAt) = (292, 332, .now)
@@ -93,6 +98,39 @@ struct GiftRenderTests {
         }
     }
 
+    // MARK: The keep button's menu
+
+    /// What the real menu has in it when it opens, drawn as a picture (a menu
+    /// itself is only ever drawn on the screen).
+    @Test func keepMenu() async throws {
+        let titles = try await KeepMenu(album: KeepMenu.album).titles()
+        let headings = ["This song", "Its album", "Up next", "Send to a Friend"]
+        let picture = VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                let heading = headings.contains(title)
+                if heading, index > 0 { Divider().padding(.horizontal, 10).padding(.vertical, 5) }
+                Text(title)
+                    .font(.system(size: heading ? 11 : 13, weight: heading ? .semibold : .regular))
+                    .foregroundStyle(.white.opacity(heading ? 0.5 : 0.92))
+                    .padding(.horizontal, 14)
+                    .frame(height: heading ? 19 : 22)
+            }
+        }
+        .padding(.vertical, 6)
+        .fixedSize()
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color(white: 0.17)))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.16), lineWidth: 1))
+        .padding(24)
+        .background(Color(red: 0.09, green: 0.04, blue: 0.035))
+        .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: picture)
+        renderer.scale = 2
+        let cg = try #require(renderer.cgImage)
+        let file = URL(fileURLWithPath: out).appendingPathComponent("0-keep-menu-entries.png")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try #require(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])).write(to: file)
+    }
+
     // MARK: Pressing it
 
     @Test func pressing() async throws {
@@ -114,6 +152,17 @@ struct GiftRenderTests {
             chinese.gifts.press(other)
             try await chinese.settle(0.8)
             try await save(chinese.camera(), "2-pressing-chinese-\(name)")
+        }
+        // One song, and an album.
+        for (size, name) in [(Self.large, "1280x720"), (Self.small, "900x580")] {
+            for (record, step) in [(GiftSamples.song(), "song"), (GiftSamples.album(GiftSamples.long(12)), "album")] {
+                let rig = TourRig(size: size), press = GiftSamples.press(record)
+                try await rig.play()
+                (press.to, press.from, press.note) = ("Mei", "Lena", "This one's been going round my head all week. Play it loud.")
+                rig.gifts.press(press)
+                try await rig.settle(0.8)
+                try await save(rig.camera(), "2-pressing-\(step)-\(name)")
+            }
         }
         // More songs than a record takes, some not found.
         let rig = TourRig(size: Self.large)
@@ -147,23 +196,39 @@ struct GiftRenderTests {
     }
 
     /// The opening, moment by moment: each a new arrival, let run until then
-    /// and held still for its picture.
+    /// and held still for its picture. Ten of the strip coming off, then the
+    /// rest of it.
     @Test func opening() async throws {
-        let end = GiftArrival.Pace.tear + GiftArrival.Pace.spread + GiftArrival.Pace.out
-        var moments = (0...11).map { index in
-            let moment = end * Double(index) / 11
-            return (moment, String(format: "opening-1280x720/%02d-%.2fs", index, moment))
+        typealias Pace = GiftArrival.Pace
+        let end = Pace.tear + Pace.lift + Pace.spread + Pace.out
+        let tear = (0..<10).map { Pace.tear * Double($0) / 9 }
+        let rest = (1...9).map { Pace.tear + (end - Pace.tear) * Double($0) / 9 }
+        var moments = (tear + rest).enumerated().map { index, moment in
+            (moment, String(format: "opening-1280x720/%02d-%.2fs", index, moment))
         }
-        moments.append((1.15, "4-mailer-half-open-1280x720"))
+        moments.append((Pace.tear * 0.5, "4-mailer-half-open-1280x720"))
         for (moment, name) in moments {
             let rig = TourRig(size: Self.large)
             let view = try await land(rig)
             let began = CACurrentMediaTime()
             rig.gifts.arrival?.pull()
-            try await Task.sleep(for: .seconds(moment))
-            view.root.speed = 0
+            view.root.speed = 0 // (held from the start, then put at the moment itself)
             view.root.timeOffset = began + moment
+            try await Task.sleep(for: .seconds(min(moment, 1))) // (the words under it fade by the clock)
             try await save(rig.camera(), name)
+        }
+    }
+
+    /// Held part way by the pointer.
+    @Test func pulledByHand() async throws {
+        for (size, name) in [(Self.large, "1280x720"), (Self.small, "900x580")] {
+            let rig = TourRig(size: size)
+            let view = try await land(rig)
+            let tab = CGPoint(x: view.mailerFrame.maxX - 20, y: view.mailerFrame.minY + 50)
+            view.take(tab)
+            view.pull(to: CGPoint(x: tab.x - view.mailerFrame.width * 0.35, y: tab.y))
+            try await rig.settle(0.2)
+            try await save(rig.camera(), "4-pulled-by-hand-\(name)")
         }
     }
 

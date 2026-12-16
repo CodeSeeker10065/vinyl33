@@ -60,10 +60,17 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     /// Saved in the listener's YouTube Music library (shown on the shelf's
     /// library side), not kept on this Mac.
     var fromLibrary: Bool? = nil
-    /// A mixtape pressed for the listener by a friend: what's written on it.
+    /// Pressed for the listener by a friend (and filed as a mixtape): what's
+    /// written on it.
     var gift: GiftCard? = nil
 
     var isSong: Bool { (kind ?? .song) == .song }
+
+    /// What's on it: an album's or mixtape's songs (none while an album's
+    /// aren't known), or the song itself.
+    var songs: [ShelfTrack] {
+        isSong ? [ShelfTrack(title: title, artist: artist, videoId: videoId, duration: "")] : tracks ?? []
+    }
 
     var id: String {
         if !isSong, let collectionId { return (kind ?? .song).rawValue + ":" + collectionId }
@@ -118,11 +125,12 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
                      cover: artworkURL, playlistId: playlistId)
     }
 
-    /// "Album · 11 songs", "Mixtape · 24 songs", or nil for a song.
+    /// "Album · 11 songs", "Mixtape · 24 songs", "White label · 1 song" (a
+    /// friend's), or nil for a song.
     var countLabel: String? {
         guard !isSong else { return nil }
         let count = tracks?.count ?? 0
-        return (kind == .album ? "Album" : "Mixtape") + " · \(count) song\(count == 1 ? "" : "s")"
+        return (kind == .album ? "Album" : gift == nil ? "Mixtape" : "White label") + " · \(count) song\(count == 1 ? "" : "s")"
     }
 
     /// Filed the record-store way: by artist, "The" left off.

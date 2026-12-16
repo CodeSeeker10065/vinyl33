@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import WebKit
 @testable import Vinyl33
 
 // MARK: - Pressing one
@@ -52,7 +53,7 @@ import Testing
     }
 
     @Test func tellsHowManySongsGo() async {
-        #expect(GiftSamples.press(GiftSamples.long(1)).told == "Its one song goes with it")
+        #expect(GiftSamples.press(GiftSamples.long(1)).told == "1 song goes with it")
         let long = GiftSamples.press(GiftSamples.long(38))
         #expect(long.told == "Only the first 30 of its 38 songs fit in a link.")
         #expect(long.gift.songs.count == 30)
@@ -74,6 +75,31 @@ import Testing
         #expect(!press.isLooking && press.notFound == 1)
         #expect(press.gift.songs.map(\.title) == GiftSamples.long(6).songs.enumerated().filter { $0.offset != 4 }.map(\.element.title))
         #expect(press.gift.songs[1].videoId == "foundfound1")
+    }
+
+    @Test func aSongAndAnAlbumGoTheSameWay() async throws {
+        let song = GiftSamples.press(GiftSamples.song())
+        #expect(song.label == "Night Bus Home" && song.told == "1 song goes with it" && song.canPress)
+        #expect(song.gift.songs == [GiftSamples.mei.songs[1]])
+        let album = GiftSamples.press(GiftSamples.album(GiftSamples.long(12)))
+        #expect(album.label == "Last Stop" && album.told == "All 12 songs go with it")
+        // Missing their videos: looked up, else left out and said so.
+        let lost = GiftSamples.press(GiftSamples.song(missing: true))
+        await lost.findMissing { _, _ in nil }
+        #expect(lost.told == "This song couldn't be found on YouTube Music, so there's nothing to press." && !lost.canPress)
+        await lost.findMissing { _, _ in "foundfound1" }
+        #expect(lost.told == "1 song goes with it" && lost.gift.songs.map(\.videoId) == ["foundfound1"])
+        #expect(GiftSamples.press(GiftSamples.album(GiftSamples.long(10), missing: [2, 7])).told
+            == "2 of its 10 songs couldn't be found on YouTube Music, so 8 go.")
+    }
+
+    @Test func aLongNameIsShortenedWhereItMakesSense() {
+        #expect(Gift.named("Paper Lanterns (2011 Remastered Version)") == "Paper Lanterns")
+        #expect(Gift.named("Paper Lanterns - Live at the Harbour Hall") == "Paper Lanterns")
+        #expect(Gift.named("Low Tide (Demo)") == "Low Tide (Demo)") // there's room
+        #expect(Gift.named("The very last night bus home from town") == "The very last night bus home")
+        #expect(Gift.named("深夜巴士") == "深夜巴士")
+        #expect(Gift.named(String(repeating: "a", count: 99)).count == Gift.Room.label)
     }
 
     /// What search gives back is checked like anything else.
@@ -209,10 +235,20 @@ import Testing
         #expect(gifts.waiting.count == GiftPost.mostWaiting)
     }
 
-    @Test func onlyMixtapesArePressed() async throws {
+    @Test func anyRecordIsPressedOneAtATime() async throws {
         let rig = try await rig()
-        rig.gifts.press(ShelfRecord(title: "Low Tide", artist: "Marlo Finch", videoId: "AAAAAAAAAAA", artworkURL: "", addedAt: .now))
+        var unknown = GiftSamples.album(GiftSamples.mei)
+        unknown.tracks = nil // its songs aren't known yet
+        rig.gifts.press(unknown)
         #expect(rig.gifts.pressing == nil)
+        for record in [GiftSamples.song(), GiftSamples.album(GiftSamples.mei), GiftSamples.mixtape(GiftSamples.mei)] {
+            rig.gifts.press(record)
+            #expect(rig.gifts.pressing?.record == record)
+            rig.gifts.press(GiftSamples.song(3))
+            #expect(rig.gifts.pressing?.record == record)
+            rig.gifts.close()
+            #expect(try await rig.wait { rig.gifts.isIdle })
+        }
         rig.gifts.press(GiftSamples.press(GiftSamples.mei))
         #expect(rig.gifts.pressing != nil)
         #expect(!rig.gifts.press(0)) // letters are for writing
@@ -256,7 +292,22 @@ import Testing
         (layer.animationKeys()?.count ?? 0) + (layer.sublayers ?? []).map(animations).reduce(0, +)
     }
 
-    /// Dragged part way and let go it lies back down; far enough, it opens.
+    /// The tab goes left all the way, the fold behind it: the strip still lies
+    /// to the left of it, and the opening is to the right.
+    @Test func theStripComesOffFromTheRight() {
+        let half = MailerCard.side / 2
+        let poses = (0...50).map { StripPose(torn: CGFloat($0) / 50) }
+        #expect(poses[0].tab == MailerCard.tabCentre.x - half && abs(poses[0].fold - half) < 0.01)
+        for (before, after) in zip(poses, poses.dropFirst()) {
+            #expect(after.tab < before.tab && after.fold < before.fold && after.tab < after.fold)
+            // No more hangs loose than has come off.
+            #expect(after.loose <= max(half - after.fold, MailerCard.tabSize.width / 2))
+        }
+        #expect(abs(poses[50].fold + half) < 0.01 && poses[50].tab < -half) // off at the left end
+    }
+
+    /// Dragged part way to the left and let go it lies back down; far
+    /// enough, it opens. To the right it doesn't come at all.
     @Test func theTabIsPulledByHand() async throws {
         let rig = TourRig(size: CGSize(width: 1280, height: 720), covers: 4)
         rig.state.isPlaying = true
@@ -269,16 +320,41 @@ import Testing
         #expect(rig.gifts.arrival?.stage == .sealed)
         let tab = CGPoint(x: mailer.mailerFrame.maxX - 20, y: mailer.mailerFrame.minY + 60)
         mailer.take(tab)
-        mailer.pull(to: CGPoint(x: tab.x + 30, y: tab.y))
-        #expect(mailer.torn > 0 && mailer.torn < 0.3)
+        mailer.pull(to: CGPoint(x: tab.x + 150, y: tab.y))
+        #expect(mailer.torn == 0)
+        mailer.letGo()
+        #expect(rig.gifts.arrival?.stage == .sealed)
+        mailer.take(tab)
+        mailer.pull(to: CGPoint(x: tab.x - 120, y: tab.y))
+        #expect(abs(mailer.torn * StripPose.travel - 120) < 0.5) // (1280 × 720: as the pointer goes)
         mailer.letGo()
         #expect(mailer.torn == 0 && rig.gifts.arrival?.stage == .sealed)
         mailer.take(tab)
-        mailer.pull(to: CGPoint(x: tab.x + 150, y: tab.y))
+        mailer.pull(to: CGPoint(x: tab.x - 2_000, y: tab.y))
+        #expect(mailer.torn == 1)
+        mailer.pull(to: CGPoint(x: tab.x - 240, y: tab.y))
         mailer.letGo()
         #expect(rig.gifts.arrival?.stage == .opening)
         rig.gifts.close()
         #expect(try await rig.wait { rig.gifts.isIdle })
+    }
+
+    @Test func aClickOpensItToo() async throws {
+        for still in [false, true] {
+            let rig = TourRig(size: CGSize(width: 1280, height: 720), covers: 4, still: still)
+            rig.state.isPlaying = true
+            rig.gifts.receive([try url(GiftSamples.mei)])
+            rig.gifts.start()
+            #expect(try await rig.wait { rig.gifts.arrival?.stage == .sealed })
+            let mailer = try #require(rig.mailer)
+            let tab = CGPoint(x: mailer.mailerFrame.maxX - 20, y: mailer.mailerFrame.minY + 60)
+            mailer.take(tab)
+            mailer.pull(to: CGPoint(x: tab.x + 2, y: tab.y + 1)) // (not quite still)
+            mailer.letGo()
+            #expect(rig.gifts.arrival?.stage == .opening)
+            rig.gifts.close()
+            #expect(try await rig.wait { rig.gifts.isIdle })
+        }
     }
 
     /// The buttons over the mailer get the clicks, and the deck under it none.
@@ -338,6 +414,34 @@ import Testing
         #expect(store.records == [record])
     }
 
+    /// A song or an album that was sent is the friend's white label too.
+    @Test func everyGiftIsAWhiteLabel() throws {
+        for (record, count) in [(GiftSamples.song(), "White label · 1 song"), (GiftSamples.album(GiftSamples.long(12)), "White label · 12 songs")] {
+            let press = GiftSamples.press(record)
+            (press.to, press.from) = ("Mei", "Lena")
+            let gift = try #require(URL(string: GiftLink.link(for: press.gift)).flatMap(GiftLink.read)).get()
+            let store = ShelfStore(folder: nil, checksAlbums: false)
+            store.add(record)
+            store.add(gift.record())
+            #expect(store.records.count == 2) // beside the friend's own copy of it
+            #expect(store.records.last?.gift == press.card && store.records.last?.countLabel == count)
+        }
+        #expect(GiftSamples.mixtape(GiftSamples.mei).countLabel == "Mixtape · 8 songs")
+    }
+
+    @Test func whyOneCantBeSentYet() {
+        let controller = PlayerController(state: PlayerState(), bridge: WebBridge(webView: WKWebView(frame: .zero)), history: HistoryStore())
+        let shelf = ShelfModel(commands: controller, initialPull: nil, onClose: {})
+        var album = GiftSamples.album(GiftSamples.mei)
+        for record in [GiftSamples.song(), GiftSamples.song(missing: true), album, GiftSamples.mixtape(GiftSamples.mei)] {
+            #expect(shelf.songsMissing(from: record) == nil)
+        }
+        album.tracks = nil
+        #expect(shelf.songsMissing(from: album) == "Getting its songs first…")
+        shelf.tracksFailed = true
+        #expect(shelf.songsMissing(from: album)?.hasPrefix("Its songs couldn't be loaded") == true)
+    }
+
     @Test func differentRecordsAreKeptApart() {
         var other = GiftSamples.mei
         other.card.note = "Another note"
@@ -375,6 +479,17 @@ import Testing
         #expect(rig.controller.mixtape == nil)
         on(songs[songs.count - 1], at: 199.9)
         #expect(rig.state.written == card)
+        on(GiftSong(videoId: "BBBBBBBBBBB", title: "Something Else", artist: "Orbit Club"))
+        #expect(rig.state.written == nil)
+    }
+
+    @Test func oneSongKeepsItsLabelToo() {
+        let gift = Gift(card: GiftSamples.mei.card, songs: [GiftSamples.mei.songs[1]])
+        rig.controller.playFromShelf(gift.record())
+        on(gift.songs[0])
+        #expect(rig.state.written == gift.card)
+        on(gift.songs[0], at: 199.5)
+        #expect(rig.state.written == gift.card && rig.controller.mixtape == nil)
         on(GiftSong(videoId: "BBBBBBBBBBB", title: "Something Else", artist: "Orbit Club"))
         #expect(rig.state.written == nil)
     }

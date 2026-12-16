@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Pressing a mixtape for a friend: its white-label record, taking the words
+/// Pressing a record for a friend: its white label, taking the words
 /// as they're typed, the songs that go with it, and one button.
 struct GiftPressView: View {
     @Bindable var press: GiftPress
@@ -119,7 +119,7 @@ struct GiftPressView: View {
                 ForEach([0, 1], id: \.self) { column in
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(songs.enumerated().dropFirst(column * half).prefix(half)), id: \.offset) { index, song in
-                            (Text("\(index + 1). \(song.title)").foregroundColor(Color(red: 0.914, green: 0.851, blue: 0.792))
+                            (Text((songs.count == 1 ? "" : "\(index + 1). ") + song.title).foregroundColor(Color(red: 0.914, green: 0.851, blue: 0.792))
                              + Text("  " + song.artist).foregroundColor(Color(red: 0.914, green: 0.851, blue: 0.792).opacity(0.55)))
                                 .font(.system(size: max(16 * s, 11)))
                                 .lineLimit(1)

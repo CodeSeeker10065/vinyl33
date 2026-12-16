@@ -16,7 +16,8 @@ struct GiftSong: Equatable, Sendable {
     var artist: String
 }
 
-/// A mixtape pressed for a friend, as its link carries it (`GiftLink`).
+/// A song, an album or a mixtape pressed for a friend, as its link carries
+/// it (`GiftLink`): from then on it's simply a record of so many songs.
 struct Gift: Equatable, Sendable {
     var card: GiftCard
     var songs: [GiftSong]
@@ -53,6 +54,20 @@ struct Gift: Equatable, Sendable {
             default: false
             }
         }
+    }
+
+    /// A record's name, to begin its label with. One that's too long loses
+    /// what's added in brackets or after a dash, or else its last words.
+    static func named(_ title: String) -> String {
+        let name = tidy(title, .max)
+        guard name.unicodeScalars.count > Room.label else { return name }
+        for added in [#"\s*[\(\[（【].*$"#, #"\s+[-–—]\s.*$"#] {
+            let plain = name.replacingOccurrences(of: added, with: "", options: .regularExpression)
+            if !plain.isEmpty, plain.unicodeScalars.count <= Room.label { return plain }
+        }
+        let start = cut(name, Room.label)
+        guard name.dropFirst(start.count).first?.isWhitespace == false, let space = start.lastIndex(of: " ") else { return start }
+        return String(start[..<space])
     }
 
     // MARK: Text from outside
@@ -109,7 +124,8 @@ extension Gift {
         return "gift-" + digest.prefix(10).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A mixtape that remembers what was written on it.
+    /// Filed as a mixtape (it plays in its own order) that remembers what
+    /// was written on it.
     func record(at date: Date = .now) -> ShelfRecord {
         ShelfRecord(title: card.shelfTitle, artist: "", videoId: nil,
                     artworkURL: songs.first.map { Self.cover(of: $0.videoId) } ?? "",
