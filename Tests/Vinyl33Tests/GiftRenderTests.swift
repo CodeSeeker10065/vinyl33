@@ -107,6 +107,13 @@ struct GiftRenderTests {
             press.press()
             try await rig.settle(0.6)
             try await save(rig.camera(), "2-pressing-copied-\(name)")
+
+            let chinese = TourRig(size: size), other = GiftSamples.press(GiftSamples.chinese)
+            try await chinese.play()
+            (other.to, other.from, other.note) = (GiftSamples.chinese.card.to, GiftSamples.chinese.card.from, GiftSamples.chinese.card.note)
+            chinese.gifts.press(other)
+            try await chinese.settle(0.8)
+            try await save(chinese.camera(), "2-pressing-chinese-\(name)")
         }
         // More songs than a record takes, some not found.
         let rig = TourRig(size: Self.large)

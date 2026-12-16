@@ -7,9 +7,10 @@ struct GiftPressView: View {
     let onClose: () -> Void
 
     @Environment(\.deckLight) private var light
-    @FocusState private var focus: Field?
+    /// The field being written in: who it's for, to begin with.
+    @State private var focus: Field? = .to
 
-    private enum Field { case label, to, from, note }
+    private enum Field: Int, CaseIterable { case label, to, from, note }
 
     var body: some View {
         GeometryReader { geo in
@@ -38,7 +39,6 @@ struct GiftPressView: View {
                     .padding(.trailing, 34)
             }
         }
-        .onAppear { focus = .to }
     }
 
     private func words(_ s: CGFloat) -> some View {
@@ -83,31 +83,24 @@ struct GiftPressView: View {
     private func field(_ title: String, _ text: Binding<String>, _ field: Field, _ s: CGFloat,
                        width: CGFloat, lines: Int = 1) -> some View {
         // One line is written smaller when there's more of it, never cut off.
-        // (It needs a little room to spare, or AppKit draws it too high.)
         let size = lines > 1 ? 22 * s : Handwriting.size(text.wrappedValue, fitting: (width - 32) * s - 10, upTo: 25 * s)
+        let written = HandwritingField(title: title, text: text, font: Handwriting.nsFont(size), lines: lines, hasKeys: focus == field) { has in
+            if has, focus != field { focus = field } else if !has, focus == field { focus = nil }
+        } onTab: { step in
+            let all = Field.allCases
+            focus = all[(field.rawValue + step + all.count) % all.count]
+        }
+        .padding(.horizontal, -HandwritingField.inset)
         return VStack(alignment: .leading, spacing: 2 * s) {
             Text(title)
                 .font(.system(size: max(14 * s, 10.5)))
                 .foregroundStyle(Color(red: 0.85, green: 0.776, blue: 0.714))
-            Group {
-                // (No line can be the last there's room for: AppKit then draws
-                // this font too high, or leaves lines out.)
-                if lines > 1 {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        TextField("", text: text, axis: .vertical).lineLimit(lines...)
-                    }
+            if lines > 1 {
+                ScrollView(.vertical, showsIndicators: false) { written }
                     .frame(height: 114 * s)
-                } else {
-                    TextField("", text: text)
-                        .frame(height: 32 * s)
-                }
+            } else {
+                written.frame(height: 32 * s)
             }
-                .textFieldStyle(.plain)
-                .font(Handwriting.font(size))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .focused($focus, equals: field)
-                .accessibilityLabel(title)
         }
         .padding(EdgeInsets(top: 9 * s, leading: 16 * s, bottom: 0, trailing: 16 * s))
         .frame(width: width * s, height: (lines > 1 ? 144 : 74) * s, alignment: .top)
