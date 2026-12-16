@@ -50,6 +50,11 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
   that's the file to fix. Its `probe` (the YouTube Music changed note's
   check) names the parts it looks for; keep its selectors in step.
+- Passkeys can't work in the app: macOS allows another site's passkeys only in web browsers approved by
+  Apple (the restricted `com.apple.developer.web-browser.public-key-credential` entitlement), and an ad-hoc
+  signed app can't carry it. Google offered them anyway, then showed a "check Bluetooth" page when macOS
+  refused, so `Sources/Vinyl33/Web/SignInPasskeys.swift` hides them on `accounts.google.com` and Google can ask
+  for the password or another method. A Bluetooth permission wouldn't help: macOS refuses before Bluetooth is used.
 - Every release adds an entry for its version to `Resources/WhatsNew/whats-new.json` (pictures go
   beside it; `"features": []` when there's nothing to show): a test fails while the version in
   `Resources/Info.plist` isn't listed.
