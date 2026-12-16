@@ -42,10 +42,13 @@ final class PlayerState {
     var lyricsSource = ""
     /// Timestamped lines when synced lyrics were found (karaoke mode).
     var lyricsLines: [LyricLine] = []
-    /// Mirrors Settings.syncedLyricsEnabled for the UI toggle.
-    var syncedLyricsPreferred = false
-    /// Cache key (trackID + mode) the lyrics belong to; stale results dropped.
+    /// Mirrors Settings.syncedLyricsEnabled.
+    var syncedLyricsPreferred = true
+    /// The track the lyrics belong to.
     var lyricsTrackID = ""
+    /// The last song had timed lines and this one's are still being looked
+    /// for: the notch keeps its lyric strip meanwhile.
+    var lyricLineHeld = false
 
     /// YouTube Music's "Up next" queue (autoplay included), read only while
     /// the deck's queue crate is open.
@@ -94,8 +97,12 @@ final class PlayerState {
     /// Synced lines for the track that's playing now ([] if the loaded
     /// lyrics belong to a previous track or have no timestamps).
     var currentSyncedLines: [LyricLine] {
-        lyricsStatus == .loaded && lyricsTrackID.hasPrefix(trackID + "|") ? lyricsLines : []
+        lyricsStatus == .loaded && lyricsTrackID == trackID ? lyricsLines : []
     }
+
+    /// Whether the notch has its lyric strip: it doesn't fold away and back
+    /// between two songs that both have timed lines.
+    var showsLyricStrip: Bool { !currentSyncedLines.isEmpty || (hasTrack && lyricLineHeld) }
 
     /// Index of the synced line being sung (with a slight lead), if any.
     func currentLyricIndex(at date: Date = .now) -> Int? {

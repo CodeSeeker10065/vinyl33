@@ -26,7 +26,7 @@ Play a song and its cover becomes a record on a real-looking deck. Drag the tone
 </p>
 
 3. **Flip through what's next.** Your queue is a crate of records. Pull one out, play it now or slot it in somewhere else. Shuffle really shuffles them.
-4. **Sing along.** Lyrics take the sleeve's place. Turn on SYNC and they can follow the song line by line.
+4. **Sing along.** Lyrics take the sleeve's place and, when timed ones exist, follow the song line by line. Scroll to read ahead.
 
 ## Side B
 
@@ -60,7 +60,7 @@ When there's a new version, an **Update** pill shows up on the deck. Click it an
 
 - **You need a YouTube Music account.** Free and Premium both work, just as they do on the website. Ads aren't blocked and nothing is downloaded.
 - **Your login stays on your Mac**, in the app's own storage.
-- **What else it contacts:** GitHub, to check for updates. [LRCLIB](https://lrclib.net), only if you turn on SYNC for lyrics: it gets the song's title, artist and length.
+- **What else it contacts:** GitHub, to check for updates. [LRCLIB](https://lrclib.net), for timed lyrics: while lyrics are showing (the pill and notch count, they show the line being sung), it gets each song's title, artist and length. To turn that off, untick **View → Synced Lyrics (LRCLIB)**.
 - **This is an unofficial app.** It isn't made or endorsed by Google or YouTube.
 
 ## More

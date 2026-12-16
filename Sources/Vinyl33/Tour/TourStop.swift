@@ -25,7 +25,7 @@ enum TourStop: Int, CaseIterable, Sendable {
         switch self {
         case .cover: "Click the cover to flip it. The back lists every song on the album, and you can click one to play it."
         case .like: "Rest the pointer on the cover and a heart appears. Click it, or press `⌘L`."
-        case .lyrics: "**Lyrics** take the sleeve's place. Turn on SYNC there and the words can follow the song."
+        case .lyrics: "**Lyrics** take the sleeve's place, and many follow the song line by line. Scroll to read ahead."
         case .upNext: "**Up next** opens a crate of records to flip through. SHUFFLE and REPEAT stand at the back."
         case .keep: "This puts the song that's playing on your own shelf. The arrow beside it can keep the whole album."
         case .shelf: "Everything you've kept stands here. Pull a record out to play it, or switch to your YouTube Music library."

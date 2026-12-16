@@ -83,6 +83,9 @@ enum MainMenu {
                                 action: #selector(AppDelegate.showAlbumWall(_:)), keyEquivalent: "w")
         wall.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(.separator())
+        let synced = view.addItem(withTitle: LyricsProvider.menuTitle,
+                                  action: #selector(AppDelegate.toggleSyncedLyrics(_:)), keyEquivalent: "")
+        synced.toolTip = LyricsProvider.menuHelp
         view.addItem(ColoredVinylMenu.item())
         view.addItem(ColoredVinylMenu.styleItem())
         addSubmenu(view, titled: "View", to: main)

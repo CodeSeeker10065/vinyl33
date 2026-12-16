@@ -39,6 +39,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 #   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
 #   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
+# everything that shows lyrics, with timed and with plain ones, and the swap between them, offscreen: VINYL33_LYRICS_RENDER=<folder> swift test --filter LyricsRender
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 
@@ -57,6 +58,10 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`).
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
+- `Player/LyricsFinder.swift` decides which lyrics show and when (YouTube Music's tab and LRCLIB are
+  asked together, the two-second grace, one lookup per song); `LyricsProvider.swift` asks LRCLIB and
+  picks from its answers, `SongMatch.swift` tells a song from its other versions. Tests give them
+  canned answers and say when each comes: never ask the live LRCLIB there.
 - Inspired by the wonderful [MD Vinyl](https://apps.apple.com/app/id1606306441)
   (iOS/macOS) — go buy it if you want the real skeuomorphic deal on Apple
   Music.

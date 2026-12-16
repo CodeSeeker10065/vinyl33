@@ -8,7 +8,12 @@ final class Settings {
     /// mouse or keyboard input.
     nonisolated static let albumWallIdleDelay: TimeInterval = 60
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
     private static let pollingIntervalKey = "pollingInterval"
     private static let syncedLyricsEnabledKey = "syncedLyricsEnabled"
     private static let autoFlipToDeckKey = "autoFlipToDeck"
@@ -22,9 +27,10 @@ final class Settings {
         set { defaults.set(newValue, forKey: Self.pollingIntervalKey) }
     }
 
-    /// Opt-in: allow LRCLIB lookups (sends title/artist/duration). Default off.
+    /// Timed lyrics from LRCLIB (sends title/artist/length). On unless
+    /// switched off; off, LRCLIB is never asked.
     var syncedLyricsEnabled: Bool {
-        get { defaults.bool(forKey: Self.syncedLyricsEnabledKey) }
+        get { defaults.object(forKey: Self.syncedLyricsEnabledKey) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Self.syncedLyricsEnabledKey) }
     }
 

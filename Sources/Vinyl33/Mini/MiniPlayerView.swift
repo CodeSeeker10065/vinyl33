@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Mini player: a small floating window — sleeve with the record sliding out,
 /// title, seekable progress and transport, plus an optional lyrics drawer
-/// (karaoke when synced lines exist, scrolling text otherwise).
+/// (karaoke when the lines are timed, scrolling text otherwise).
 struct MiniPlayerView: View {
     let state: PlayerState
     let commands: PlayerController
@@ -29,7 +29,7 @@ struct MiniPlayerView: View {
             if modes.miniShowsLyrics {
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
                     .padding(.horizontal, 16)
-                MiniLyrics(state: state, modes: modes, now: now)
+                MiniLyrics(state: state, now: now)
                     .frame(maxHeight: .infinity)
                     .transition(.opacity)
             }
@@ -98,7 +98,6 @@ struct MiniPlayerView: View {
 
 private struct MiniLyrics: View {
     let state: PlayerState
-    let modes: DisplayModeController
     let now: Date
 
     var body: some View {
@@ -108,21 +107,6 @@ private struct MiniLyrics: View {
                     .font(.system(size: 9, weight: .heavy, design: .monospaced))
                     .kerning(2)
                     .foregroundStyle(.white.opacity(0.5))
-                Button {
-                    modes.setSyncedLyrics(!state.syncedLyricsPreferred)
-                } label: {
-                    Text("SYNC")
-                        .font(.system(size: 8, weight: .heavy, design: .monospaced))
-                        .kerning(1.2)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(state.syncedLyricsPreferred
-                            ? .white.opacity(0.85) : .white.opacity(0.08)))
-                        .foregroundStyle(state.syncedLyricsPreferred
-                            ? .black : .white.opacity(0.55))
-                }
-                .buttonStyle(.plain)
-                .help("Time-synced lyrics via LRCLIB (sends title, artist and duration to lrclib.net; one lookup per song)")
                 Spacer()
                 if !state.lyricsSource.isEmpty {
                     Text(state.lyricsSource)
@@ -131,6 +115,7 @@ private struct MiniLyrics: View {
                         .lineLimit(1)
                 }
             }
+            .frame(height: 16)
             .padding(.top, 10)
 
             lyricsBody(for: state.lyricsStatus)
@@ -142,18 +127,28 @@ private struct MiniLyrics: View {
 
     @ViewBuilder private func lyricsBody(for status: PlayerState.LyricsStatus) -> some View {
         switch status {
-        case .loaded where !state.currentSyncedLines.isEmpty:
-            karaoke
         case .loaded:
-            ScrollView(showsIndicators: false) {
-                Text(state.lyricsText)
-                    .font(.system(size: 13, weight: .medium, design: .serif))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineSpacing(5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 12)
+            // Timed lines that come after the plain words take their place with a slow fade.
+            let timed = !state.currentSyncedLines.isEmpty
+            ZStack {
+                if timed {
+                    karaoke
+                        .id(state.lyricsTrackID)
+                        .transition(.inTurn(1))
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        Text(state.lyricsText)
+                            .font(.system(size: 13, weight: .medium, design: .serif))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineSpacing(5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 12)
+                    }
+                    .mask(fade)
+                    .transition(.inTurn(1))
+                }
             }
-            .mask(fade)
+            .animation(LyricsFollow.swap, value: timed)
         case .loading:
             message("reading the liner notes…", spinner: true)
         case .unavailable:
@@ -167,32 +162,21 @@ private struct MiniLyrics: View {
         let lines = state.currentSyncedLines
         let current = state.currentLyricIndex(at: now) ?? -1
 
-        return ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                        Text(line.text.isEmpty ? "♪" : line.text)
-                            .font(.system(size: index == current ? 16 : 13.5,
-                                          weight: index == current ? .bold : .medium,
-                                          design: .serif))
-                            .foregroundStyle(index == current ? .white : .white.opacity(0.35))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(index)
-                    }
-                }
-                .padding(.vertical, 110) // room to centre the first/last lines
-            }
-            .mask(fade)
-            .onAppear {
-                if current >= 0 { proxy.scrollTo(current, anchor: .center) }
-            }
-            .onChange(of: current) { _, index in
-                guard index >= 0 else { return }
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    proxy.scrollTo(index, anchor: .center)
+        return LyricsScroll(current: current, now: now) {
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                    Text(line.text.isEmpty ? "♪" : line.text)
+                        .font(.system(size: index == current ? 16 : 13.5,
+                                      weight: index == current ? .bold : .medium,
+                                      design: .serif))
+                        .foregroundStyle(index == current ? .white : .white.opacity(0.35))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(index)
                 }
             }
+            .padding(.vertical, 110) // room to centre the first/last lines
         }
+        .mask(fade)
     }
 
     private var fade: some View {
