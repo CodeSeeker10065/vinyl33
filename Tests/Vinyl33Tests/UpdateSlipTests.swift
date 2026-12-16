@@ -266,7 +266,7 @@ extension WhatsNewOverTheDeckTests {
             updates.slip.holdsBack(wall)
             let view = NSHostingView(rootView: RootView(
                 state: state, history: HistoryStore(), commands: controller, webView: web, wall: wall,
-                whatsNew: whatsNew, updates: updates, onChangeMode: { _ in }))
+                whatsNew: whatsNew, tour: WelcomeTour(state: state), updates: updates, onChangeMode: { _ in }))
             view.frame = CGRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: view.frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

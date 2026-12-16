@@ -657,6 +657,12 @@ final class CratePerf: NSObject {
     /// The deck under the crate redrawn (its platter turning).
     func countDeckFrame() { totalDeckFrames += 1 }
 
+    /// The deck's sleeve and its record worked out again.
+    private(set) var totalSleeves = 0
+    private(set) var totalRecords = 0
+    func countSleeve() { totalSleeves += 1 }
+    func countRecord() { totalRecords += 1 }
+
     private var marks: [String] = []
 
     /// A moment worth seeing in the log (e.g. the new order coming in).

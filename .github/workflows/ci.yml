@@ -17,4 +17,5 @@ jobs:
       - name: Build
         run: swift build
       - name: Test
-        run: swift test
+        # One at a time: some count the deck frames drawn in the whole process.
+        run: swift test --no-parallel

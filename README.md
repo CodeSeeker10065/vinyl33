@@ -125,6 +125,18 @@ running underneath, so the music never stops.
   while you're in the mini, pill or notch); **Vinyl 33⅓ → What's New** brings
   it back any time. Everything in it comes with the app: nothing is fetched
   or sent.
+- **Welcome tour**: the first time a new user's song brings up the deck, it
+  dims and a soft warm light goes round it, from one real control to the
+  next, with a small paper note beside each: the sleeve, the heart,
+  Lyrics, Up next, the keep button, the Shelf, the vinyl looks, the sizes, and
+  last the album wall itself. The last note says where to find the tour again.
+  **Next**, Return, → or a click on the lit control goes on, ← goes back, Esc
+  or **Skip tour** ends it. What can't be shown right now (the heart when
+  signed out, the wall with too few covers) is left out and the count says
+  so. The music carries on. It comes by itself once, and only for someone new
+  to the app; **Vinyl 33⅓ → Welcome Tour** runs it any time (with nothing
+  playing it shows the empty deck, then goes back to YouTube Music). With
+  Reduce Motion the light is steady and doesn't glide.
 - **When YouTube Music changes**: the app drives YouTube Music's own page,
   and YouTube changes that page now and then. Once a minute the app checks
   that the parts it uses (the player bar and its buttons, the queue, the
@@ -247,6 +259,10 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # the YouTube Music changed note: --env VINYL33_SNAPSHOT_PAGE=queue,lyrics (parts not found: bar video playPause next previous progress title shuffle repeat like queue lyrics search)
 # the What's New crate, offscreen: VINYL33_WHATSNEW_RENDER=<folder> swift test --filter WhatsNewRender
 #   to see it open by itself again: defaults write com.tohjingwei.vinyl33 whatsNewSeenVersion 1.1.5, then open the app
+# the welcome tour, offscreen (every stop, three window sizes): VINYL33_TOUR_RENDER=<folder> swift test --filter TourRender
+#   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
+#   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
+# the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 

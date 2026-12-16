@@ -7,6 +7,12 @@ import SwiftUI
 enum CrateInk {
     static let paper = Color(red: 0.93, green: 0.89, blue: 0.80)
     static let ink = Color(red: 0.16, green: 0.10, blue: 0.06)
+    /// A slip or note of that paper, catching a little light.
+    static let litPaper = LinearGradient(
+        stops: [.init(color: Color(red: 0.90, green: 0.85, blue: 0.75), location: 0),
+                .init(color: Color(red: 0.95, green: 0.92, blue: 0.84), location: 0.35),
+                .init(color: Color(red: 0.92, green: 0.87, blue: 0.78), location: 1)],
+        startPoint: UnitPoint(x: 0, y: 0.42), endPoint: UnitPoint(x: 1, y: 0.58))
     /// NOW SPINNING, JUST IN.
     static let red = Color(red: 0.80, green: 0.25, blue: 0.18)
 }

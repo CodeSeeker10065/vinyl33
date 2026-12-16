@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var wall: AlbumWallModel?
     private var wallWatch: WallWindowWatch?
     private var whatsNew: WhatsNewModel?
+    private var tour: WelcomeTour?
     private var windowObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -49,11 +50,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         self.modes = modes
         let wall = makeAlbumWall(window: window, modes: modes)
         self.wall = wall
-        let whatsNew = makeWhatsNew(window: window, modes: modes, wall: wall)
+        let tour = WelcomeTour(state: state)
+        self.tour = tour
+        let whatsNew = makeWhatsNew(window: window, modes: modes, wall: wall, tour: tour)
         self.whatsNew = whatsNew
         window.contentView = NSHostingView(rootView: RootView(
             state: state, history: history, commands: controller, webView: webView, wall: wall,
-            whatsNew: whatsNew, onChangeMode: { [weak modes] in modes?.switchTo($0) }
+            whatsNew: whatsNew, tour: tour, onChangeMode: { [weak modes] in modes?.switchTo($0) }
         ))
         window.makeKeyAndOrderFront(nil)
         self.window = window
@@ -61,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
         controller.start()
         wall.start()
+        // (Asked before What's New notes this version down.)
+        tour.start(usedBefore: usedBefore || WhatsNewMemory().seen != nil)
         whatsNew.start(usedBefore: usedBefore)
         UpdateChecker.shared.start()
         DemoScript.runIfAsked(state: state, controller: controller, webView: webView, history: history)
@@ -90,19 +95,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The What's New crate: over the deck in the full window, never at the
     /// same time as the album wall. One that's waiting, or set aside by
     /// "Show me" (the app was small or put away), comes when the full
-    /// window is back.
+    /// window is back. The welcome tour takes its turn with them.
     private func makeWhatsNew(window: NSWindow, modes: DisplayModeController,
-                              wall: AlbumWallModel) -> WhatsNewModel {
+                              wall: AlbumWallModel, tour: WelcomeTour) -> WhatsNewModel {
         let whatsNew = WhatsNewModel()
         whatsNew.isFullWindow = wall.isFullWindow
-        whatsNew.isInterrupted = { [weak window] in NSApp.modalWindow != nil || window?.attachedSheet != nil }
+        let hasDialog = { [weak window] in NSApp.modalWindow != nil || window?.attachedSheet != nil }
+        whatsNew.isInterrupted = { [weak tour] in hasDialog() || tour?.isShown == true }
         whatsNew.takeTurns(with: wall)
+        tour.isFullWindow = wall.isFullWindow
+        tour.isInterrupted = { [weak whatsNew] in hasDialog() || whatsNew?.isShown == true }
+        tour.takeTurns(with: wall)
+        tour.onGone = { [weak whatsNew] in whatsNew?.comeBackIfClear() }
+        // Asked for during the tour, What's New ends it first.
+        let clearStage = whatsNew.clearStage
+        whatsNew.clearStage = { [weak tour] in
+            tour?.end()
+            return clearStage() && tour?.isShown != true
+        }
         // The slip on the Update pill: in the full player only.
         let slip = UpdateChecker.shared.slip
         slip.isFullWindow = wall.isFullWindow
         slip.holdsBack(wall)
-        modes.onSwitched = { [weak whatsNew] mode in
-            if mode == .full { whatsNew?.fullPlayerShown() } else { whatsNew?.closeAtOnce(); slip.closeAtOnce() }
+        modes.onSwitched = { [weak whatsNew, weak tour] mode in
+            if mode == .full {
+                whatsNew?.fullPlayerShown()
+            } else {
+                whatsNew?.closeAtOnce()
+                slip.closeAtOnce()
+                tour?.closeAtOnce()
+            }
+            tour?.evaluate()
         }
         windowObservers.append(NotificationCenter.default.addObserver(
             forName: NSWindow.willMiniaturizeNotification, object: window, queue: .main
@@ -112,8 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         for name in [NSWindow.didDeminiaturizeNotification, NSWindow.didBecomeKeyNotification] {
             windowObservers.append(NotificationCenter.default.addObserver(
                 forName: name, object: window, queue: .main
-            ) { [weak whatsNew] _ in
-                MainActor.assumeIsolated { whatsNew?.fullPlayerShown() }
+            ) { [weak whatsNew, weak tour] _ in
+                MainActor.assumeIsolated {
+                    whatsNew?.fullPlayerShown()
+                    tour?.evaluate()
+                }
             })
         }
         return whatsNew
@@ -145,6 +171,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if window?.isMiniaturized == true { window.deminiaturize(nil) }
         modes?.switchTo(.full)
         whatsNew?.reopen()
+    }
+
+    /// Vinyl 33⅓ → Welcome Tour: from its first stop, back in the full
+    /// window if need be (`RootView` brings the deck up).
+    @objc func showWelcomeTour(_ sender: Any?) {
+        if window?.isMiniaturized == true { window.deminiaturize(nil) }
+        modes?.switchTo(.full)
+        // One at a time: What's New is set aside, the wall goes.
+        if let whatsNew, whatsNew.isShown { whatsNew.close(for: .welcomeTour); return }
+        wall?.sendAway()
+        tour?.begin()
     }
 
     // MARK: Liking (Song menu: ⌘L)
@@ -180,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if item.action == #selector(showAlbumWall(_:)) { return wall != nil && modes != nil }
         if item.action == #selector(showWhatsNew(_:)) { return whatsNew?.canReopen == true && modes != nil }
+        if item.action == #selector(showWelcomeTour(_:)) { return tour?.isOn == false && modes != nil }
         if item.action == #selector(exportShelf(_:)) { return !ShelfStore.shared.records.isEmpty }
         guard let target else { return true }
         item.state = modes?.mode == target ? .on : .off

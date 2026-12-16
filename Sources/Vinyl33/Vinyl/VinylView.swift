@@ -16,6 +16,8 @@ struct VinylView: View {
     var whatsNew: WhatsNewModel?
     /// The Update pill and its slip.
     var updates = UpdateChecker.shared
+    /// The welcome tour, whose stops are this view's controls.
+    var tour: WelcomeTour?
 
     var initialShowLyrics = false // snapshot/debug hook
     var initialShowQueue = false  // snapshot/debug hook
@@ -38,63 +40,118 @@ struct VinylView: View {
     @State private var sleeveFlipped = false
     @State private var albumBack = AlbumBackModel()
 
+    // The body's changes are watched in a few steps, one property each: as a
+    // single chain it's more than a slower Mac's compiler gets through.
+
     var body: some View {
+        keepingUpWithTheSong
+    }
+
+    private var deck: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             content(now: context.date)
-                .onChange(of: context.date) { _, now in
+                .onChange(of: context.date) { (_: Date, now: Date) in
                     CratePerf.shared.countDeckFrame()
                     spin.tick(now, playing: state.isPlaying)
                 }
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
+        .environment(\.welcomeTour, tour)
         .onAppear {
             if initialShowLyrics { showLyrics = true }
             if initialShowQueue { showQueue = true }
             if initialSleeveFlipped { sleeveFlipped = true }
             if initialShowShelf { showShelf = true }
         }
-        // The shelf and the Up next crate share the stage: one at a time.
-        .onChange(of: showShelf) { _, on in
-            if on, showQueue { withAnimation(.easeInOut(duration: 0.3)) { showQueue = false } }
-            if on { updates.slip.foldAway() }
-        }
-        .onChange(of: showQueue) { _, on in
-            if on, showShelf { withAnimation(.easeInOut(duration: 0.3)) { showShelf = false } }
-            if on { updates.slip.foldAway() }
-        }
-        // So does the slip on the Update pill.
-        .onChange(of: updates.slip.isOpen) { _, open in
-            guard open, showQueue || showShelf else { return }
-            withAnimation(.easeInOut(duration: 0.3)) { (showQueue, showShelf) = (false, false) }
-        }
-        // What's New takes the stage too; its "Show me" hands it on.
-        .onChange(of: whatsNew?.isShown) { _, on in
-            guard on == true, showQueue || showShelf else { return }
-            withAnimation(.easeInOut(duration: 0.3)) { (showQueue, showShelf) = (false, false) }
-        }
-        .onChange(of: whatsNew?.request) { _, request in
-            withAnimation(.easeInOut(duration: 0.3)) {
-                switch request?.action {
-                case .upNext: showQueue = true
-                case .shelf: showShelf = true
-                case .albumWall, nil: break
-                }
+    }
+
+    /// The shelf and the Up next crate share the stage: one at a time.
+    private var sharingTheStage: some View {
+        deck
+            .onChange(of: showShelf) { (_: Bool, on: Bool) in
+                if on, showQueue { withAnimation(.easeInOut(duration: 0.3)) { showQueue = false } }
+                if on { updates.slip.foldAway() }
             }
-            if request?.action == .upNext { leaveEmptyCrate() }
+            .onChange(of: showQueue) { (_: Bool, on: Bool) in
+                if on, showShelf { withAnimation(.easeInOut(duration: 0.3)) { showShelf = false } }
+                if on { updates.slip.foldAway() }
+            }
+            // So does the slip on the Update pill.
+            .onChange(of: updates.slip.isOpen) { (_: Bool, open: Bool) in
+                if open { clearTheStage() }
+            }
+    }
+
+    private func clearTheStage() {
+        guard showQueue || showShelf else { return }
+        withAnimation(.easeInOut(duration: 0.3)) {
+            showQueue = false
+            showShelf = false
         }
-        // Set aside, What's New comes back once nothing's open here.
-        // (What's open by now, not what it was told: SwiftUI can leave out the
-        // last of several changes in one pass, such as the slip closing Up next.)
-        .onChange(of: onDeck, initial: true) { whatsNew?.deckHas(onDeck) }
-        .onChange(of: showLyrics) { _, on in
-            commands.setLyricsEnabled(on)
+    }
+
+    /// What's New takes the stage too; its "Show me" hands it on.
+    private var makingWayForWhatsNew: some View {
+        sharingTheStage
+            .onChange(of: whatsNew?.isShown) { (_: Bool?, on: Bool?) in
+                if on == true { clearTheStage() }
+            }
+            .onChange(of: whatsNew?.request) { (_: WhatsNewModel.Request?, request: WhatsNewModel.Request?) in
+                open(request?.action)
+            }
+    }
+
+    private func open(_ action: WhatsNewAction?) {
+        withAnimation(.easeInOut(duration: 0.3)) {
+            switch action {
+            case .upNext: showQueue = true
+            case .shelf: showShelf = true
+            case .albumWall, .welcomeTour, nil: break
+            }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .vinyl33DemoOpenCrate)) { _ in
-            withAnimation(.easeInOut(duration: 0.3)) { showQueue = true }
+        if action == .upNext { leaveEmptyCrate() }
+    }
+
+    /// Set aside, What's New comes back once nothing's open here.
+    /// (What's open by now, not what it was told: SwiftUI can leave out the
+    /// last of several changes in one pass, such as the slip closing Up next.)
+    private var tellingWhatsOpen: some View {
+        makingWayForWhatsNew
+            .onChange(of: onDeck, initial: true) {
+                whatsNew?.deckHas(onDeck)
+                tour?.deckHas(onDeck, coverAway: isCoverAway)
+            }
+            .onChange(of: isCoverAway) { tour?.deckHas(onDeck, coverAway: isCoverAway) }
+            .onChange(of: tour?.isOn) { (_: Bool?, on: Bool?) in
+                if on == true { clearForTheTour() }
+            }
+    }
+
+    /// The welcome tour wants the deck as it is with nothing open.
+    private func clearForTheTour() {
+        showLooks = false
+        withAnimation(.easeInOut(duration: 0.3)) {
+            showQueue = false
+            showShelf = false
+            showLyrics = false
+            sleeveFlipped = false
         }
-        .onChange(of: state.title) { placeDropIfReady() }
-        .onChange(of: state.artwork) { placeDropIfReady() }
+    }
+
+    private var keepingUpWithTheSong: some View {
+        tellingWhatsOpen
+            .onChange(of: showLyrics) { (_: Bool, on: Bool) in
+                commands.setLyricsEnabled(on)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .vinyl33DemoOpenCrate)) { _ in
+                withAnimation(.easeInOut(duration: 0.3)) { showQueue = true }
+            }
+            .onChange(of: state.title) {
+                placeDropIfReady()
+                tour?.evaluate()
+            }
+            .onChange(of: state.artwork) { placeDropIfReady() }
     }
 
     /// What's open on the deck, for What's New to wait for.
@@ -102,6 +159,9 @@ struct VinylView: View {
         WhatsNewModel.OnDeck(upNext: showQueue, shelf: showShelf, looks: showLooks,
                              landing: drop != nil, slip: updates.slip.isShown)
     }
+
+    /// The lyrics or the sleeve's back are where its front would be.
+    private var isCoverAway: Bool { showLyrics || sleeveFlipped }
 
     /// What's New opened Up next and there's nothing in it: its label says
     /// so for a moment, then it closes and What's New comes back.
@@ -464,6 +524,7 @@ private struct AlbumSleeve: View {
     @State private var hovered = false
 
     var body: some View {
+        let _ = CratePerf.shared.countSleeve()
         Group {
             if let artwork {
                 Image(nsImage: artwork)
@@ -492,6 +553,7 @@ private struct AlbumSleeve: View {
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.18)) { hovered = inside }
         }
+        .tourStop(.cover, .rounded(6))
         .rotationEffect(.degrees(-3.5))
         .shadow(color: .black.opacity(0.55), radius: 26, x: -6, y: 14)
     }
@@ -624,6 +686,7 @@ private struct RecordView: View {
     let diameter: CGFloat
 
     var body: some View {
+        let _ = CratePerf.shared.countRecord()
         PressingReader(source: .image(state.artwork), title: state.title) { pressing in
             RecordDiscFace(title: state.hasTrack ? state.title : "VINYL 33⅓",
                            artist: state.hasTrack ? state.artist : "drop a record",
@@ -776,6 +839,7 @@ private struct TopBar: View {
             if let onChangeMode {
                 // This view only lives in the full window: Deck is current.
                 ModeSwitcher(current: .full, labeled: true, onSelect: onChangeMode)
+                    .tourStop(.sizes, .capsule)
             }
         }
         .padding(.top, 10)
@@ -964,6 +1028,7 @@ private struct BottomBar: View {
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
+                .tourStop(.lyrics, .capsule)
                 .help(showLyrics ? "Hide lyrics (show the album sleeve)"
                                  : "Show lyrics in place of the album sleeve")
                 pillToggle("Up next", symbol: "square.stack.3d.down.forward.fill",
@@ -972,6 +1037,7 @@ private struct BottomBar: View {
                                            : "Flip through what's playing next (autoplay included)") {
                     withAnimation(.easeInOut(duration: 0.3)) { showQueue.toggle() }
                 }
+                .tourStop(.upNext, .capsule)
                 ShelfControls(state: state, showShelf: $showShelf)
             }
 

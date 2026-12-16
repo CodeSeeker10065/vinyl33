@@ -23,6 +23,8 @@ enum MainMenu {
         for item in UpdateMenu.items() { appMenu.addItem(item) }
         appMenu.addItem(withTitle: "What's New",
                         action: #selector(AppDelegate.showWhatsNew(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Welcome Tour",
+                        action: #selector(AppDelegate.showWelcomeTour(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Vinyl 33⅓",
                         action: #selector(NSApplication.hide(_:)),

@@ -266,6 +266,7 @@ struct ShelfControls: View {
                 pill(labeled: true)
                 pill(labeled: false)
             }
+            .tourStop(.shelf, .capsule)
             .help(showShelf ? "Put the shelf away" : "Your shelf: the songs you've kept")
             .shelfAnchor("pill") // where records fly to
             .modifier(ShelfPillThunk())

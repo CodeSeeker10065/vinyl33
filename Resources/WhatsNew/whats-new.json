@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "1.1.12",
+      "features": [
+        {
+          "title": "Welcome tour",
+          "text": "A soft light shows you round the deck, one button at a time. Take it again any time from the Vinyl 33⅓ menu.",
+          "action": "welcomeTour"
+        }
+      ]
+    },
+    {
       "version": "1.1.11",
       "features": [
         {

@@ -21,6 +21,7 @@ struct VinylLooksButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .tourStop(.looks, .capsule)
         .onHover { hovering = $0 }
         .help("Vinyl looks")
         .popover(isPresented: $open, arrowEdge: .bottom) {
