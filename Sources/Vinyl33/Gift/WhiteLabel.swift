@@ -14,7 +14,7 @@ enum Handwriting {
     /// Bradley Hand comes with macOS but knows no Chinese: the handwritten
     /// Chinese fonts stand in where they're installed.
     static func nsFont(_ size: CGFloat) -> NSFont {
-        guard let hand = NSFont(name: "BradleyHandITCTT-Bold", size: size) else { return .systemFont(ofSize: size, weight: .semibold) }
+        guard !installed(["BradleyHandITCTT-Bold"]).isEmpty, let hand = NSFont(name: "BradleyHandITCTT-Bold", size: size) else { return .systemFont(ofSize: size, weight: .semibold) }
         guard !standIns.isEmpty else { return hand }
         let descriptor = hand.fontDescriptor.addingAttributes(
             [.cascadeList: standIns.map { NSFontDescriptor(name: $0, size: size) }])
@@ -27,8 +27,15 @@ enum Handwriting {
         return needed > width ? most * width / needed : most
     }
 
-    private static let standIns = ["HanziPenSC-W5", "HanziPenTC-W5", "HannotateSC-W5"]
-        .filter { NSFont(name: $0, size: 12) != nil }
+    private static let standIns = installed(["HanziPenSC-W5", "HanziPenTC-W5", "HannotateSC-W5"])
+    private static let fonts = Set(CTFontManagerCopyAvailablePostScriptNames() as? [String] ?? [])
+
+    /// Those of the fonts this Mac has. Looked up in its list, never by
+    /// asking for the font: macOS offers to download one of its own that's
+    /// missing (the Chinese ones are), and the app stands still meanwhile.
+    static func installed(_ names: [String], among fonts: Set<String> = fonts) -> [String] {
+        names.filter(fonts.contains)
+    }
 }
 
 /// The white paper label in the middle of the record: its name and who it's

@@ -28,7 +28,7 @@ jobs:
         if: failure()
         run: |
           for pid in $(pgrep swiftpm-testing); do
-            sample "$pid" 3 -file "stuck-$pid.txt" > /dev/null && head -c 60000 "stuck-$pid.txt"
+            sample "$pid" 3 -file "stuck-$pid.txt" > /dev/null && sed '/^Binary Images/,$d' "stuck-$pid.txt"
           done
       - name: Test the web page
         # It reads a friend's record from its link just as the app does.

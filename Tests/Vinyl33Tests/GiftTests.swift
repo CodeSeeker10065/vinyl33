@@ -17,6 +17,16 @@ import WebKit
         }
     }
 
+    /// The handwritten Chinese fonts are a download on most Macs. Only the
+    /// list of what's installed decides: asking for one would offer it.
+    @Test func onlyFontsThatAreInstalledAreAskedFor() {
+        let chinese = ["HanziPenSC-W5", "HanziPenTC-W5", "HannotateSC-W5"]
+        #expect(Handwriting.installed(chinese, among: ["BradleyHandITCTT-Bold"]).isEmpty)
+        #expect(Handwriting.installed(chinese, among: ["HannotateSC-W5", "HanziPenSC-W5"]) == ["HanziPenSC-W5", "HannotateSC-W5"])
+        #expect(Handwriting.installed(["BradleyHandITCTT-Bold"]) == ["BradleyHandITCTT-Bold"]) // comes with macOS
+        #expect(Handwriting.nsFont(20).fontName == "BradleyHandITCTT-Bold")
+    }
+
     @Test func startsWithTheMixtapesNameAndWhoSentTheLastOne() {
         let defaults = WhatsNewFiles.scratchDefaults(), clipboard = GiftSamples.clipboard()
         let first = GiftSamples.press(GiftSamples.mei, defaults: defaults, clipboard: clipboard)

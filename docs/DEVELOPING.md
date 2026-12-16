@@ -63,6 +63,9 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   sentence only: put what matters there, in under 100 characters.
 - Every push and pull request to `main` is built and tested on GitHub
   Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`, and the web page's tests with Node).
+  If a test hangs, the log's last line names it and the next step prints what it was doing.
+- Never ask for a font with `NSFont(name:)` to see whether it's there: macOS offers to download one of its own that isn't there, and
+  the app stands still until that's answered. `Handwriting.installed` looks in the list of installed ones.
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
 - `Player/LyricsFinder.swift` decides which lyrics show and when (YouTube Music's tab and LRCLIB are
