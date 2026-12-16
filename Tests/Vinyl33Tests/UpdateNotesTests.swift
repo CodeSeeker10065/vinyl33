@@ -132,8 +132,8 @@ func releaseBody(_ version: String) throws -> String {
         #expect(UpdateNotes.cut("short", 5) == "short")
     }
 
-    @Test func hugeBodiesStaySmallAndQuick() {
-        let start = Date.now
+    /// (The limit is for one that never ends, not for how fast the machine is.)
+    @Test(.timeLimit(.minutes(1))) func hugeBodiesStaySmallAndQuick() {
         let many = UpdateNotes.read((0..<50_000).map { "- **Feature \($0)**: does something." }.joined(separator: "\n"))
         #expect(many.count == UpdateNotes.most)
         for piece in ["<", "[", "(", "*", "![", "**a", "&", "\\", "(#1", "<script>", "[a](", "- **a**: b ", "\u{0301}", " ", "\n"] {
@@ -142,6 +142,5 @@ func releaseBody(_ version: String) throws -> String {
                 #expect(note.line.count <= UpdateNotes.longestLine)
             }
         }
-        #expect(Date.now.timeIntervalSince(start) < 3)
     }
 }

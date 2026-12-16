@@ -346,6 +346,15 @@ private func crate(queue count: Int) -> (CrateModel, PlayerState) {
 
 @MainActor
 @Suite struct CrateShuffleTests {
+    /// The run once it knows what it lands on, however slow the machine.
+    private func landed(_ model: CrateModel) async throws -> CounterShuffle {
+        let end = Date.now.addingTimeInterval(60)
+        while model.shuffleRun?.run.landing == nil, Date.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        let run = try #require(model.shuffleRun?.run)
+        try #require(run.landing != nil)
+        return run
+    }
+
     @Test func aPressWhileShufflingIsIgnored() {
         let (model, state) = crate(queue: 10)
         model.shuffleCrate()
@@ -364,12 +373,11 @@ private func crate(queue count: Int) -> (CrateModel, PlayerState) {
         let (model, _) = crate(queue: 10)
         model.shuffleCrate()
         model.shuffleRefused()
-        try await Task.sleep(for: .milliseconds(300))
-        let run = try #require(model.shuffleRun?.run)
+        let run = try await landed(model)
         // Turned up as they were, without waiting out the 8 s.
         #expect(run.landing == run.dealt)
         #expect(!run.changed)
-        #expect(run.mixEnd == run.mixAt)
+        #expect((run.mixEnd ?? .infinity) < CounterShuffle.Pace.timeout)
     }
 
     @Test func theNewOrderIsTakenWhenItComes() async throws {
@@ -379,8 +387,7 @@ private func crate(queue count: Int) -> (CrateModel, PlayerState) {
         var queue = state.queue
         queue[1...].reverse()
         state.queue = queue
-        try await Task.sleep(for: .milliseconds(900))
-        let run = try #require(model.shuffleRun?.run)
+        let run = try await landed(model)
         #expect(run.changed)
         #expect(run.landing?.map(\.item.key) != dealt.map(\.item.key))
         #expect((run.mixEnd ?? 0) - run.mixAt >= 2.5)

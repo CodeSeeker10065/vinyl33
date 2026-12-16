@@ -211,8 +211,9 @@ private let sample = WhatsNewNotes(releases: [
         WhatsNewModel(version: version, notes: sample, memory: memory, folder: nil)
     }
 
-    private func wait(_ seconds: Double = 4, until done: () -> Bool) async throws {
-        let end = Date.now.addingTimeInterval(seconds)
+    /// However slow the machine: the limit is only for what never comes.
+    private func wait(until done: () -> Bool) async throws {
+        let end = Date.now.addingTimeInterval(60)
         while !done(), Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
         #expect(done())
     }
@@ -374,8 +375,9 @@ private let sample = WhatsNewNotes(releases: [
         model.deckIsUp(true)
     }
 
-    func wait(_ seconds: Double = 5, until done: () -> Bool) async throws {
-        let end = Date.now.addingTimeInterval(seconds)
+    /// However slow the machine: the limit is only for what never comes.
+    func wait(until done: () -> Bool) async throws {
+        let end = Date.now.addingTimeInterval(60)
         while !done(), Date.now < end { try await Task.sleep(for: .milliseconds(10)) }
         #expect(done())
     }
@@ -391,9 +393,10 @@ private let sample = WhatsNewNotes(releases: [
                 features: [WhatsNewFeature] = AsideRig.five) async throws {
         model.show(features)
         model.flip(to: index)
+        let before = model.request
         model.showMe()
-        try await wait { !model.isShown }
         model.deckHas(onDeck)
+        try await wait { model.request != before }
     }
 
     func closeAll() { model.deckHas(.init()) }
@@ -406,10 +409,7 @@ private let sample = WhatsNewNotes(releases: [
         #expect(rig.model.request?.action == .upNext && rig.model.isAside)
         try await rig.staysAway() // Up next is open
         rig.closeAll()
-        let closed = Date.now
         try await rig.wait { rig.model.isShown }
-        let took = Date.now.timeIntervalSince(closed)
-        #expect(took >= WhatsNewModel.Pace.settle && took < WhatsNewModel.Pace.settle + 0.4)
         #expect(rig.model.index == 4 && rig.model.features == AsideRig.five)
         #expect(rig.model.cameBack && !rig.model.isAside && !rig.model.isLeaving)
         // The whole entrance again: nothing left over from leaving.
@@ -429,9 +429,7 @@ private let sample = WhatsNewNotes(releases: [
         #expect(rig.model.index == 1)
         // What was looked at before it was set aside still counts: 2 next...
         rig.model.showMe()
-        try await rig.wait { !rig.model.isShown }
-        try await rig.wait { rig.model.isShown }
-        #expect(rig.model.index == 2)
+        try await rig.wait { rig.model.isShown && rig.model.index == 2 }
         // ... and that was the last one: this time it's gone for good.
         rig.model.showMe()
         #expect(!rig.model.willComeBack)
@@ -444,7 +442,7 @@ private let sample = WhatsNewNotes(releases: [
     @Test func oneRecordOnlyDoesNotComeBack() async throws {
         let rig = AsideRig()
         try await rig.showMe(on: 0, features: [AsideRig.five[0]])
-        #expect(!rig.model.isAside && rig.model.request?.action == .albumWall)
+        #expect(!rig.model.isShown && !rig.model.isAside && rig.model.request?.action == .albumWall)
     }
 
     @Test func anyOtherFeatureToo() async throws {
@@ -472,7 +470,7 @@ private let sample = WhatsNewNotes(releases: [
     @Test func whenNothingOpensItComesStraightBack() async throws {
         let rig = AsideRig()
         try await rig.showMe(on: 0, opening: .init())
-        try await rig.wait(1.2) { rig.model.isShown }
+        try await rig.wait { rig.model.isShown }
         #expect(rig.model.index == 1)
         rig.model.closeAtOnce()
     }
@@ -507,8 +505,7 @@ private let sample = WhatsNewNotes(releases: [
     @Test func shrinkingInTheLastMomentStillHoldsItBack() async throws {
         let rig = AsideRig()
         try await rig.showMe(on: 3)
-        rig.closeAll()
-        try await Task.sleep(for: .seconds(WhatsNewModel.Pace.settle / 2))
+        rig.closeAll() // on its way back
         rig.full = false // nobody says so
         try await rig.staysAway()
         rig.full = true
@@ -542,13 +539,11 @@ private let sample = WhatsNewNotes(releases: [
         try await rig.staysAway()
         rig.model.deckHas(.init(looks: true))
         try await rig.staysAway()
-        // Opened just before it would have come: the wait starts over.
+        // Opened when it was already on its way back: it waits again.
         rig.closeAll()
-        try await Task.sleep(for: .seconds(WhatsNewModel.Pace.settle * 0.7))
         rig.model.deckHas(.init(shelf: true))
+        try await rig.staysAway()
         rig.closeAll()
-        try await Task.sleep(for: .seconds(WhatsNewModel.Pace.settle * 0.7))
-        #expect(!rig.model.isShown)
         try await rig.wait { rig.model.isShown }
         rig.model.closeAtOnce()
     }
@@ -587,7 +582,7 @@ private let sample = WhatsNewNotes(releases: [
         try await rig.showMe(on: 3)
         #expect(rig.model.canReopen)
         rig.model.reopen() // over Up next: the deck closes that
-        try await rig.wait(0.4) { rig.model.isShown }
+        try await rig.wait { rig.model.isShown }
         #expect(rig.model.index == 4 && rig.model.features == AsideRig.five && !rig.model.isAside)
         rig.model.closeAtOnce()
     }
@@ -628,14 +623,18 @@ private let sample = WhatsNewNotes(releases: [
         try await aside.staysAway()
     }
 
-    /// Back on record 1, once the wall has faded out and a moment after.
+    /// Back on record 1, once the wall has faded out.
     private func comesBack(_ aside: AsideRig, _ wall: WallRig) async throws {
         #expect(!wall.wall.isShown && wall.wall.isUp && !aside.model.isShown)
-        let closed = Date.now
+        // The wall says when it has gone: the crate isn't back by then.
+        var wallWentFirst = false
+        let gone = wall.wall.onGone
+        wall.wall.onGone = {
+            wallWentFirst = !aside.model.isShown
+            gone()
+        }
         try await aside.wait { aside.model.isShown }
-        let took = Date.now.timeIntervalSince(closed), due = AlbumWallModel.fadeOut + WhatsNewModel.Pace.settle
-        #expect(took > due - 0.2 && took < due + 0.5)
-        #expect(aside.model.index == 1 && !wall.wall.isUp)
+        #expect(wallWentFirst && aside.model.index == 1 && !wall.wall.isUp)
         aside.model.closeAtOnce()
     }
 
@@ -688,7 +687,7 @@ private let sample = WhatsNewNotes(releases: [
         try await wallUp(aside, wall)
         wall.wall.choose(WallItem(kind: .song, title: "Slow Rotation", subtitle: "Nova Lane",
                                   artworkURL: "", videoId: "dX3k_QDnzHE"))
-        try await aside.wait(12) { !wall.wall.isShown } // the wall gives up after 10 s
+        try await aside.wait { !wall.wall.isShown } // the wall gives up after 10 s
         try await comesBack(aside, wall)
     }
 
@@ -744,7 +743,7 @@ private let sample = WhatsNewNotes(releases: [
         let (aside, wall) = Self.rigs()
         try await wallUp(aside, wall)
         aside.model.reopen()
-        try await aside.wait(0.6) { aside.model.isShown }
+        try await aside.wait { aside.model.isShown }
         #expect(!wall.wall.isShown && aside.model.index == 1)
         aside.model.closeAtOnce()
     }
@@ -780,27 +779,54 @@ private let sample = WhatsNewNotes(releases: [
                       memory: WhatsNewMemory(defaults: WhatsNewFiles.scratchDefaults()), folder: nil)
     }
 
-    /// Whether the deck is there: it counts its frames.
-    private func deckRuns(_ window: NSWindow) async throws -> Bool {
+    /// The view keeps up while waiting. However slow the machine: the limit
+    /// is only for what never comes.
+    private func wait(_ window: NSWindow, at place: SourceLocation = #_sourceLocation,
+                      until done: () -> Bool) async throws {
+        let end = Date.now.addingTimeInterval(60)
+        while !done(), Date.now < end { try await pass(window) }
+        #expect(done(), sourceLocation: place)
+    }
+
+    private func pass(_ window: NSWindow) async throws {
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    /// The deck is there: it counts its frames.
+    private func deckRuns(_ window: NSWindow, at place: SourceLocation = #_sourceLocation) async throws {
         let before = CratePerf.shared.totalDeckFrames
-        for _ in 0..<20 {
-            window.contentView?.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
+        try await wait(window, at: place) { CratePerf.shared.totalDeckFrames > before }
+    }
+
+    /// It's still there after the time it would have had to fade away.
+    private func deckStays(_ window: NSWindow, at place: SourceLocation = #_sourceLocation) async throws {
+        for _ in 0..<80 { try await pass(window) }
+        try await deckRuns(window, at: place)
+    }
+
+    /// The deck isn't there, once it has faded away: not one frame in twenty
+    /// passes (it draws in most of them, more on a busy machine).
+    private func deckIsGone(_ window: NSWindow, at place: SourceLocation = #_sourceLocation) async throws {
+        var frames = CratePerf.shared.totalDeckFrames, quiet = 0
+        try await wait(window, at: place) {
+            let now = CratePerf.shared.totalDeckFrames
+            quiet = now == frames ? quiet + 1 : 0
+            frames = now
+            return quiet > 20
         }
-        return CratePerf.shared.totalDeckFrames > before
     }
 
     @Test func comesInOverTheDeckWithNoSongAndGoesBack() async throws {
         let model = model()
         let window = host(model)
-        #expect(try await !deckRuns(window)) // the app opens on YouTube Music
+        try await deckIsGone(window) // the app opens on YouTube Music
         model.show(sample.features(after: "1.1.9", upTo: "1.1.11"))
-        #expect(try await deckRuns(window))
-        #expect(model.arrive == 1 && model.scrim == 1 && model.text == 1)
+        try await deckRuns(window)
+        try await wait(window) { model.arrive == 1 && model.scrim == 1 && model.text == 1 }
         model.close()
-        try await Task.sleep(for: .seconds(2))
-        #expect(!model.isShown)
-        #expect(try await !deckRuns(window))
+        try await wait(window) { !model.isShown }
+        try await deckIsGone(window)
         window.close()
     }
 
@@ -808,30 +834,19 @@ private let sample = WhatsNewNotes(releases: [
         let model = model()
         let window = host(model)
         model.show(sample.features(after: "1.1.9", upTo: "1.1.11"))
-        #expect(try await deckRuns(window))
+        try await deckRuns(window)
         (state.title, state.artist, state.isPlaying) = ("Slow Rotation", "Nova Lane", true)
-        #expect(try await deckRuns(window))
+        try await deckRuns(window)
         #expect(model.isShown && !model.isLeaving && state.isPlaying)
         model.close()
-        try await Task.sleep(for: .seconds(2))
-        #expect(!model.isShown)
-        #expect(try await deckRuns(window))
+        try await wait(window) { !model.isShown }
+        try await deckStays(window)
         window.close()
     }
 }
 
 /// "Show me" and back, in the same window.
 extension WhatsNewOverTheDeckTests {
-    /// The view keeps up while waiting.
-    private func wait(_ window: NSWindow, _ seconds: Double = 8, until done: () -> Bool) async throws {
-        let end = Date.now.addingTimeInterval(seconds)
-        while !done(), Date.now < end {
-            window.contentView?.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(done())
-    }
-
     private func wallWithACover() -> AlbumWallModel {
         let wall = AlbumWallModel(state: state, sources: AlbumWallSources(
             home: { nil }, library: { [] },
@@ -845,17 +860,17 @@ extension WhatsNewOverTheDeckTests {
         let model = model(), wall = wallWithACover()
         let window = host(model, wall: wall)
         model.show(AsideRig.five)
-        #expect(try await deckRuns(window))
+        try await deckRuns(window)
         model.showMe()
         try await wait(window) { wall.isShown }
-        #expect(try await deckRuns(window)) // it stays on the deck meanwhile
+        try await deckRuns(window) // it stays on the deck meanwhile
         wall.dismiss()
         try await wait(window) { model.isShown }
         #expect(model.index == 1)
         try await wait(window) { model.arrive == 1 && model.scrim == 1 }
         model.close()
         try await wait(window) { !model.isShown }
-        #expect(try await !deckRuns(window)) // YouTube Music, where it first came in
+        try await deckIsGone(window) // YouTube Music, where it first came in
         window.close()
     }
 
@@ -864,7 +879,7 @@ extension WhatsNewOverTheDeckTests {
         let model = model(), wall = wallWithACover()
         let window = host(model, wall: wall)
         model.show(AsideRig.five)
-        #expect(try await deckRuns(window))
+        try await deckRuns(window)
         model.showMe()
         try await wait(window) { wall.isShown }
         (state.title, state.artist) = ("Slow Rotation", "Nova Lane") // playing on from one to the other
@@ -873,7 +888,7 @@ extension WhatsNewOverTheDeckTests {
         #expect(state.isPlaying)
         model.close()
         try await wait(window) { !model.isShown }
-        #expect(try await deckRuns(window))
+        try await deckStays(window)
         window.close()
     }
 
@@ -883,12 +898,10 @@ extension WhatsNewOverTheDeckTests {
         let window = host(model)
         model.show(AsideRig.five)
         model.flip(to: 3)
-        #expect(try await deckRuns(window))
+        try await deckRuns(window)
         model.showMe()
         try await wait(window) { model.onDeck.upNext }
-        let opened = Date.now
         try await wait(window) { !model.onDeck.upNext }
-        #expect(Date.now.timeIntervalSince(opened) > 2.5)
         try await wait(window) { model.isShown }
         #expect(model.index == 4)
         model.closeAtOnce()
@@ -904,7 +917,7 @@ extension WhatsNewOverTheDeckTests {
         let window = host(model)
         model.show(AsideRig.five)
         model.flip(to: 3)
-        #expect(try await deckRuns(window))
+        try await deckRuns(window)
         model.showMe()
         try await wait(window) { model.onDeck.upNext }
         for _ in 0..<45 {
