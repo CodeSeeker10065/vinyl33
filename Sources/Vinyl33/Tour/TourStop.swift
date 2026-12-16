@@ -4,14 +4,16 @@ import Foundation
 /// The welcome tour's stops, in order: one real control each, then the
 /// album wall.
 enum TourStop: Int, CaseIterable, Sendable {
-    case cover, like, upNext, keep, looks, sizes, wall
+    case cover, like, lyrics, upNext, keep, shelf, looks, sizes, wall
 
     var title: String {
         switch self {
         case .cover: "Turn the sleeve over"
         case .like: "Like a song"
+        case .lyrics: "Read the lyrics"
         case .upNext: "See what's coming"
         case .keep: "Keep a favourite"
+        case .shelf: "Open your shelf"
         case .looks: "Colour your vinyl"
         case .sizes: "Pick your size"
         case .wall: "And one hidden thing"
@@ -23,8 +25,10 @@ enum TourStop: Int, CaseIterable, Sendable {
         switch self {
         case .cover: "Click the cover to flip it. The back lists every song on the album, and you can click one to play it."
         case .like: "Rest the pointer on the cover and a heart appears. Click it, or press `⌘L`."
+        case .lyrics: "**Lyrics** take the sleeve's place. Turn on SYNC there and the words can follow the song."
         case .upNext: "**Up next** opens a crate of records to flip through. SHUFFLE and REPEAT stand at the back."
-        case .keep: "This puts the record on your own shelf. The button with the books opens the shelf."
+        case .keep: "This puts the song that's playing on your own shelf. The arrow beside it can keep the whole album."
+        case .shelf: "Everything you've kept stands here. Pull a record out to play it, or switch to your YouTube Music library."
         case .looks: "17 pressings, picked to match each cover. Choose the ones you like here."
         case .sizes: "A full deck, a mini player, a pill, or tucked into the notch. `⌘1` to `⌘4` switch too."
         case .wall: "Stop the music for a minute and your covers drift in like this. Press `⇧⌘W` to see it any time."
@@ -41,7 +45,7 @@ enum TourStop: Int, CaseIterable, Sendable {
     var side: TourNotePlace.Side {
         switch self {
         case .cover, .like: .right
-        case .upNext, .keep: .above
+        case .lyrics, .upNext, .keep, .shelf: .above
         case .looks, .sizes: .below
         case .wall: .right
         }

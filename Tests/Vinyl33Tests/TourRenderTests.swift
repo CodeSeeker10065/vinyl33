@@ -46,7 +46,7 @@ struct TourRenderTests {
         try await rig.play()
         rig.tour.begin()
         #expect(try await rig.wait { rig.tour.stop != nil })
-        for _ in 0..<7 {
+        for _ in TourStop.allCases {
             let stop = try #require(rig.tour.stop)
             try await rig.settle(stop == .wall ? 2.6 : 1.2)
             let png = try #require(await rig.camera()?.png())

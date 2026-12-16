@@ -989,6 +989,7 @@ private struct BottomBar: View {
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
+                .tourStop(.lyrics, .capsule)
                 .help(showLyrics ? "Hide lyrics (show the album sleeve)"
                                  : "Show lyrics in place of the album sleeve")
                 pillToggle("Up next", symbol: "square.stack.3d.down.forward.fill",

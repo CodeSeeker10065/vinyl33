@@ -213,13 +213,14 @@ import WebKit
 
     // MARK: Its stops
 
-    @Test func allSevenInOrderThenTheDeckAgain() async throws {
+    @Test func allOfThemInOrderThenTheDeckAgain() async throws {
         let rig = TourRig(still: true)
         _ = try await touring(rig)
         let before = (rig.state.isPlaying, rig.state.title, rig.state.position)
+        #expect(TourStop.allCases == [.cover, .like, .lyrics, .upNext, .keep, .shelf, .looks, .sizes, .wall])
         for stop in TourStop.allCases {
             #expect(rig.tour.stop == stop)
-            #expect(rig.tour.count == (stop.rawValue + 1, 7))
+            #expect(rig.tour.count == (stop.rawValue + 1, 9))
             #expect(rig.tour.isLast == (stop == .wall))
             #expect(LikeHeartDebug.shared.isPointedOut == (stop == .like))
             if stop == .wall {
@@ -240,26 +241,26 @@ import WebKit
     @Test func signedOutSkipsTheHeart() async throws {
         let rig = TourRig(still: true, like: .unavailable)
         _ = try await touring(rig)
-        #expect(rig.tour.stops == [.cover, .upNext, .keep, .looks, .sizes, .wall])
+        #expect(rig.tour.stops == [.cover, .lyrics, .upNext, .keep, .shelf, .looks, .sizes, .wall])
         rig.tour.next()
-        #expect(rig.tour.stop == .upNext && rig.tour.count == (2, 6))
+        #expect(rig.tour.stop == .lyrics && rig.tour.count == (2, 8))
         rig.tour.back()
         #expect(rig.tour.stop == .cover)
         // Signed in meanwhile: it's one of them again.
         rig.state.likeStatus = .indifferent
-        #expect(try await rig.wait { rig.tour.count == (1, 7) })
+        #expect(try await rig.wait { rig.tour.count == (1, 9) })
         rig.tour.next()
         #expect(rig.tour.stop == .like)
         // And out again, on it: on to the next.
         rig.state.likeStatus = .unavailable
-        #expect(try await rig.wait { rig.tour.stop == .upNext })
+        #expect(try await rig.wait { rig.tour.stop == .lyrics })
         rig.tour.closeAtOnce()
     }
 
     @Test func tooFewCoversSkipsTheWall() async throws {
         let rig = TourRig(covers: 3, still: true)
         _ = try await touring(rig)
-        #expect(rig.tour.count == (1, 6))
+        #expect(rig.tour.count == (1, 8))
         while rig.tour.isOn, !rig.tour.isLast { rig.tour.next() }
         #expect(rig.tour.stop == .sizes)
         rig.tour.next()
@@ -272,8 +273,25 @@ import WebKit
         rig.tour.corner(0, of: .looks, shape: .capsule, at: CGPoint(x: 1270, y: 40))
         rig.tour.corner(1, of: .looks, shape: .capsule, at: CGPoint(x: 1306, y: 40))
         rig.tour.corner(2, of: .looks, shape: .capsule, at: CGPoint(x: 1270, y: 76))
-        #expect(try await rig.wait { rig.tour.count == (1, 6) })
+        #expect(try await rig.wait { rig.tour.count == (1, 8) })
         #expect(!rig.tour.stops.contains(.looks))
+        rig.tour.closeAtOnce()
+    }
+
+    /// The bar's own pills too, and one of them going while it's lit.
+    @Test func lyricsAndTheShelfAreSkippedWhenTheyreNotThere() async throws {
+        let rig = TourRig(still: true)
+        _ = try await touring(rig)
+        rig.tour.gone(.lyrics)
+        #expect(try await rig.wait { rig.tour.count == (1, 8) })
+        rig.tour.next()
+        rig.tour.next()
+        #expect(rig.tour.stop == .upNext && rig.tour.count == (3, 8))
+        rig.tour.next()
+        rig.tour.next()
+        #expect(rig.tour.stop == .shelf && rig.tour.count == (5, 8))
+        rig.tour.gone(.shelf)
+        #expect(try await rig.wait { rig.tour.stop == .looks && rig.tour.count == (5, 7) })
         rig.tour.closeAtOnce()
     }
 
@@ -295,7 +313,7 @@ import WebKit
         _ = try await touring(rig)
         let tour = rig.tour
         #expect(tour.press(36) && tour.stop == .like)   // return
-        #expect(tour.press(124) && tour.stop == .upNext) // →
+        #expect(tour.press(124) && tour.stop == .lyrics) // →
         #expect(tour.press(123) && tour.stop == .like)  // ←
         #expect(tour.press(124, isRepeat: true) && tour.stop == .like) // held down: one step
         #expect(!tour.press(37, modifiers: .command))   // ⌘L goes to its menu
@@ -359,11 +377,12 @@ import WebKit
         }
     }
 
-    @Test(arguments: [CGSize(width: 900, height: 580), CGSize(width: 1512, height: 945), CGSize(width: 1000, height: 1200)])
+    @Test(arguments: [CGSize(width: 900, height: 580), CGSize(width: 1280, height: 720), CGSize(width: 1512, height: 945),
+                      CGSize(width: 1000, height: 1200), CGSize(width: 2560, height: 1440)])
     func noteAndLightAtEverySize(size: CGSize) async throws {
         let rig = TourRig(size: size, still: true)
         let view = try await touring(rig)
-        #expect(rig.tour.count.of == 7)
+        #expect(rig.tour.count.of == 9)
         while rig.tour.isOn {
             try await noteUp(rig)
             try check(rig, view)
@@ -382,6 +401,28 @@ import WebKit
             #expect(rig.tour.stop == .cover)
             try check(rig, view)
         }
+        rig.tour.closeAtOnce()
+    }
+
+    /// The bar's pills shift, and the shelf's gains its label, with the width.
+    @Test func thePillsAtEveryWidth() async throws {
+        let rig = TourRig(size: CGSize(width: 900, height: 580), still: true)
+        let view = try await touring(rig)
+        var shelves: Set<Int> = []
+        for stop in [TourStop.lyrics, .upNext, .keep, .shelf] {
+            while rig.tour.isOn, rig.tour.stop != stop { rig.tour.next() }
+            try await noteUp(rig)
+            for width in stride(from: 900.0, through: 2500, by: 200) {
+                let size = CGSize(width: width, height: max(580, (width * 0.6).rounded()))
+                rig.resize(to: size)
+                #expect(try await rig.wait { rig.tour.size == size })
+                try await rig.settle(0.15)
+                #expect(rig.tour.stop == stop)
+                try check(rig, view)
+                if stop == .shelf { shelves.insert(Int(rig.tour.spot?.size.width ?? 0)) }
+            }
+        }
+        #expect(shelves.count == 2, "\(shelves)") // with its label and without
         rig.tour.closeAtOnce()
     }
 
