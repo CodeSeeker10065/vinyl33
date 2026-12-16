@@ -17,6 +17,8 @@ struct ShelfView: View {
     let onClose: () -> Void
 
     @State private var model: ShelfModel
+    /// Where "Send to a Friend" takes a mixtape.
+    @Environment(GiftPost.self) private var gifts: GiftPost?
     private var store: ShelfStore { ShelfStore.shared }
 
     init(commands: PlayerController, initialPull: String? = nil, onClose: @escaping () -> Void) {
@@ -74,6 +76,7 @@ struct ShelfView: View {
         }
         .onAppear {
             if store.source == .library { commands.syncLibrary() }
+            model.isCovered = { [gifts] in gifts?.isShown == true }
             model.installMonitor()
             ShelfFlight.shared.shelfOpen = true
         }
@@ -236,7 +239,7 @@ struct ShelfView: View {
                 identity: TakenOff(progress: 1, slot: model.pullSlot, center: center, side: side)))
             .zIndex(12)
 
-        details(record)
+        details(record, in: size)
             .frame(width: detailsWidth, alignment: .leading)
             .position(x: left + side * (1 + RecordFace.vinylSlide) + 44 + detailsWidth / 2,
                       y: center.y)
@@ -244,7 +247,7 @@ struct ShelfView: View {
             .zIndex(11)
     }
 
-    private func details(_ record: ShelfRecord) -> some View {
+    private func details(_ record: ShelfRecord, in size: CGSize) -> some View {
         let library = record.fromLibrary == true
         return VStack(alignment: .leading, spacing: 8) {
             Text((library ? "IN YOUR YOUTUBE MUSIC LIBRARY" : "ON YOUR SHELF")
@@ -263,6 +266,7 @@ struct ShelfView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(2)
             }
+            if let gift = record.gift { written(gift) }
             Text(([record.tracks == nil && library ? "Album" : record.countLabel ?? "Song"]
                   + (library ? [] : ["added " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year())]))
                     .joined(separator: " · "))
@@ -271,7 +275,7 @@ struct ShelfView: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.45))
             if let tracks = record.tracks, !tracks.isEmpty {
-                tracklist(tracks)
+                tracklist(tracks, rows: rows(record, in: size))
             } else if library {
                 HStack(spacing: 8) {
                     if model.tracksFailed {
@@ -309,21 +313,51 @@ struct ShelfView: View {
                 .disabled(kept || record.tracks == nil)
                 .padding(.top, 2)
             } else {
-                Button { model.takeOff() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "minus.circle").font(.system(size: 10, weight: .semibold))
-                        Text("Take off shelf").font(.system(size: 11.5, weight: .semibold))
+                HStack(spacing: 14) {
+                    if record.kind == .mixtape { SendToFriend { gifts?.press(record) } }
+                    Button { model.takeOff() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "minus.circle").font(.system(size: 10, weight: .semibold))
+                            Text("Take off shelf").font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.white.opacity(0.6))
                     }
-                    .foregroundStyle(.white.opacity(0.6))
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
                 .padding(.top, 2)
             }
         }
     }
 
+    /// What a friend wrote on it.
+    private func written(_ gift: GiftCard) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !gift.from.isEmpty || !gift.to.isEmpty {
+                Text([gift.to.isEmpty ? "Pressed" : "Pressed for \(gift.to)", gift.from.isEmpty ? "" : "by \(gift.from)"]
+                    .filter { !$0.isEmpty }.joined(separator: " "))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+            }
+            if !gift.note.isEmpty {
+                Text(gift.note)
+                    .font(Handwriting.font(15))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+    }
+
+    /// How many show at once: fewer under a friend's note, and where the
+    /// mixtape's extra button would push the rest out of a small window.
+    private func rows(_ record: ShelfRecord, in size: CGSize) -> Int {
+        guard record.kind == .mixtape else { return 9 }
+        return (record.gift == nil ? 9 : 6) - (size.height < 560 ? 3 : 0)
+    }
+
     /// An album's or mixtape's songs; click one to play from there.
-    private func tracklist(_ tracks: [ShelfTrack]) -> some View {
+    private func tracklist(_ tracks: [ShelfTrack], rows: Int) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
@@ -334,7 +368,7 @@ struct ShelfView: View {
                 }
             }
         }
-        .frame(height: min(CGFloat(tracks.count) * 24, 9 * 24))
+        .frame(height: CGFloat(min(tracks.count, rows)) * 24)
         .padding(.vertical, 2)
     }
 
@@ -592,6 +626,8 @@ final class ShelfModel {
     @ObservationIgnored private let commands: PlayerController
     @ObservationIgnored private let onClose: () -> Void
     @ObservationIgnored private var monitor: Any?
+    /// A mixtape is being pressed over the shelf: the keys are for that.
+    @ObservationIgnored var isCovered: () -> Bool = { false }
     @ObservationIgnored private var pullTask: Task<Void, Never>?
 
     init(commands: PlayerController, initialPull: String?, onClose: @escaping () -> Void) {
@@ -726,7 +762,7 @@ final class ShelfModel {
     /// True when the shelf used the event.
     private func handle(_ event: NSEvent) -> Bool {
         // Only the deck's own window (the small modes are panels).
-        guard let window = event.window, window.isVisible, !(window is NSPanel) else {
+        guard let window = event.window, window.isVisible, !(window is NSPanel), !isCovered() else {
             return false
         }
         switch event.type {
@@ -943,7 +979,7 @@ private struct SpineView: View {
     private func lettering(ink: Color, fontSize: CGFloat, width: CGFloat, height: CGFloat) -> some View {
         HStack(spacing: fontSize * 0.8) {
             Text(record.title)
-                .font(record.kind == .mixtape
+                .font(record.gift != nil ? Handwriting.font(fontSize * 1.1) : record.kind == .mixtape
                       ? .system(size: fontSize, weight: .semibold).italic()
                       : .system(size: fontSize, weight: .bold))
                 .lineLimit(1)
@@ -967,7 +1003,7 @@ private struct SpineView: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(ink)
+        .foregroundStyle(record.gift == nil ? ink : Handwriting.ink)
         .padding(.horizontal, 12)
         .frame(width: height, height: width)
         .rotationEffect(.degrees(90))
@@ -976,6 +1012,7 @@ private struct SpineView: View {
 
     /// The small print down the spine: the artist; a mixtape says so.
     private var spineByline: String {
+        if let from = record.gift?.from, !from.isEmpty { return "FROM " + from.uppercased() }
         if record.kind == .mixtape { return "MIXTAPE · \(record.tracks?.count ?? 0)" }
         return record.artist.uppercased()
     }
@@ -1074,14 +1111,30 @@ private struct PulledRecord: View {
     var body: some View {
         let item = record.record
         return ZStack {
-            VinylDisc(item: item, diameter: size * 0.96)
+            if record.gift != nil { WhiteSleeveInside(size: size) }
+            Group {
+                if let gift = record.gift {
+                    RecordDiscFace(title: "", artist: "", diameter: size * 0.96, written: gift)
+                } else {
+                    VinylDisc(item: item, diameter: size * 0.96)
+                }
+            }
             .shadow(color: .black.opacity(0.5), radius: 10, x: 4, y: 6)
             .offset(x: vinylOut ? size * RecordFace.vinylSlide : 0)
             .animation(.spring(response: 0.6, dampingFraction: 0.8), value: vinylOut)
-            SleeveFront(item: item, size: size)
+            front(item)
                 .shadow(color: .black.opacity(0.55), radius: 22, x: -4, y: 14)
         }
         .frame(width: size, height: size)
+    }
+
+    @ViewBuilder
+    private func front(_ item: QueueItem) -> some View {
+        if let gift = record.gift {
+            WhiteSleeve(card: gift, size: size, inside: false)
+        } else {
+            SleeveFront(item: item, size: size)
+        }
     }
 }
 
@@ -1194,7 +1247,13 @@ private struct TippedSleeve: View {
     let opensRight: Bool
 
     var body: some View {
-        SleeveFront(item: record.record, size: side)
+        Group {
+            if let gift = record.gift {
+                WhiteSleeve(card: gift, size: side)
+            } else {
+                SleeveFront(item: record.record, size: side)
+            }
+        }
             .overlay(
                 LinearGradient(colors: [.black.opacity(0.4), .clear],
                                startPoint: opensRight ? .leading : .trailing,
@@ -1328,5 +1387,27 @@ private struct ShelfPill: View {
             .background(Capsule().fill(primary ? .white.opacity(0.9) : .white.opacity(0.10)))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// "Send to a Friend": the shelf's pill, with the mailer's own stamp on it.
+private struct SendToFriend: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                PostageStamp(width: 17).rotationEffect(.degrees(-5))
+                Text("Send to a Friend").font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.leading, 11)
+            .padding(.trailing, 14)
+            .frame(height: 32)
+            .background(Capsule().fill(.white.opacity(0.10)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
     }
 }

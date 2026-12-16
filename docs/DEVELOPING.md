@@ -38,6 +38,8 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # the welcome tour, offscreen (every stop, three window sizes): VINYL33_TOUR_RENDER=<folder> swift test --filter TourRender
 #   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
 #   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
+# a mixtape going to a friend, offscreen (pressing it, the mailer, the opening frame by frame, playing, on the shelf):
+#   VINYL33_GIFT_RENDER=<folder> swift test --filter GiftRender
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
@@ -54,12 +56,30 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 - The update slip shows a release note's `- **Title**: what it does.` bullets, each with its first
   sentence only: put what matters there, in under 100 characters.
 - Every push and pull request to `main` is built and tested on GitHub
-  Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`).
+  Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`, and the web page's tests with Node).
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
 - Inspired by the wonderful [MD Vinyl](https://apps.apple.com/app/id1606306441)
   (iOS/macOS) — go buy it if you want the real skeuomorphic deal on Apple
   Music.
+
+## A record for a friend (links and the web page)
+
+- `Sources/Vinyl33/Gift/GiftLink.swift` describes the link's format and makes and reads it;
+  `site/gift/link.js` reads it on the web page. Change both together. They're tested with the same
+  links, `Tests/Vinyl33Tests/Fixtures/gift_links.json` (good ones with what's in them, and bad
+  ones): `swift test --filter GiftLink` and `node --test Tests/site/*.test.mjs`. A format older
+  apps can't read needs a new version number at its start; they then ask to be updated.
+- An incoming link is never trusted: its size is capped before and after unpacking, video IDs must
+  be exactly YouTube's shape, and text is trimmed and only ever shown as text.
+- The page's address is one constant, `GiftLink.page` (also in the `og:` tags of
+  `site/gift/index.html`). The app answers `vinyl33://gift#…` too (`CFBundleURLTypes` in
+  `Resources/Info.plist`), which is what the page's **Open in Vinyl 33⅓** opens.
+- `site/` is plain static files. See it with `python3 -m http.server -d site`, then open
+  `http://localhost:8000/gift/#<data>`. `.github/workflows/pages.yml` puts it on GitHub Pages from
+  `main`, once Pages is turned on (Settings → Pages → Source: **GitHub Actions**); until then it
+  does nothing, and the links the app makes have no page to open.
+- `site/gift/preview.jpg`, the picture chat apps show, is `scripts/gift-preview.html` at 1200 × 630.
 
 ## Credits
 

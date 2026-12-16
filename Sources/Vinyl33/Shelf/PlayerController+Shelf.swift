@@ -12,11 +12,17 @@ struct MixtapeRun {
     /// The song's last known spot, to tell its ending from a skip.
     var lastPosition: TimeInterval = 0
     var lastDuration: TimeInterval = 0
+    /// What a friend wrote on it.
+    var written: GiftCard? = nil
+    var startedAt = Date.now
 
     var current: ShelfTrack { tracks[index] }
 }
 
 extension PlayerController {
+    /// A song has come on by now, if it ever will.
+    static let longestStart: TimeInterval = 30
+
     /// Play a record from the shelf. A song: its exact video, or (saved
     /// without one) the search result, which the shelf then keeps. An
     /// album: from `track` on, through YTM's own album list. A mixtape:
@@ -60,8 +66,16 @@ extension PlayerController {
 
     private func startMixtape(_ record: ShelfRecord, at index: Int) {
         guard let tracks = record.tracks, tracks.indices.contains(index) else { return }
-        mixtape = MixtapeRun(recordId: record.id, tracks: tracks, index: index)
+        mixtape = MixtapeRun(recordId: record.id, tracks: tracks, index: index, written: record.gift)
         playMixtapeSong()
+    }
+
+    /// The white label goes on with a friend's record and comes off when
+    /// something else is put on.
+    func keepWritten(after was: MixtapeRun?) {
+        let written = mixtape.map(\.written) ?? (lastSong == nil ? nil : was?.written ?? state.written)
+        if state.written != written { state.written = written }
+        if mixtape != nil { lastSong = nil }
     }
 
     private func playMixtapeSong() {
@@ -76,11 +90,15 @@ extension PlayerController {
         guard var run = mixtape else { return false }
         let index = run.index + step
         guard run.tracks.indices.contains(index) else {
-            if step > 0 { mixtape = nil } // past the end: YTM carries on as usual
+            if step > 0 { // past the end: YTM carries on as usual
+                lastSong = run.written == nil ? nil : run.current
+                mixtape = nil
+            }
             return step > 0 ? false : true
         }
         run.index = index
         run.starting = true
+        run.startedAt = .now
         run.lastPosition = 0
         mixtape = run
         playMixtapeSong()
@@ -90,14 +108,27 @@ extension PlayerController {
     /// Called on every poll: keeps a mixtape going, or lets it go when the
     /// listener has put something else on.
     func followMixtape() {
+        func isOn(_ song: ShelfTrack) -> Bool {
+            state.videoId.map { $0 == song.videoId } ?? false
+                || ShelfRecord.sameSong(state.title, state.artist, song.title, song.artist)
+        }
+        if let lastSong, state.hasTrack, !isOn(lastSong) {
+            self.lastSong = nil
+            keepWritten(after: nil)
+        }
         guard var run = mixtape, state.hasTrack else { return }
         let song = run.current
-        let isOurs = state.videoId.map { $0 == song.videoId } ?? false
-            || ShelfRecord.sameSong(state.title, state.artist, song.title, song.artist)
+        let isOurs = isOn(song)
         if run.starting {
             // Waiting for our song to come on (the search for one saved
             // without its video can take a few seconds).
             if isOurs { run.starting = false }
+            // (A friend's song that can't be played here: the label mustn't
+            // stay on somebody else's for good.)
+            if !isOurs, run.written != nil, state.isPlaying, Date.now.timeIntervalSince(run.startedAt) > Self.longestStart {
+                mixtape = nil
+                return
+            }
             run.lastPosition = 0
             mixtape = run
             return

@@ -1,0 +1,110 @@
+import AppKit
+import Observation
+
+/// A mixtape on its way to a friend: what's being written on it, which of
+/// its songs can go, and the link once it's pressed.
+@MainActor
+@Observable
+final class GiftPress {
+    let record: ShelfRecord
+
+    var label: String { didSet { written(\.label, oldValue, Gift.Room.label) } }
+    var to = "" { didSet { written(\.to, oldValue, Gift.Room.name) } }
+    var from: String { didSet { written(\.from, oldValue, Gift.Room.name) } }
+    var note = "" { didSet { written(\.note, oldValue, Gift.Room.note) } }
+
+    /// The mixtape's first songs (as many as a record takes), with the
+    /// videos found for those saved without one.
+    private(set) var tracks: [ShelfTrack]
+    /// Still looking for some of them.
+    private(set) var isLooking = false
+    /// The link is on the clipboard, as everything's written now.
+    private(set) var isCopied = false
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let pasteboard: NSPasteboard
+    static let fromKey = "giftFrom"
+
+    init(_ record: ShelfRecord, defaults: UserDefaults = .standard, pasteboard: NSPasteboard = .general) {
+        self.record = record
+        self.defaults = defaults
+        self.pasteboard = pasteboard
+        label = Gift.tidy(record.title, Gift.Room.label)
+        from = Gift.tidy(defaults.string(forKey: Self.fromKey) ?? "", Gift.Room.name)
+        tracks = Array((record.tracks ?? []).prefix(Gift.maxSongs))
+        measure()
+    }
+
+    // MARK: What's written
+
+    var card: GiftCard { GiftCard(label: label, to: to, from: from, note: note) }
+
+    private func written(_ field: ReferenceWritableKeyPath<GiftPress, String>, _ before: String, _ room: Int) {
+        let text = self[keyPath: field]
+        guard text != before else { return }
+        if text.unicodeScalars.count > room {
+            self[keyPath: field] = Gift.cut(text, room)
+            return // (set again: it comes back through here)
+        }
+        isCopied = false
+        measure()
+    }
+
+    // MARK: The songs
+
+    /// What goes: the songs with a known video, as many as the link can carry.
+    private(set) var gift = Gift(card: GiftCard(label: "", to: "", from: "", note: ""), songs: [])
+    /// Songs of the mixtape's first `maxSongs` that can't be sent.
+    private(set) var notFound = 0
+
+    private func measure() {
+        let songs = tracks.map { GiftSong(videoId: $0.videoId ?? "", title: $0.title, artist: $0.artist) }
+        let all = Gift(card: card, songs: songs).tidied()
+        notFound = tracks.count - all.songs.count
+        gift = GiftLink.fitted(all)
+    }
+
+    var canPress: Bool { !gift.songs.isEmpty && !isLooking }
+
+    /// Looks up the songs saved without their video, as playing them would.
+    func findMissing(_ find: @escaping @Sendable (_ title: String, _ artist: String) async -> String?) async {
+        let missing = tracks.enumerated().filter { !Gift.isVideoId($0.element.videoId ?? "") }
+        guard !missing.isEmpty else { return }
+        isLooking = true
+        var found: [Int: String] = [:]
+        await withTaskGroup(of: (Int, String?).self) { group in
+            for (index, track) in missing {
+                group.addTask { (index, await find(track.title, track.artist)) }
+            }
+            for await (index, id) in group { found[index] = id }
+        }
+        for (index, id) in found { tracks[index].videoId = id }
+        isLooking = false
+        measure()
+    }
+
+    /// How many songs go, plainly.
+    var told: String {
+        let all = record.tracks?.count ?? 0, going = gift.songs.count
+        if isLooking { return "Finding its songs on YouTube Music…" }
+        if going == 0 { return "None of its songs could be found on YouTube Music, so there's nothing to press." }
+        if going == all { return all == 1 ? "Its one song goes with it" : "All \(all) songs go with it" }
+        var parts: [String] = []
+        if going + notFound < all {
+            parts.append("Only the first \(going + notFound) of its \(all) songs fit in a link.")
+        }
+        if notFound > 0 {
+            parts.append("\(notFound) \(parts.isEmpty ? "of its \(all) songs" : "of those") couldn't be found on YouTube Music, so \(going) go\(going == 1 ? "es" : "").")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    // MARK: Pressing it
+
+    func press() {
+        guard canPress else { return }
+        pasteboard.clearContents()
+        isCopied = pasteboard.setString(GiftLink.link(for: gift), forType: .string)
+        defaults.set(gift.card.from, forKey: Self.fromKey)
+    }
+}

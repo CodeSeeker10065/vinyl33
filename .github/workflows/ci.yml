@@ -19,3 +19,6 @@ jobs:
       - name: Test
         # One at a time: some count the deck frames drawn in the whole process.
         run: swift test --no-parallel
+      - name: Test the web page
+        # It reads a friend's record from its link just as the app does.
+        run: node --test Tests/site/*.test.mjs

@@ -60,6 +60,8 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     /// Saved in the listener's YouTube Music library (shown on the shelf's
     /// library side), not kept on this Mac.
     var fromLibrary: Bool? = nil
+    /// A mixtape pressed for the listener by a friend: what's written on it.
+    var gift: GiftCard? = nil
 
     var isSong: Bool { (kind ?? .song) == .song }
 

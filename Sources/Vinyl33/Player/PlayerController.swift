@@ -11,7 +11,12 @@ final class PlayerController {
     /// The command in flight (a newer one cancels it); also used by +Wall.
     var commandTask: Task<Void, Never>?
     /// A mixtape from the shelf playing in its own order (see +Shelf).
-    var mixtape: MixtapeRun?
+    var mixtape: MixtapeRun? {
+        didSet { keepWritten(after: oldValue) }
+    }
+    /// A friend's record has played its last song: its label stays on while
+    /// that song does.
+    var lastSong: ShelfTrack?
     private var lyricsTask: Task<Void, Never>?
     private var lyricsCache: [String: (text: String, source: String, lines: [LyricLine])] = [:]
     /// Who is showing lyrics right now: the deck's panel, the mini player's

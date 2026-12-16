@@ -15,6 +15,10 @@ final class TourRig {
     let tour: WelcomeTour
     let whatsNew: WhatsNewModel
     let updates: UpdateChecker
+    /// Records for friends, on a shelf of its own (in no file).
+    let gifts: GiftPost
+    let shelf = ShelfStore(folder: nil, checksAlbums: false)
+    let controller: PlayerController
     let memory = WelcomeTourMemory(defaults: WhatsNewFiles.scratchDefaults())
     let window: NSWindow
     let hosting: CountingHostingView<AnyView>
@@ -44,10 +48,11 @@ final class TourRig {
         }
         let history = HistoryStore()
         let web = WKWebView(frame: .zero)
-        let controller = PlayerController(state: state, bridge: WebBridge(webView: web), history: history)
+        gifts = GiftPost(store: shelf)
+        controller = PlayerController(state: state, bridge: WebBridge(webView: web), history: history)
         hosting = CountingHostingView(rootView: AnyView(RootView(
             state: state, history: history, commands: controller, webView: web, wall: wall, whatsNew: whatsNew,
-            tour: tour, updates: updates, onChangeMode: { _ in })))
+            tour: tour, gifts: gifts, updates: updates, onChangeMode: { _ in })))
         hosting.frame = CGRect(origin: .zero, size: size)
         window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
@@ -55,13 +60,15 @@ final class TourRig {
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = hosting // never ordered front: it stays invisible
 
-        wall.isFullWindow = { [unowned self] in isFull }
+        wall.isFullWindow = { [weak self] in self?.isFull == true }
         tour.isFullWindow = wall.isFullWindow
-        tour.isInterrupted = { [unowned self] in dialog || whatsNew.isShown }
+        tour.isInterrupted = { [weak self] in self?.dialog == true || self?.whatsNew.isShown == true }
         tour.prefersReducedMotion = { still }
         whatsNew.isFullWindow = wall.isFullWindow
         whatsNew.takeTurns(with: wall)
         tour.takeTurns(with: wall)
+        gifts.takeTurns(wall: wall, whatsNew: whatsNew, tour: tour) { [weak self] in self?.dialog == true }
+        gifts.prefersReducedMotion = { still }
         hosting.layoutSubtreeIfNeeded()
     }
 

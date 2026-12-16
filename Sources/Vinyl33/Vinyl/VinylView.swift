@@ -28,6 +28,8 @@ struct VinylView: View {
     var initialShowShelf = false  // snapshot/debug hook
     var initialShelfPull: String? // snapshot/debug hook
 
+    /// A friend's record landing on the deck.
+    @Environment(GiftPost.self) private var gifts: GiftPost?
     @State private var spin = SpinModel()
     @State private var dragFraction: Double?
     @State private var showLyrics = false
@@ -96,6 +98,9 @@ struct VinylView: View {
         sharingTheStage
             .onChange(of: whatsNew?.isShown) { (_: Bool?, on: Bool?) in
                 if on == true { clearTheStage() }
+            }
+            .onChange(of: gifts?.arrival != nil) { (_: Bool, here: Bool) in
+                if here { clearTheStage(); showLooks = false }
             }
             .onChange(of: whatsNew?.request) { (_: WhatsNewModel.Request?, request: WhatsNewModel.Request?) in
                 open(request?.action)
@@ -354,7 +359,7 @@ struct VinylView: View {
                         .transition(.opacity)
                 } else {
                     FlippingSleeve(flipped: $sleeveFlipped) {
-                        AlbumSleeve(artwork: state.artwork, size: sleeveSize,
+                        AlbumSleeve(artwork: state.artwork, size: sleeveSize, written: state.written,
                                     like: state.hasTrack ? state.likeStatus : .unavailable,
                                     onToggleLike: {
                                         LikeActions.toggle(.like, state: state, commands: commands)
@@ -516,6 +521,8 @@ struct BackgroundView: View {
 private struct AlbumSleeve: View {
     let artwork: NSImage?
     let size: CGFloat
+    /// The record was pressed by a friend: its plain white sleeve.
+    var written: GiftCard?
     /// Liked: a heart in silver paint pen low on the cover's right; with
     /// the pointer on the sleeve, a sketch of it to click.
     var like: PlayerState.LikeStatus = .unavailable
@@ -526,7 +533,9 @@ private struct AlbumSleeve: View {
     var body: some View {
         let _ = CratePerf.shared.countSleeve()
         Group {
-            if let artwork {
+            if let written {
+                WhiteSleeve(card: written, size: size).equatable()
+            } else if let artwork {
                 Image(nsImage: artwork)
                     .resizable()
                     .scaledToFill()
@@ -690,7 +699,8 @@ private struct RecordView: View {
         PressingReader(source: .image(state.artwork), title: state.title) { pressing in
             RecordDiscFace(title: state.hasTrack ? state.title : "VINYL 33⅓",
                            artist: state.hasTrack ? state.artist : "drop a record",
-                           diameter: diameter, angle: angle, pressing: pressing)
+                           diameter: diameter, angle: angle,
+                           pressing: state.written == nil ? pressing : nil, written: state.written)
         }
         .shadow(color: .black.opacity(0.5), radius: 20, x: 4, y: 12)
     }

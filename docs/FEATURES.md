@@ -169,6 +169,29 @@ running underneath, so the music never stops.
   is ever damaged, the app keeps it aside (`shelf.unreadable-….json`, next to
   `shelf.json` in `~/Library/Application Support/Vinyl33`) instead of saving
   over it.
+- **Send a mixtape to a friend**: pull a mixtape out of the shelf and press
+  **Send to a Friend**. It becomes a one-off white-label record: write what's on
+  the label, who it's for, who it's from (remembered for next time) and a short
+  note, and the record takes the words as you type them. **Press It and Copy the
+  Link** puts a link on the clipboard to paste into any chat. A record takes up
+  to 30 songs (fewer if their names are very long, so the link gets through chat
+  apps); the screen says plainly when not all of them fit, or when some couldn't be
+  found on YouTube Music.
+  - **With the app**, opening the link brings the record in the post: a cardboard
+    mailer lands on the dimmed deck. Pull (or click) its red tab and the record
+    comes out in its plain white sleeve, with the note. **Play It** plays its
+    songs in order, and the white label stays on the turntable for the whole
+    record; **Keep on My Shelf** files it as a mixtape that remembers its label,
+    note and sender, so the white label is back whenever you play it. Esc closes
+    it. Whatever is playing plays on until you press Play It, and a record that
+    comes during the welcome tour or What's New waits its turn. With Reduce Motion
+    everything just fades.
+  - **Without it**, the link is a web page with the sleeve, the note and the songs,
+    each a link to YouTube Music. It works on a phone.
+  - Everything is in the link itself, after the `#`, which browsers don't send to
+    the web host: no server, no account, and nobody else is told who sent what. (Anyone
+    who has the link can read it.) The page loads nothing but its own files and
+    the songs' cover pictures from YouTube.
 - **Like / dislike**: rest the pointer on the deck's sleeve and a faint
   dashed heart is sketched in its corner; click it and a small heart is
   drawn there in silver paint pen, liking the song on YouTube Music itself,
