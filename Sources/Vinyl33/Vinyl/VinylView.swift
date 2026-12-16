@@ -12,6 +12,8 @@ struct VinylView: View {
     let onBrowse: () -> Void
     /// Shrink to the mini player / dock pill (nil hides the buttons).
     var onChangeMode: ((DisplayMode) -> Void)?
+    /// What's New, which comes in over the stage and opens things on it.
+    var whatsNew: WhatsNewModel?
 
     var initialShowLyrics = false // snapshot/debug hook
     var initialShowQueue = false  // snapshot/debug hook
@@ -55,6 +57,20 @@ struct VinylView: View {
         }
         .onChange(of: showQueue) { _, on in
             if on, showShelf { withAnimation(.easeInOut(duration: 0.3)) { showShelf = false } }
+        }
+        // What's New takes the stage too; its "Show me" hands it on.
+        .onChange(of: whatsNew?.isShown) { _, on in
+            guard on == true, showQueue || showShelf else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { (showQueue, showShelf) = (false, false) }
+        }
+        .onChange(of: whatsNew?.request) { _, request in
+            withAnimation(.easeInOut(duration: 0.3)) {
+                switch request?.action {
+                case .upNext: showQueue = true
+                case .shelf: showShelf = true
+                case .albumWall, nil: break
+                }
+            }
         }
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)

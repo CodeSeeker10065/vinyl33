@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var modes: DisplayModeController?
     private var wall: AlbumWallModel?
     private var wallWatch: WallWindowWatch?
+    private var whatsNew: WhatsNewModel?
+    private var windowObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Headless debug renderer: writes a PNG of the deck view and exits.
@@ -21,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
 
+        // Asked first, while only earlier launches can have left anything.
+        let usedBefore = WhatsNewMemory.usedBefore()
         Settings.shared.migrateVinylStyle()
         webView = PlayerWebView.make()
         bridge = WebBridge(webView: webView)
@@ -45,9 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         self.modes = modes
         let wall = makeAlbumWall(window: window, modes: modes)
         self.wall = wall
+        let whatsNew = makeWhatsNew(window: window, modes: modes, wall: wall)
+        self.whatsNew = whatsNew
         window.contentView = NSHostingView(rootView: RootView(
             state: state, history: history, commands: controller, webView: webView, wall: wall,
-            onChangeMode: { [weak modes] in modes?.switchTo($0) }
+            whatsNew: whatsNew, onChangeMode: { [weak modes] in modes?.switchTo($0) }
         ))
         window.makeKeyAndOrderFront(nil)
         self.window = window
@@ -55,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
         controller.start()
         wall.start()
+        whatsNew.start(usedBefore: usedBefore)
         UpdateChecker.shared.start()
         DemoScript.runIfAsked(state: state, controller: controller, webView: webView, history: history)
     }
@@ -80,6 +87,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return wall
     }
 
+    /// The What's New crate: over the deck in the full window, never at the
+    /// same time as the album wall. One that's waiting (the app was small
+    /// or put away) opens when the full window is back.
+    private func makeWhatsNew(window: NSWindow, modes: DisplayModeController,
+                              wall: AlbumWallModel) -> WhatsNewModel {
+        let whatsNew = WhatsNewModel()
+        whatsNew.isFullWindow = wall.isFullWindow
+        whatsNew.clearStage = { [weak wall] in
+            wall?.dismiss()
+            return wall?.isShown != true
+        }
+        wall.isBlocked = { [weak whatsNew] in whatsNew?.isShown == true }
+        modes.onSwitched = { [weak whatsNew] mode in
+            if mode == .full { whatsNew?.fullPlayerShown() } else { whatsNew?.closeAtOnce() }
+        }
+        for name in [NSWindow.didDeminiaturizeNotification, NSWindow.didBecomeKeyNotification] {
+            windowObservers.append(NotificationCenter.default.addObserver(
+                forName: name, object: window, queue: .main
+            ) { [weak whatsNew] _ in
+                MainActor.assumeIsolated { whatsNew?.fullPlayerShown() }
+            })
+        }
+        return whatsNew
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         modes?.savePanelPosition()
     }
@@ -96,7 +128,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func showAlbumWall(_ sender: Any?) {
         if window?.isMiniaturized == true { window.deminiaturize(nil) }
         modes?.switchTo(.full)
-        wall?.forceShow()
+        // One at a time: What's New leaves, then the wall comes up.
+        if let whatsNew, whatsNew.isShown { whatsNew.close(for: .albumWall) } else { wall?.forceShow() }
+    }
+
+    /// Vinyl 33⅓ → What's New: the crate of new features again, back in the
+    /// full window if need be.
+    @objc func showWhatsNew(_ sender: Any?) {
+        if window?.isMiniaturized == true { window.deminiaturize(nil) }
+        modes?.switchTo(.full)
+        whatsNew?.reopen()
     }
 
     // MARK: Liking (Song menu: ⌘L)
@@ -131,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         default: nil
         }
         if item.action == #selector(showAlbumWall(_:)) { return wall != nil && modes != nil }
+        if item.action == #selector(showWhatsNew(_:)) { return whatsNew?.canReopen == true && modes != nil }
         if item.action == #selector(exportShelf(_:)) { return !ShelfStore.shared.records.isEmpty }
         guard let target else { return true }
         item.state = modes?.mode == target ? .on : .off

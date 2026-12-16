@@ -21,6 +21,8 @@ enum MainMenu {
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
                         keyEquivalent: "")
         for item in UpdateMenu.items() { appMenu.addItem(item) }
+        appMenu.addItem(withTitle: "What's New",
+                        action: #selector(AppDelegate.showWhatsNew(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Vinyl 33⅓",
                         action: #selector(NSApplication.hide(_:)),

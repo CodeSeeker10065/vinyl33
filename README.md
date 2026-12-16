@@ -107,6 +107,18 @@ running underneath, so the music never stops.
   release has no checked disk image.
   **Vinyl 33⅓ → Check for Updates…** asks right away, and **Check
   Automatically** turns the background check off.
+- **What's New**: the first time the app opens after an update, a wooden
+  crate slides in over the deck, each new feature a record in it: a coloured
+  sleeve with a picture (or a printed cover) and a line or two beside it.
+  ↑/↓, **Next** or a click on the record flips to the next one, **Show me**
+  closes the crate and opens the feature, and Esc or **Close** sends it away,
+  back to the face you were on. The divider's tab says which version the
+  record came in, ringed in silver pen; skip a few versions and the crate
+  holds what each of them brought, newest first. It opens by itself once per
+  update (never on a fresh install, and in the full player only, so it waits
+  while you're in the mini, pill or notch); **Vinyl 33⅓ → What's New** brings
+  it back any time. Everything in it comes with the app: nothing is fetched
+  or sent.
 - **When YouTube Music changes**: the app drives YouTube Music's own page,
   and YouTube changes that page now and then. Once a minute the app checks
   that the parts it uses (the player bar and its buttons, the queue, the
@@ -224,6 +236,8 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
 # the Update pill: --env VINYL33_SNAPSHOT_UPDATE=1.2.0 (offered) | 1.2.0,0.42 (42% downloaded) | 1.2.0,installing
 # the YouTube Music changed note: --env VINYL33_SNAPSHOT_PAGE=queue,lyrics (parts not found: bar video playPause next previous progress title shuffle repeat like queue lyrics search)
+# the What's New crate, offscreen: VINYL33_WHATSNEW_RENDER=<folder> swift test --filter WhatsNewRender
+#   to see it open by itself again: defaults write com.tohjingwei.vinyl33 whatsNewSeenVersion 1.1.5, then open the app
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 
@@ -233,6 +247,9 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
   that's the file to fix. Its `probe` (the YouTube Music changed note's
   check) names the parts it looks for; keep its selectors in step.
+- Every release adds an entry for its version to `Resources/WhatsNew/whats-new.json` (pictures go
+  beside it; `"features": []` when there's nothing to show): a test fails while the version in
+  `Resources/Info.plist` isn't listed.
 - Every push and pull request to `main` is built and tested on GitHub
   Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`).
 - Lyrics are displayed transiently and cached only in memory for the

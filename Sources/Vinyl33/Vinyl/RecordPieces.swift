@@ -105,7 +105,7 @@ struct PlainSleeveBack: View {
 }
 
 /// The card of a sleeve's back.
-private struct SleeveCard: View {
+struct SleeveCard: View {
     let kraft: Bool
     let title: String?
     /// Sets the faint lines' lengths.

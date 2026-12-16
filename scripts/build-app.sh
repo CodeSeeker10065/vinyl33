@@ -22,6 +22,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 if [[ -f Resources/AppIcon.icns ]]; then
     cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 fi
+cp -R Resources/WhatsNew "$APP/Contents/Resources/WhatsNew" # the What's New crate's notes and pictures
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 codesign --force --sign - --identifier com.tohjingwei.vinyl33 "$APP"

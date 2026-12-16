@@ -1,0 +1,84 @@
+{
+  "releases": [
+    {
+      "version": "1.1.11",
+      "features": [
+        {
+          "title": "What's New",
+          "text": "After an update, each new feature is a record in this crate. Open it again any time from the Vinyl 33⅓ menu.",
+          "picture": "crate.jpg"
+        }
+      ]
+    },
+    {
+      "version": "1.1.10",
+      "features": [
+        {
+          "title": "Update progress",
+          "text": "The Update pill fills as a new version downloads, then says it's installing until the app reopens."
+        },
+        {
+          "title": "Pack up your shelf",
+          "text": "Save the records you've kept with File › Export Shelf. Import Shelf adds them back, and takes nothing off.",
+          "picture": "shelf.jpg"
+        },
+        {
+          "title": "A safer shelf",
+          "text": "If the shelf's file is ever damaged, it's kept aside instead of being written over."
+        },
+        {
+          "title": "A heads-up",
+          "text": "If YouTube Music changes its page and some controls can't be found, a quiet note on the deck says so."
+        }
+      ]
+    },
+    {
+      "version": "1.1.9",
+      "features": [
+        {
+          "title": "Smoother crate",
+          "text": "Opening Up next and flipping through it takes about half the work, so the record keeps turning smoothly.",
+          "picture": "order.jpg"
+        },
+        {
+          "title": "Covers stay put",
+          "text": "The album wall no longer pushes the crate's covers out of memory, so they're there when you open it."
+        }
+      ]
+    },
+    {
+      "version": "1.1.8",
+      "features": []
+    },
+    {
+      "version": "1.1.7",
+      "features": [
+        {
+          "title": "Update in place",
+          "text": "Click the Update pill and choose Install and Relaunch. The app checks the new version, swaps itself and opens again."
+        }
+      ]
+    },
+    {
+      "version": "1.1.6",
+      "features": [
+        {
+          "title": "Album wall",
+          "text": "Leave the music stopped for a minute and a wall of covers drifts in. Click one to play it, or press `⇧⌘W` any time.",
+          "picture": "wall.jpg",
+          "action": "albumWall"
+        },
+        {
+          "title": "A new shuffle",
+          "text": "Records are dealt out, turned face down, mixed slowly and filed back in their new order.",
+          "picture": "shuffle.jpg",
+          "action": "upNext"
+        },
+        {
+          "title": "Faster order",
+          "text": "YouTube Music's shuffled queue shows up the moment it lands, so the animation never repeats."
+        }
+      ]
+    }
+  ]
+}

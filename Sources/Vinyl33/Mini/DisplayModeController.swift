@@ -16,6 +16,9 @@ final class DisplayModeController {
     /// Whether the mini player has its lyrics drawer open (persisted).
     private(set) var miniShowsLyrics: Bool
 
+    /// Called once another mode is on screen.
+    @ObservationIgnored var onSwitched: (DisplayMode) -> Void = { _ in }
+
     @ObservationIgnored private let state: PlayerState
     @ObservationIgnored private let commands: PlayerController
     @ObservationIgnored private weak var mainWindow: NSWindow?
@@ -88,6 +91,7 @@ final class DisplayModeController {
             if previous == .full { mainWindow?.orderOut(nil) }
         }
         updateLyricsDemand()
+        onSwitched(target)
     }
 
     func setMiniLyrics(_ on: Bool) {

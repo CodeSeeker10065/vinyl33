@@ -62,6 +62,8 @@ final class AlbumWallModel {
     @ObservationIgnored var resume: (HistoryEntry?) -> Void = { _ in }
     /// Full window shown (not mini, pill or notch; not hidden).
     @ObservationIgnored var isFullWindow: () -> Bool = { false }
+    /// Something else has the window (What's New): the wall stays away.
+    @ObservationIgnored var isBlocked: () -> Bool = { false }
     @ObservationIgnored var inputIdle: () -> TimeInterval = { AlbumWallModel.systemInputIdle() }
     /// The pointer is over the window (title bar included).
     @ObservationIgnored var pointerInWindow: () -> Bool = { true }
@@ -123,7 +125,7 @@ final class AlbumWallModel {
     }
 
     private func shouldShow(now: Date) -> Bool {
-        AlbumWallIdle.shouldShow(fullWindow: isFullWindow(), isPlaying: state.isPlaying,
+        !isBlocked() && AlbumWallIdle.shouldShow(fullWindow: isFullWindow(), isPlaying: state.isPlaying,
                                  pausedSince: state.pausedSince, inputIdle: inputIdle(), now: now)
     }
 
@@ -150,7 +152,7 @@ final class AlbumWallModel {
         }
         guard !Task.isCancelled, !isShown else { return }
         if forced {
-            guard isFullWindow() else { return }
+            guard isFullWindow(), !isBlocked() else { return }
         } else {
             guard shouldShow(now: .now) else { return }
         }
