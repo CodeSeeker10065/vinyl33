@@ -1,0 +1,72 @@
+# Build Vinyl 33⅓ yourself
+
+[← Back to the front page](../README.md)
+
+## Build & run
+
+Requires Xcode (macOS 15+):
+
+```bash
+./scripts/build-app.sh --install   # builds and installs to /Applications
+# (or --run to launch from the build folder without installing)
+```
+
+To make a disk image to share: `./scripts/build-app.sh --dmg` → `build/Vinyl33-<version>.dmg`
+(runs on Apple Silicon and Intel). Its window shows the [first launch steps](FEATURES.md#first-launch) over the three icons.
+
+## Debug snapshot
+
+Render the deck headlessly (no window shown) with fake state:
+
+```bash
+open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
+# optional: --env VINYL33_SNAPSHOT_SIZE=1920x1080
+# like: --env VINYL33_SNAPSHOT_LIKE=like | dislike | none | off
+#   pen heart / tick mid-animation: --env VINYL33_SNAPSHOT_PEN=<drawn 0…1>,<rub 0…1>[,<pen lift 0…1>]
+#   pointer on the sleeve / on the heart: --env VINYL33_SNAPSHOT_HOVER=sleeve | sleeve-first | heart
+# other views: --env VINYL33_SNAPSHOT_VIEW=deck-back | deck-back-single | queue | queue-out | queue-move | drop | drop-placed | mini | mini-lyrics | pill | notch | notch-open
+# crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
+# a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> | none (default 1.5; later keeps the records mixing face down; none turns them up as they were at 8 s)
+# live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
+# the Update pill: --env VINYL33_SNAPSHOT_UPDATE=1.2.0 (offered) | 1.2.0,0.42 (42% downloaded) | 1.2.0,installing | 1.2.0,manual (can't install itself)
+#   works live too, without VINYL33_SNAPSHOT: a made-up release with sample notes, GitHub isn't asked and Install only plays the pill's progress
+#   other notes on the slip: --env VINYL33_SNAPSHOT_UPDATE_NOTES=<release notes .md>
+# the slip that hangs from it, offscreen: VINYL33_SLIP_RENDER=<folder> swift test --filter UpdateSlipRender
+# the YouTube Music changed note: --env VINYL33_SNAPSHOT_PAGE=queue,lyrics (parts not found: bar video playPause next previous progress title shuffle repeat like queue lyrics search)
+# the What's New crate, offscreen: VINYL33_WHATSNEW_RENDER=<folder> swift test --filter WhatsNewRender
+#   to see it open by itself again: defaults write com.tohjingwei.vinyl33 whatsNewSeenVersion 1.1.5, then open the app
+# the welcome tour, offscreen (every stop, three window sizes): VINYL33_TOUR_RENDER=<folder> swift test --filter TourRender
+#   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
+#   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
+# the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
+# the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
+```
+
+## Notes
+
+- All YTM page scripting (selectors) lives in
+  `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
+  that's the file to fix. Its `probe` (the YouTube Music changed note's
+  check) names the parts it looks for; keep its selectors in step.
+- Every release adds an entry for its version to `Resources/WhatsNew/whats-new.json` (pictures go
+  beside it; `"features": []` when there's nothing to show): a test fails while the version in
+  `Resources/Info.plist` isn't listed.
+- The update slip shows a release note's `- **Title**: what it does.` bullets, each with its first
+  sentence only: put what matters there, in under 100 characters.
+- Every push and pull request to `main` is built and tested on GitHub
+  Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`).
+- Lyrics are displayed transiently and cached only in memory for the
+  session; nothing is stored or redistributed.
+- Inspired by the wonderful [MD Vinyl](https://apps.apple.com/app/id1606306441)
+  (iOS/macOS) — go buy it if you want the real skeuomorphic deal on Apple
+  Music.
+
+## Credits
+
+Built by [@CodeSeeker10065](https://github.com/CodeSeeker10065) together with
+[Claude](https://claude.com/claude-code) (Anthropic), which co-wrote the code — see the
+`Co-Authored-By` lines in the commit history.
+
+## The pictures on the front page
+
+They are in `docs/images`, made from the app's own offscreen renders with made-up songs and covers: never use real album art there.
