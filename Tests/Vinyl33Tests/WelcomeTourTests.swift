@@ -401,9 +401,9 @@ import WebKit
         guard let spot = rig.tour.spot else { return }
         #expect(!view.paper.intersects(spot.box), "\(String(describing: rig.tour.stop)) \(window.size)")
         // The light lies on the control: the same way up and in the same place.
-        let line = try #require(line(in: view)), box = try #require(line.path?.boundingBoxOfPath)
+        let drawnLine = try #require(line(in: view)), box = try #require(drawnLine.path?.boundingBoxOfPath)
         let layer = try #require(rig.hosting.layer)
-        let drawn = line.convert(box, to: layer)
+        let drawn = drawnLine.convert(box, to: layer)
         let wanted = rig.hosting.convertToLayer(spot.outline(grown: 3).boundingBoxOfPath)
         for (a, b) in [(drawn.minX, wanted.minX), (drawn.minY, wanted.minY), (drawn.maxX, wanted.maxX), (drawn.maxY, wanted.maxY)] {
             #expect(abs(a - b) < 0.5, "\(drawn) \(wanted)")
