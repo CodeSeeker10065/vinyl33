@@ -76,12 +76,13 @@ struct ClosePill: View {
 }
 
 /// The pills beside a crate: a white one for the main thing to do, faint
-/// ones for the rest.
+/// ones for the rest. On paper they're ink.
 struct CratePill: View {
     let title: String
     var symbol: String?
     let primary: Bool
     var scale: CGFloat = 1
+    var onPaper = false
     let action: () -> Void
 
     var body: some View {
@@ -92,10 +93,12 @@ struct CratePill: View {
                 }
                 Text(title).font(.system(size: 12 * scale, weight: primary ? .bold : .semibold))
             }
-            .foregroundStyle(primary ? .black : .white.opacity(0.85))
+            .foregroundStyle(onPaper ? (primary ? CrateInk.paper : CrateInk.ink)
+                                     : primary ? .black : .white.opacity(0.85))
             .padding(.horizontal, (primary ? 16 : 14) * scale)
             .frame(height: 32 * scale)
-            .background(Capsule().fill(primary ? .white.opacity(0.9) : .white.opacity(0.10)))
+            .background(Capsule().fill(onPaper ? CrateInk.ink.opacity(primary ? 1 : 0.12)
+                                               : .white.opacity(primary ? 0.9 : 0.10)))
         }
         .buttonStyle(.plain)
     }

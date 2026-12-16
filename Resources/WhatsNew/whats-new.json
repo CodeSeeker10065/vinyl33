@@ -7,6 +7,11 @@
           "title": "What's New",
           "text": "After an update, each new feature is a record in this crate. Open it again any time from the Vinyl 33⅓ menu.",
           "picture": "crate.jpg"
+        },
+        {
+          "title": "See what's coming",
+          "text": "Click the Update pill and a printed slip swings down with what's new, before you install it.",
+          "picture": "slip.jpg"
         }
       ]
     },

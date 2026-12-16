@@ -230,8 +230,9 @@ struct CrateSlide: ViewModifier, @preconcurrency Animatable {
             .offset(x: place.x)
     }
 
-    private static let slideIn = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.3, y: 0.05),
-                                                  endControlPoint: UnitPoint(x: 0.2, y: 1))
+    /// Off gently, and a long settle (the update slip swings down with it too).
+    static let slideIn = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.3, y: 0.05),
+                                          endControlPoint: UnitPoint(x: 0.2, y: 1))
     private static let slideOut = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.5, y: 0),
                                                    endControlPoint: UnitPoint(x: 0.75, y: 0.5))
 

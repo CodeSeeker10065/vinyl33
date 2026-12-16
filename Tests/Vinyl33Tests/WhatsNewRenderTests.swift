@@ -18,7 +18,7 @@ struct WhatsNewRenderTests {
         let notes = WhatsNewNotes.bundled(in: WhatsNewFiles.folder)
         let first = notes.release("1.1.6")?.features ?? []
         let everything = notes.features(after: "1.1.5", upTo: "1.1.11")
-        let one = notes.release("1.1.11")?.features ?? []
+        let one = Array((notes.release("1.1.11")?.features ?? []).prefix(1))
 
         try render("1-picture-1280x720", first)
         try render("2-minimum-900x580", first, size: CGSize(width: 900, height: 580))
@@ -66,7 +66,7 @@ struct WhatsNewRenderTests {
     }
 
     /// A made-up record's cover.
-    private static let cover = NSImage(size: NSSize(width: 544, height: 544), flipped: false) { rect in
+    static let cover = NSImage(size: NSSize(width: 544, height: 544), flipped: false) { rect in
         NSGradient(colors: [NSColor(red: 0.30, green: 0.05, blue: 0.08, alpha: 1),
                             NSColor(red: 0.88, green: 0.28, blue: 0.14, alpha: 1)])?.draw(in: rect, angle: 90)
         NSColor(red: 0.93, green: 0.87, blue: 0.74, alpha: 1).setFill()

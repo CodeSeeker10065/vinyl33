@@ -14,6 +14,8 @@ struct VinylView: View {
     var onChangeMode: ((DisplayMode) -> Void)?
     /// What's New, which comes in over the stage and opens things on it.
     var whatsNew: WhatsNewModel?
+    /// The Update pill and its slip.
+    var updates = UpdateChecker.shared
 
     var initialShowLyrics = false // snapshot/debug hook
     var initialShowQueue = false  // snapshot/debug hook
@@ -55,9 +57,16 @@ struct VinylView: View {
         // The shelf and the Up next crate share the stage: one at a time.
         .onChange(of: showShelf) { _, on in
             if on, showQueue { withAnimation(.easeInOut(duration: 0.3)) { showQueue = false } }
+            if on { updates.slip.foldAway() }
         }
         .onChange(of: showQueue) { _, on in
             if on, showShelf { withAnimation(.easeInOut(duration: 0.3)) { showShelf = false } }
+            if on { updates.slip.foldAway() }
+        }
+        // So does the slip on the Update pill.
+        .onChange(of: updates.slip.isOpen) { _, open in
+            guard open, showQueue || showShelf else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { (showQueue, showShelf) = (false, false) }
         }
         // What's New takes the stage too; its "Show me" hands it on.
         .onChange(of: whatsNew?.isShown) { _, on in
@@ -75,10 +84,9 @@ struct VinylView: View {
             if request?.action == .upNext { leaveEmptyCrate() }
         }
         // Set aside, What's New comes back once nothing's open here.
-        .onChange(of: WhatsNewModel.OnDeck(upNext: showQueue, shelf: showShelf, looks: showLooks,
-                                           landing: drop != nil), initial: true) { _, open in
-            whatsNew?.deckHas(open)
-        }
+        // (What's open by now, not what it was told: SwiftUI can leave out the
+        // last of several changes in one pass, such as the slip closing Up next.)
+        .onChange(of: onDeck, initial: true) { whatsNew?.deckHas(onDeck) }
         .onChange(of: showLyrics) { _, on in
             commands.setLyricsEnabled(on)
         }
@@ -87,6 +95,12 @@ struct VinylView: View {
         }
         .onChange(of: state.title) { placeDropIfReady() }
         .onChange(of: state.artwork) { placeDropIfReady() }
+    }
+
+    /// What's open on the deck, for What's New to wait for.
+    private var onDeck: WhatsNewModel.OnDeck {
+        WhatsNewModel.OnDeck(upNext: showQueue, shelf: showShelf, looks: showLooks,
+                             landing: drop != nil, slip: updates.slip.isShown)
     }
 
     /// What's New opened Up next and there's nothing in it: its label says
@@ -358,7 +372,8 @@ struct VinylView: View {
                 // Window-level controls, clear of the traffic lights and the
                 // tonearm pivot (top-right).
                 VStack {
-                    TopBar(onBrowse: onBrowse, onChangeMode: onChangeMode)
+                    TopBar(onBrowse: onBrowse, onChangeMode: onChangeMode, updates: updates,
+                           stageHeight: stageHeight)
                     Spacer()
                 }
             }
@@ -732,6 +747,8 @@ private struct TonearmView: View {
 private struct TopBar: View {
     let onBrowse: () -> Void
     let onChangeMode: ((DisplayMode) -> Void)?
+    let updates: UpdateChecker
+    let stageHeight: CGFloat
 
     var body: some View {
         ZStack {
@@ -750,7 +767,7 @@ private struct TopBar: View {
                 }
                 .buttonStyle(.plain)
                 .help("Back to YouTube Music to browse and search — the music keeps playing")
-                UpdatePill()
+                UpdatePill(checker: updates, stageHeight: stageHeight)
                 PageWarningPill()
                 Spacer()
             }
@@ -766,11 +783,12 @@ private struct TopBar: View {
     }
 }
 
-/// A newer release: click to install it (or for its page, when it can't be
-/// installed from here), × to hide it until the next one. While it installs
-/// it says how far it has got, the download filling it from the left.
+/// A newer release: click for the slip that says what's new and installs it,
+/// × to hide it until the next one. While it installs it says how far it has
+/// got, the download filling it from the left.
 private struct UpdatePill: View {
-    private let checker = UpdateChecker.shared
+    let checker: UpdateChecker
+    let stageHeight: CGFloat
     @State private var hovering = false
 
     var body: some View {
@@ -793,9 +811,7 @@ private struct UpdatePill: View {
                 .buttonStyle(.plain) // a click while it installs does nothing (offer() won't)
                 .help(step != nil
                       ? "Installing Vinyl 33⅓ \(release.version) — it relaunches when it's done"
-                      : checker.installable != nil
-                      ? "Vinyl 33⅓ \(release.version) is out — install it and relaunch"
-                      : "Vinyl 33⅓ \(release.version) is out — open its release page to download it")
+                      : "Vinyl 33⅓ \(release.version) is out — see what's new in it")
                 if step == nil {
                     Button { withAnimation(.easeOut(duration: 0.2)) { checker.dismissPill() } } label: {
                         Image(systemName: "xmark")
@@ -823,10 +839,24 @@ private struct UpdatePill: View {
                     .clipShape(Capsule())
             }
             .onHover { hovering = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { checker.slip.pillFrame = $0 }
             .padding(.leading, 6)
+            .overlay(alignment: .topLeading) {
+                if checker.slip.isShown {
+                    UpdateSlipView(updates: checker, release: release,
+                                   room: stageHeight - Self.slipTop - 24)
+                        .id(checker.slip.times)
+                        .fixedSize()
+                        .offset(y: Self.slipTop - 10) // the bar's own top padding
+                        .transition(.identity)
+                }
+            }
             .transition(.opacity.combined(with: .scale(scale: 0.9)))
         }
     }
+
+    /// Where the slip hangs, from the top of the window.
+    private static let slipTop: CGFloat = 46
 
     /// How much of the pill the download fills: all of it once it's in.
     private static func filled(_ step: UpdateInstaller.Step?) -> Double {

@@ -48,6 +48,8 @@ final class WhatsNewModel {
         var looks = false
         /// A record from Up next on its way onto the turntable.
         var landing = false
+        /// What's in an update, on the Update pill's slip.
+        var slip = false
     }
 
     @ObservationIgnored private(set) var onDeck = OnDeck()

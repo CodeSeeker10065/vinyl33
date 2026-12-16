@@ -97,9 +97,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         whatsNew.isFullWindow = wall.isFullWindow
         whatsNew.isInterrupted = { [weak window] in NSApp.modalWindow != nil || window?.attachedSheet != nil }
         whatsNew.takeTurns(with: wall)
+        // The slip on the Update pill: in the full player only.
+        let slip = UpdateChecker.shared.slip
+        slip.isFullWindow = wall.isFullWindow
+        slip.holdsBack(wall)
         modes.onSwitched = { [weak whatsNew] mode in
-            if mode == .full { whatsNew?.fullPlayerShown() } else { whatsNew?.closeAtOnce() }
+            if mode == .full { whatsNew?.fullPlayerShown() } else { whatsNew?.closeAtOnce(); slip.closeAtOnce() }
         }
+        windowObservers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.willMiniaturizeNotification, object: window, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { slip.closeAtOnce() }
+        })
         for name in [NSWindow.didDeminiaturizeNotification, NSWindow.didBecomeKeyNotification] {
             windowObservers.append(NotificationCenter.default.addObserver(
                 forName: name, object: window, queue: .main

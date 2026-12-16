@@ -13,6 +13,7 @@ struct RootView: View {
     let wall: AlbumWallModel
     /// The crate of new features that comes in after an update.
     let whatsNew: WhatsNewModel
+    var updates = UpdateChecker.shared
     let onChangeMode: (DisplayMode) -> Void
 
     enum Mode {
@@ -35,7 +36,7 @@ struct RootView: View {
                           onBrowse: {
                               withAnimation(.easeInOut(duration: 0.3)) { mode = .browse }
                           },
-                          onChangeMode: onChangeMode, whatsNew: whatsNew)
+                          onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates)
                     .transition(.opacity)
             }
 
@@ -68,6 +69,9 @@ struct RootView: View {
             wall.evaluate()
         }
         .onChange(of: mode, initial: true) { whatsNew.deckIsUp(mode == .deck) }
+        .onChange(of: mode == .deck && !whatsNew.isShown && !wall.isShown, initial: true) { _, free in
+            updates.slip.deckIsFree(free)
+        }
         // What's New is a crate on the deck: the deck comes up behind it,
         // and the face it came in over comes back as it leaves (unless it
         // leaves for a feature: those are on the deck; set aside, that face
