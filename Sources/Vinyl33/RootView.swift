@@ -11,6 +11,9 @@ struct RootView: View {
     let webView: WKWebView
     /// The album wall that comes up when nothing has played for a while.
     let wall: AlbumWallModel
+    /// The crate of new features that comes in after an update.
+    let whatsNew: WhatsNewModel
+    var updates = UpdateChecker.shared
     let onChangeMode: (DisplayMode) -> Void
 
     enum Mode {
@@ -18,6 +21,10 @@ struct RootView: View {
     }
 
     @State private var mode: Mode = .browse
+    /// The face What's New came in over, to go back to when it's closed.
+    @State private var faceBefore: Mode?
+    /// The song playing when What's New was set aside ("": none was).
+    @State private var songBefore = ""
 
     var body: some View {
         ZStack {
@@ -29,7 +36,7 @@ struct RootView: View {
                           onBrowse: {
                               withAnimation(.easeInOut(duration: 0.3)) { mode = .browse }
                           },
-                          onChangeMode: onChangeMode)
+                          onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates)
                     .transition(.opacity)
             }
 
@@ -37,6 +44,11 @@ struct RootView: View {
             // player bar then) — the deck must never be out of reach.
             if mode == .browse {
                 deckChip
+            }
+
+            if whatsNew.isShown {
+                WhatsNewView(model: whatsNew)
+                    .zIndex(9)
             }
 
             if wall.isShown {
@@ -52,11 +64,47 @@ struct RootView: View {
             if !wasPlaying, isPlaying, mode == .browse, Settings.shared.autoFlipToDeck {
                 withAnimation(.easeInOut(duration: 0.35)) { mode = .deck }
             }
+            // A song starting under What's New: its deck is what's wanted after.
+            if !wasPlaying, isPlaying, Settings.shared.autoFlipToDeck { faceBefore = nil }
             wall.evaluate()
+        }
+        .onChange(of: mode, initial: true) { whatsNew.deckIsUp(mode == .deck) }
+        .onChange(of: mode == .deck && !whatsNew.isShown && !wall.isShown, initial: true) { _, free in
+            updates.slip.deckIsFree(free)
+        }
+        // What's New is a crate on the deck: the deck comes up behind it,
+        // and the face it came in over comes back as it leaves (unless it
+        // leaves for a feature: those are on the deck; set aside, that face
+        // still counts when it's closed later, if no song started since).
+        .onChange(of: whatsNew.isShown) { _, shown in
+            if shown {
+                if !whatsNew.cameBack || mode == .browse {
+                    faceBefore = mode
+                } else if state.isPlaying, song != songBefore {
+                    faceBefore = nil
+                }
+                withAnimation(.easeInOut(duration: WhatsNewModel.Pace.scrim)) { mode = .deck }
+            } else if whatsNew.isAside {
+                songBefore = state.isPlaying ? song : ""
+            } else if let face = faceBefore {
+                mode = face
+                faceBefore = nil
+            }
+        }
+        .onChange(of: whatsNew.isLeaving) { _, leaving in
+            guard leaving, let face = faceBefore, !whatsNew.willComeBack else { return }
+            faceBefore = nil
+            guard whatsNew.leavingFor == nil else { return }
+            withAnimation(.easeInOut(duration: WhatsNewModel.Pace.leaveFade).delay(0.2)) { mode = face }
+        }
+        .onChange(of: whatsNew.request) { _, request in
+            if request?.action == .albumWall { wall.forceShow() }
         }
         // A record picked on the wall: the deck comes back behind it.
         .onChange(of: wall.deckRequests) { mode = .deck }
     }
+
+    private var song: String { state.title + "|" + state.artist }
 
     private var deckChip: some View {
         VStack {

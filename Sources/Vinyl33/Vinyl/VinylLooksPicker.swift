@@ -5,7 +5,7 @@ import SwiftUI
 /// Each song is pressed in one of the looks ticked there (the same every
 /// time it plays); tick only Classic Black for an all-black collection.
 struct VinylLooksButton: View {
-    @State private var open = false
+    @Binding var open: Bool
     @State private var hovering = false
 
     var body: some View {

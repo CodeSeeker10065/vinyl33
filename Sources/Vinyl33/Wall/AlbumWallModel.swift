@@ -62,6 +62,12 @@ final class AlbumWallModel {
     @ObservationIgnored var resume: (HistoryEntry?) -> Void = { _ in }
     /// Full window shown (not mini, pill or notch; not hidden).
     @ObservationIgnored var isFullWindow: () -> Bool = { false }
+    /// Something else has the window (What's New): the wall stays away.
+    @ObservationIgnored var isBlocked: () -> Bool = { false }
+    /// Only by hand for now, not by itself (What's New is set aside).
+    @ObservationIgnored var isHeldBack: () -> Bool = { false }
+    /// The wall has faded out, or couldn't come up when asked for.
+    @ObservationIgnored var onGone: () -> Void = {}
     @ObservationIgnored var inputIdle: () -> TimeInterval = { AlbumWallModel.systemInputIdle() }
     /// The pointer is over the window (title bar included).
     @ObservationIgnored var pointerInWindow: () -> Bool = { true }
@@ -85,6 +91,13 @@ final class AlbumWallModel {
     /// Brought up by hand (View → Show Album Wall), music playing or not.
     @ObservationIgnored private(set) var forced = false
     @ObservationIgnored private var hiddenAt = Date.distantPast
+    @ObservationIgnored private var isFading = false
+    /// Counts the times it was asked for by hand; nil: not on its way up.
+    @ObservationIgnored private var asked: Int?
+    @ObservationIgnored private var asks = 0
+
+    /// Up, on its way up by hand, or still fading out.
+    var isUp: Bool { isShown || isFading || asked != nil }
 
     static let fadeIn: TimeInterval = 1.8
     static let fadeOut: TimeInterval = 1.5
@@ -123,7 +136,7 @@ final class AlbumWallModel {
     }
 
     private func shouldShow(now: Date) -> Bool {
-        AlbumWallIdle.shouldShow(fullWindow: isFullWindow(), isPlaying: state.isPlaying,
+        !isBlocked() && !isHeldBack() && AlbumWallIdle.shouldShow(fullWindow: isFullWindow(), isPlaying: state.isPlaying,
                                  pausedSince: state.pausedSince, inputIdle: inputIdle(), now: now)
     }
 
@@ -135,9 +148,16 @@ final class AlbumWallModel {
         // ⇧⌘W again: the key monitor has just closed it; don't reopen.
         guard Date.now.timeIntervalSince(hiddenAt) > 0.5 else { return }
         showTask?.cancel()
+        asks += 1
+        let ask = asks
+        asked = ask
         showTask = Task { [weak self] in
             await self?.prepareAndShow(forced: true)
             self?.showTask = nil
+            // (Asked for again meanwhile: that one's still on its way.)
+            guard let self, self.asked == ask else { return }
+            self.asked = nil
+            if !self.isShown { self.onGone() }
         }
     }
 
@@ -150,7 +170,7 @@ final class AlbumWallModel {
         }
         guard !Task.isCancelled, !isShown else { return }
         if forced {
-            guard isFullWindow() else { return }
+            guard isFullWindow(), !isBlocked() else { return }
         } else {
             guard shouldShow(now: .now) else { return }
         }
@@ -188,6 +208,7 @@ final class AlbumWallModel {
         shownAt = .now
         pointerSeenInside = false
         pointerAwaySince = nil
+        isFading = false
         withAnimation(.easeInOut(duration: Self.fadeIn)) { isShown = true }
         installKeyMonitor()
         startPointerWatch()
@@ -201,7 +222,9 @@ final class AlbumWallModel {
 
     private func hide() {
         forced = false
-        hiddenAt = .now
+        let hidden = Date.now
+        hiddenAt = hidden
+        isFading = true
         removeKeyMonitor()
         pointerTimer?.invalidate()
         pointerTimer = nil
@@ -212,8 +235,12 @@ final class AlbumWallModel {
         withAnimation(.easeInOut(duration: Self.fadeOut)) { isShown = false }
         Task { [weak self] in
             // Keep the covers through the fade, then let them go.
-            try? await Task.sleep(for: .seconds(Self.fadeOut + 0.2))
-            guard let self, !self.isShown else { return }
+            try? await Task.sleep(for: .seconds(Self.fadeOut))
+            guard let self, !self.isShown, self.hiddenAt == hidden else { return }
+            self.isFading = false
+            self.onGone()
+            try? await Task.sleep(for: .seconds(0.2))
+            guard !self.isShown else { return }
             self.cueing = nil
             self.cueingSlow = false
             self.images.clear()

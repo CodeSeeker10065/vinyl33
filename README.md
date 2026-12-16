@@ -92,21 +92,39 @@ running underneath, so the music never stops.
 - **Update check**: at launch and every 6 hours the app asks GitHub for the
   newest release (an anonymous request for the public release list; nothing
   about you is sent). A newer version shows an **Update** pill on the deck;
-  its × hides it until the next version. Click the pill and **Install and
-  Relaunch**: the app downloads the release's disk image, checks it, puts the
-  new version in its own place and opens it again (the music stops while it
-  does), so there's no disk image to open and nothing to drag. While it does,
+  its × hides it until the next version. Click the pill and a printed slip
+  swings down from it with what's new: each feature's name and one line about
+  it, read from the release notes that came with that same answer (as plain
+  text: no links, pictures or HTML). The music and the deck carry on; **Later**,
+  Esc, the pill again or a click anywhere else folds it away, and it never
+  comes out by itself. **Install and Relaunch** on it: the app downloads the
+  release's disk image, checks it, puts the new version in its own place and
+  opens it again (the music stops while it does), so there's no disk image to open and nothing to drag. While it does,
   the pill fills from the left and says how far it has got (**Downloading
   42%**, then **Installing…**), and so does the menu item, which also shows
   it when the pill was hidden. The download
   must match the SHA-256 GitHub lists for it, and the app inside must be
   Vinyl 33⅓ at that version with its code seal unbroken; if anything doesn't
   check out, nothing is changed and the release page is offered instead. The
-  pill opens the release page, as before, when the app can't replace itself
+  slip's button opens the release page instead when the app can't replace itself
   (run from the disk image, or from a folder you can't write to) or the
   release has no checked disk image.
-  **Vinyl 33⅓ → Check for Updates…** asks right away, and **Check
-  Automatically** turns the background check off.
+  **Vinyl 33⅓ → Check for Updates…** asks right away and shows the same slip
+  (a plain alert when the deck isn't showing: YouTube Music, mini, pill,
+  notch), and **Check Automatically** turns the background check off.
+- **What's New**: the first time the app opens after an update, a wooden
+  crate slides in over the deck, each new feature a record in it: a coloured
+  sleeve with a picture (or a printed cover) and a line or two beside it.
+  ↑/↓, **Next** or a click on the record flips to the next one, **Show me**
+  sets the crate aside and opens the feature (close it, and the crate slides
+  back in on the next record you haven't looked at), and Esc or **Close**
+  sends it away, back to the face you were on. The divider's tab says which version the
+  record came in, ringed in silver pen; skip a few versions and the crate
+  holds what each of them brought, newest first. It opens by itself once per
+  update (never on a fresh install, and in the full player only, so it waits
+  while you're in the mini, pill or notch); **Vinyl 33⅓ → What's New** brings
+  it back any time. Everything in it comes with the app: nothing is fetched
+  or sent.
 - **When YouTube Music changes**: the app drives YouTube Music's own page,
   and YouTube changes that page now and then. Once a minute the app checks
   that the parts it uses (the player bar and its buttons, the queue, the
@@ -222,8 +240,13 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # crate's shuffle / repeat: --env VINYL33_SNAPSHOT_SHUFFLE=on | off | none --env VINYL33_SNAPSHOT_REPEAT=all | one | off | none
 # a crate trick held mid-way: --env VINYL33_SNAPSHOT_TRICK=shuffle | loop | unloop | clip | unclip --env VINYL33_SNAPSHOT_TRICK_TIME=<seconds> | frames: --env VINYL33_SNAPSHOT_FILM=<folder> (30 fps PNGs) | queue length: --env VINYL33_SNAPSHOT_QUEUE=<n> | shuffle's new order arriving: --env VINYL33_SNAPSHOT_ORDER_AT=<seconds> | none (default 1.5; later keeps the records mixing face down; none turns them up as they were at 8 s)
 # live debug: --env VINYL33_DEMO=radio,12,crate,4,shuffle,5,repeat,4,quit (steps; a number waits) --env VINYL33_PERF_LOG=<file> (each trick's frame rate)
-# the Update pill: --env VINYL33_SNAPSHOT_UPDATE=1.2.0 (offered) | 1.2.0,0.42 (42% downloaded) | 1.2.0,installing
+# the Update pill: --env VINYL33_SNAPSHOT_UPDATE=1.2.0 (offered) | 1.2.0,0.42 (42% downloaded) | 1.2.0,installing | 1.2.0,manual (can't install itself)
+#   works live too, without VINYL33_SNAPSHOT: a made-up release with sample notes, GitHub isn't asked and Install only plays the pill's progress
+#   other notes on the slip: --env VINYL33_SNAPSHOT_UPDATE_NOTES=<release notes .md>
+# the slip that hangs from it, offscreen: VINYL33_SLIP_RENDER=<folder> swift test --filter UpdateSlipRender
 # the YouTube Music changed note: --env VINYL33_SNAPSHOT_PAGE=queue,lyrics (parts not found: bar video playPause next previous progress title shuffle repeat like queue lyrics search)
+# the What's New crate, offscreen: VINYL33_WHATSNEW_RENDER=<folder> swift test --filter WhatsNewRender
+#   to see it open by itself again: defaults write com.tohjingwei.vinyl33 whatsNewSeenVersion 1.1.5, then open the app
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 
@@ -233,6 +256,11 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
   that's the file to fix. Its `probe` (the YouTube Music changed note's
   check) names the parts it looks for; keep its selectors in step.
+- Every release adds an entry for its version to `Resources/WhatsNew/whats-new.json` (pictures go
+  beside it; `"features": []` when there's nothing to show): a test fails while the version in
+  `Resources/Info.plist` isn't listed.
+- The update slip shows a release note's `- **Title**: what it does.` bullets, each with its first
+  sentence only: put what matters there, in under 100 characters.
 - Every push and pull request to `main` is built and tested on GitHub
   Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`).
 - Lyrics are displayed transiently and cached only in memory for the

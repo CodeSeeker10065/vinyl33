@@ -109,26 +109,10 @@ struct DividerFace: View {
     let size: CGFloat
     let tabHeight: CGFloat
 
-    private static let kraft = Color(red: 0.56, green: 0.44, blue: 0.30)
-    private static let kraftShade = Color(red: 0.30, green: 0.22, blue: 0.14)
-    private static let paper = Color(red: 0.93, green: 0.89, blue: 0.80)
-    private static let ink = Color(red: 0.16, green: 0.10, blue: 0.06)
-
     var body: some View {
-        let s = size
-        let (u0, u1) = divider.tabSpan
-        let tabH = s * tabHeight
-        ZStack(alignment: .topLeading) {
-            DividerShape(tab: (u0, u1), tabHeight: tabHeight)
-                .fill(LinearGradient(colors: [Self.kraft, Self.kraftShade],
-                                     startPoint: .top, endPoint: .bottom))
-            DividerShape(tab: (u0, u1), tabHeight: tabHeight)
-                .stroke(.black.opacity(0.35), lineWidth: max(s * 0.003, 0.8))
-            label(height: tabH)
-                .frame(width: s * (u1 - u0), height: tabH)
-                .offset(x: s * u0, y: tabH * 0.04)
+        KraftCard(tab: divider.tabSpan, tabHeight: tabHeight, size: size) {
+            label(height: size * tabHeight)
         }
-        .frame(width: s, height: s, alignment: .topLeading)
     }
 
     /// The paper label on the tab: symbol, name, and a badge for the state.
@@ -163,16 +147,53 @@ struct DividerFace: View {
                     }
                 }
         }
-        .foregroundStyle(Self.ink)
-        .padding(.horizontal, s * 0.016)
-        .frame(height: tabH * 0.7)
-        .background(
-            RoundedRectangle(cornerRadius: s * 0.006)
-                .fill(Self.paper)
-                .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
-        )
-        .fixedSize()
+        .tabPaper(height: tabH)
         .rotationEffect(.degrees(divider == .shuffle ? -0.8 : 0.6))
+    }
+}
+
+/// The kraft card itself, its tab carrying `label`, flat in a record-sized
+/// square (What's New's divider is cut from the same card).
+struct KraftCard<Label: View>: View {
+    /// The tab's ends, as fractions of the card's width.
+    let tab: (CGFloat, CGFloat)
+    /// A fraction of the card's height.
+    let tabHeight: CGFloat
+    let size: CGFloat
+    @ViewBuilder let label: Label
+
+    private let kraft = Color(red: 0.56, green: 0.44, blue: 0.30)
+    private let kraftShade = Color(red: 0.30, green: 0.22, blue: 0.14)
+
+    var body: some View {
+        let s = size
+        let tabH = s * tabHeight
+        ZStack(alignment: .topLeading) {
+            DividerShape(tab: tab, tabHeight: tabHeight)
+                .fill(LinearGradient(colors: [kraft, kraftShade], startPoint: .top, endPoint: .bottom))
+            DividerShape(tab: tab, tabHeight: tabHeight)
+                .stroke(.black.opacity(0.35), lineWidth: max(s * 0.003, 0.8))
+            label
+                .frame(width: s * (tab.1 - tab.0), height: tabH)
+                .offset(x: s * tab.0, y: tabH * 0.04)
+        }
+        .frame(width: s, height: s, alignment: .topLeading)
+    }
+}
+
+extension View {
+    /// Printed on the paper label of a divider's tab, `tabH` high.
+    func tabPaper(height tabH: CGFloat) -> some View {
+        let s = tabH / 0.088 // as `DividerFace.label`
+        return foregroundStyle(CrateInk.ink)
+            .padding(.horizontal, s * 0.016)
+            .frame(height: tabH * 0.7)
+            .background(
+                RoundedRectangle(cornerRadius: s * 0.006)
+                    .fill(CrateInk.paper)
+                    .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+            )
+            .fixedSize()
     }
 }
 
@@ -395,9 +416,7 @@ struct ProjectedDivider: View, @preconcurrency Animatable {
 
     var body: some View {
         DividerFace(divider: divider, status: status, size: camera.size, tabHeight: tabHeight)
-            .frame(width: camera.size, height: camera.size)
-            .projectionEffect(camera.transform(pose))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .stood(at: pose, by: camera)
     }
 }
 

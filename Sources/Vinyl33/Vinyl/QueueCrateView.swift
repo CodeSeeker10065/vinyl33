@@ -59,7 +59,7 @@ struct QueueCrateView: View {
                     Color.black.opacity(0.92)
                         .allowsHitTesting(false)
 
-                    BinBackView(bin: bin)
+                    BinBackView(camera: bin.camera)
                         .zIndex(0)
 
                     // Shuffle and repeat: dividers standing at the back.
@@ -96,7 +96,7 @@ struct QueueCrateView: View {
                                                     removal: .opacity.combined(with: .scale(scale: 0.9))))
                     }
 
-                    BinFrontView(bin: bin)
+                    BinFrontView(camera: bin.camera)
                         .zIndex(150)
 
                     wallLabel(list: list, focus: focus)
@@ -432,23 +432,9 @@ struct QueueCrateView: View {
                     .foregroundStyle(.white.opacity(0.4))
             }
             Spacer()
-            Button(action: onClose) {
-                HStack(spacing: 5) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                    Text("Close crate")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(Capsule().fill(.white.opacity(0.10)))
-            }
-            .buttonStyle(.plain)
+            ClosePill(title: "Close crate", action: onClose)
         }
     }
-
-    private static let ink = Color(red: 0.16, green: 0.10, blue: 0.06)
 
     /// The paper label tacked on the bin's front: the open record — or,
     /// while holding one, where it would slot in.
@@ -488,37 +474,24 @@ struct QueueCrateView: View {
                           : "digging through the crate…", bold: false)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color(red: 0.93, green: 0.89, blue: 0.80))
-                .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-        )
+        .wallPaper()
         .rotationEffect(.degrees(-1.5))
     }
 
     private func labelLine(_ text: String, bold: Bool) -> some View {
         Text(text)
             .font(.system(size: bold ? 13 : 10.5, weight: bold ? .bold : .regular, design: .serif))
-            .foregroundStyle(Self.ink.opacity(bold ? 1 : 0.7))
+            .foregroundStyle(CrateInk.ink.opacity(bold ? 1 : 0.7))
             .lineLimit(1)
     }
 
     private func labelBadge(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 8, weight: .heavy, design: .monospaced))
-            .kerning(1.4)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(color))
-            .fixedSize()
+        LabelBadge(text: text, color: color)
     }
 
     private func badge(for item: QueueItem) -> some View {
         Group {
-            if item.current { labelBadge("NOW SPINNING", Color(red: 0.80, green: 0.25, blue: 0.18)) }
+            if item.current { labelBadge("NOW SPINNING", CrateInk.red) }
             else if isPlayed(item) { labelBadge("PLAYED", Color(white: 0.45)) }
             else if item.autoplay { labelBadge("AUTOPLAY", Color(red: 0.25, green: 0.42, blue: 0.62)) }
             else { labelBadge("UP NEXT", Color(red: 0.22, green: 0.48, blue: 0.30)) }
@@ -630,19 +603,7 @@ struct QueueCrateView: View {
 
     private func pillButton(_ title: String, symbol: String?, primary: Bool,
                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if let symbol {
-                    Image(systemName: symbol).font(.system(size: 11, weight: .bold))
-                }
-                Text(title).font(.system(size: 12, weight: primary ? .bold : .semibold))
-            }
-            .foregroundStyle(primary ? .black : .white.opacity(0.85))
-            .padding(.horizontal, primary ? 16 : 14)
-            .frame(height: 32)
-            .background(Capsule().fill(primary ? .white.opacity(0.9) : .white.opacity(0.10)))
-        }
-        .buttonStyle(.plain)
+        CratePill(title: title, symbol: symbol, primary: primary, action: action)
     }
 
     private func textButton(_ title: String, symbol: String,
@@ -793,6 +754,17 @@ struct CrateBin {
 
 // MARK: - Bin drawing
 
+/// A crate's sides, in record sizes (Up next's, unless told otherwise).
+struct CrateBox {
+    var halfWidth = CrateBin.halfWidth
+    var frontZ = CrateBin.frontZ
+    var backZ = CrateBin.backZ
+    var wallHeight = CrateBin.wallHeight
+    var backHeight = CrateBin.backHeight
+    /// The front wall's thickness.
+    static let thickness = 0.05
+}
+
 private enum Wood {
     static let dark = Color(red: 0.10, green: 0.065, blue: 0.045)
     static let inside = Color(red: 0.20, green: 0.13, blue: 0.08)
@@ -802,14 +774,15 @@ private enum Wood {
 }
 
 /// Floor, back and side panels: everything behind the records.
-private struct BinBackView: View {
-    let bin: CrateBin
+struct BinBackView: View {
+    let camera: CrateCamera
+    var box = CrateBox()
 
     var body: some View {
         Canvas { context, _ in
-            let c = bin.camera
-            let hw = CrateBin.halfWidth, fz = CrateBin.frontZ, bz = CrateBin.backZ
-            let wh = CrateBin.wallHeight, bh = CrateBin.backHeight
+            let c = camera
+            let hw = box.halfWidth, fz = box.frontZ, bz = box.backZ
+            let wh = box.wallHeight, bh = box.backHeight
             func face(_ pts: [(Double, Double, Double)], _ color: Color) {
                 var path = Path()
                 path.addLines(pts.map { c.project(x: $0.0, y: $0.1, z: $0.2) })
@@ -834,14 +807,15 @@ private struct BinBackView: View {
 }
 
 /// The low front wall, in front of everything in the bin.
-private struct BinFrontView: View {
-    let bin: CrateBin
+struct BinFrontView: View {
+    let camera: CrateCamera
+    var box = CrateBox()
 
     var body: some View {
         Canvas { context, _ in
-            let c = bin.camera
-            let hw = CrateBin.halfWidth, fz = CrateBin.frontZ, wh = CrateBin.wallHeight
-            let t = 0.05 // wall thickness
+            let c = camera
+            let hw = box.halfWidth, fz = box.frontZ, wh = box.wallHeight
+            let t = CrateBox.thickness
             func quad(_ pts: [(Double, Double, Double)]) -> Path {
                 var path = Path()
                 path.addLines(pts.map { c.project(x: $0.0, y: $0.1, z: $0.2) })
@@ -886,9 +860,7 @@ private struct ProjectedRecord: View, @preconcurrency Animatable {
             .overlay(alignment: .topLeading) {
                 if let peg { PlacedPeg(peg: peg, size: camera.size) }
             }
-            .frame(width: camera.size, height: camera.size)
-            .projectionEffect(camera.transform(pose))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .stood(at: pose, by: camera)
     }
 }
 

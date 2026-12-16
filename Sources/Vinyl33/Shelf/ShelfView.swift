@@ -359,19 +359,7 @@ struct ShelfView: View {
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             }
             Spacer()
-            Button(action: onClose) {
-                HStack(spacing: 5) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                    Text("Close shelf")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(Capsule().fill(.white.opacity(0.10)))
-            }
-            .buttonStyle(.plain)
+            ClosePill(title: "Close shelf", action: onClose)
         }
     }
 
