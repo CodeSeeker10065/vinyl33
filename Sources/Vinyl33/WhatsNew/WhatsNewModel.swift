@@ -177,6 +177,10 @@ final class WhatsNewModel {
         pending != nil || !notes.featuresToReopen(current: version, updatedFrom: memory.updatedFrom).isEmpty
     }
 
+    /// Not here yet, but on its way: just launched into a new version, or
+    /// waiting for the stage.
+    var isComing: Bool { openTask != nil || (pending != nil && !launched) }
+
     private func bring(_ features: [WhatsNewFeature], at index: Int = 0, back: Bool = false) {
         openTask = Task { [weak self] in
             await self?.load(features)

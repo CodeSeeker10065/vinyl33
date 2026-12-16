@@ -76,7 +76,7 @@ final class NotchIslandController: NSObject {
     private var interactiveSize: CGSize {
         guard let metrics else { return .zero }
         return metrics.islandSize(expanded: model.isExpanded, hasTrack: state.hasTrack,
-                                  showsLyric: !state.currentSyncedLines.isEmpty)
+                                  showsLyric: state.showsLyricStrip)
     }
 
     // MARK: Hover → expand / collapse (debounced)

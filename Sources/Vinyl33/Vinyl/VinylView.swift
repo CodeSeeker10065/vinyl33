@@ -28,11 +28,15 @@ struct VinylView: View {
     var initialShowShelf = false  // snapshot/debug hook
     var initialShelfPull: String? // snapshot/debug hook
 
+    /// A friend's record landing on the deck.
+    @Environment(GiftPost.self) private var gifts: GiftPost?
     @State private var spin = SpinModel()
     @State private var dragFraction: Double?
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var showShelf = false
+    /// The friend's record on the deck was opened from the shelf.
+    @State private var giftFromShelf = false
     @State private var showLooks = false
     /// A record taken from the queue crate on its way onto the turntable.
     @State private var drop: RecordDrop?
@@ -96,6 +100,16 @@ struct VinylView: View {
         sharingTheStage
             .onChange(of: whatsNew?.isShown) { (_: Bool?, on: Bool?) in
                 if on == true { clearTheStage() }
+            }
+            .onChange(of: gifts?.arrival != nil) { (_: Bool, here: Bool) in
+                if here {
+                    giftFromShelf = showShelf && gifts?.arrival?.parcel.isFromShelf == true
+                    clearTheStage()
+                    showLooks = false
+                } else if giftFromShelf, gifts?.wasPlayed == false {
+                    // Put away again: back to the shelf it was opened from.
+                    withAnimation(.easeInOut(duration: 0.3)) { showShelf = true }
+                }
             }
             .onChange(of: whatsNew?.request) { (_: WhatsNewModel.Request?, request: WhatsNewModel.Request?) in
                 open(request?.action)
@@ -348,13 +362,13 @@ struct VinylView: View {
                 BackgroundView(artwork: state.artwork)
 
                 if showLyrics {
-                    LyricsPanel(state: state, commands: commands, size: sleeveSize, now: now)
+                    LyricsPanel(state: state, size: sleeveSize, now: now)
                         .shelfAnchor("sleeve")
                         .position(sleeveCenter)
                         .transition(.opacity)
                 } else {
                     FlippingSleeve(flipped: $sleeveFlipped) {
-                        AlbumSleeve(artwork: state.artwork, size: sleeveSize,
+                        AlbumSleeve(artwork: state.artwork, size: sleeveSize, written: state.written,
                                     like: state.hasTrack ? state.likeStatus : .unavailable,
                                     onToggleLike: {
                                         LikeActions.toggle(.like, state: state, commands: commands)
@@ -516,6 +530,8 @@ struct BackgroundView: View {
 private struct AlbumSleeve: View {
     let artwork: NSImage?
     let size: CGFloat
+    /// The record was pressed by a friend: its plain white sleeve.
+    var written: GiftCard?
     /// Liked: a heart in silver paint pen low on the cover's right; with
     /// the pointer on the sleeve, a sketch of it to click.
     var like: PlayerState.LikeStatus = .unavailable
@@ -526,7 +542,9 @@ private struct AlbumSleeve: View {
     var body: some View {
         let _ = CratePerf.shared.countSleeve()
         Group {
-            if let artwork {
+            if let written {
+                WhiteSleeve(card: written, size: size).equatable()
+            } else if let artwork {
                 Image(nsImage: artwork)
                     .resizable()
                     .scaledToFill()
@@ -563,7 +581,6 @@ private struct AlbumSleeve: View {
 
 private struct LyricsPanel: View {
     let state: PlayerState
-    let commands: PlayerController
     let size: CGFloat
     let now: Date
 
@@ -574,21 +591,6 @@ private struct LyricsPanel: View {
                     .font(.system(size: 11, weight: .heavy, design: .monospaced))
                     .kerning(2.5)
                     .foregroundStyle(.white.opacity(0.55))
-                Button {
-                    commands.setSyncedLyricsEnabled(!state.syncedLyricsPreferred)
-                } label: {
-                    Text("SYNC")
-                        .font(.system(size: 8, weight: .heavy, design: .monospaced))
-                        .kerning(1.2)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(state.syncedLyricsPreferred
-                            ? .white.opacity(0.85) : .white.opacity(0.08)))
-                        .foregroundStyle(state.syncedLyricsPreferred
-                            ? .black : .white.opacity(0.55))
-                }
-                .buttonStyle(.plain)
-                .help("Time-synced lyrics via LRCLIB (sends title, artist and duration to lrclib.net; one lookup per song)")
                 Spacer()
                 if !state.lyricsSource.isEmpty {
                     Text(state.lyricsSource)
@@ -596,21 +598,29 @@ private struct LyricsPanel: View {
                         .foregroundStyle(.white.opacity(0.3))
                 }
             }
+            .frame(height: 16)
 
             switch state.lyricsStatus {
             case .loaded:
-                if state.lyricsLines.isEmpty {
-                    ScrollView(showsIndicators: false) {
-                        Text(state.lyricsText)
-                            .font(.system(size: size * 0.032, weight: .medium, design: .serif))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .lineSpacing(size * 0.016)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.bottom, 20)
+                // Timed lines that come after the plain words take their place with a slow fade.
+                ZStack {
+                    if state.lyricsLines.isEmpty {
+                        ScrollView(showsIndicators: false) {
+                            Text(state.lyricsText)
+                                .font(.system(size: size * 0.032, weight: .medium, design: .serif))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .lineSpacing(size * 0.016)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.bottom, 20)
+                        }
+                        .transition(.inTurn(1))
+                    } else {
+                        karaoke
+                            .id(state.lyricsTrackID)
+                            .transition(.inTurn(1))
                     }
-                } else {
-                    karaoke
                 }
+                .animation(LyricsFollow.swap, value: state.lyricsLines.isEmpty)
             case .loading:
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
@@ -644,36 +654,25 @@ private struct LyricsPanel: View {
         .shadow(color: .black.opacity(0.55), radius: 26, x: -6, y: 14)
     }
 
-    /// Synced mode: highlighted current line, auto-scrolled to center.
+    /// Timed lines: highlighted current line, auto-scrolled to center.
     private var karaoke: some View {
         let position = state.currentPosition(at: now) + 0.25 // slight lead
         let currentIndex = state.lyricsLines.lastIndex { $0.time <= position } ?? -1
 
-        return ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: size * 0.022) {
-                    ForEach(Array(state.lyricsLines.enumerated()), id: \.offset) { index, line in
-                        Text(line.text.isEmpty ? "♪" : line.text)
-                            .font(.system(size: size * (index == currentIndex ? 0.037 : 0.030),
-                                          weight: index == currentIndex ? .bold : .medium,
-                                          design: .serif))
-                            .foregroundStyle(index == currentIndex
-                                ? .white : .white.opacity(0.35))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(index)
-                    }
-                }
-                .padding(.vertical, size * 0.35) // room to center first/last lines
-            }
-            .onAppear {
-                if currentIndex >= 0 { proxy.scrollTo(currentIndex, anchor: .center) }
-            }
-            .onChange(of: currentIndex) { _, index in
-                guard index >= 0 else { return }
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    proxy.scrollTo(index, anchor: .center)
+        return LyricsScroll(current: currentIndex, now: now) {
+            VStack(alignment: .leading, spacing: size * 0.022) {
+                ForEach(Array(state.lyricsLines.enumerated()), id: \.offset) { index, line in
+                    Text(line.text.isEmpty ? "♪" : line.text)
+                        .font(.system(size: size * (index == currentIndex ? 0.037 : 0.030),
+                                      weight: index == currentIndex ? .bold : .medium,
+                                      design: .serif))
+                        .foregroundStyle(index == currentIndex
+                            ? .white : .white.opacity(0.35))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(index)
                 }
             }
+            .padding(.vertical, size * 0.35) // room to center first/last lines
         }
     }
 }
@@ -690,7 +689,8 @@ private struct RecordView: View {
         PressingReader(source: .image(state.artwork), title: state.title) { pressing in
             RecordDiscFace(title: state.hasTrack ? state.title : "VINYL 33⅓",
                            artist: state.hasTrack ? state.artist : "drop a record",
-                           diameter: diameter, angle: angle, pressing: pressing)
+                           diameter: diameter, angle: angle,
+                           pressing: state.written == nil ? pressing : nil, written: state.written)
         }
         .shadow(color: .black.opacity(0.5), radius: 20, x: 4, y: 12)
     }

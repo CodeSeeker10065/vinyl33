@@ -60,8 +60,19 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
     /// Saved in the listener's YouTube Music library (shown on the shelf's
     /// library side), not kept on this Mac.
     var fromLibrary: Bool? = nil
+    /// Pressed for the listener by a friend (and filed as a mixtape): what's
+    /// written on it.
+    var gift: GiftCard? = nil
+    /// A friend's, still in its mailer: it was put away before it was opened.
+    var sealed: Bool? = nil
 
     var isSong: Bool { (kind ?? .song) == .song }
+
+    /// What's on it: an album's or mixtape's songs (none while an album's
+    /// aren't known), or the song itself.
+    var songs: [ShelfTrack] {
+        isSong ? [ShelfTrack(title: title, artist: artist, videoId: videoId, duration: "")] : tracks ?? []
+    }
 
     var id: String {
         if !isSong, let collectionId { return (kind ?? .song).rawValue + ":" + collectionId }
@@ -116,16 +127,21 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
                      cover: artworkURL, playlistId: playlistId)
     }
 
-    /// "Album · 11 songs", "Mixtape · 24 songs", or nil for a song.
+    /// "Album · 11 songs", "Mixtape · 24 songs", "White label · 1 song" (a
+    /// friend's), or nil for a song.
     var countLabel: String? {
         guard !isSong else { return nil }
         let count = tracks?.count ?? 0
-        return (kind == .album ? "Album" : "Mixtape") + " · \(count) song\(count == 1 ? "" : "s")"
+        return (kind == .album ? "Album" : gift == nil ? "Mixtape" : "White label") + " · \(count) song\(count == 1 ? "" : "s")"
     }
 
-    /// Filed the record-store way: by artist, "The" left off.
+    /// Who it's from, on a friend's that says so.
+    var sender: String? { gift.flatMap { $0.from.isEmpty ? nil : $0.from } }
+
+    /// Filed the record-store way: by artist, "The" left off (a friend's by
+    /// who it's from).
     var sortKey: String {
-        var key = (artist.isEmpty ? title : artist)
+        var key = (sender ?? (artist.isEmpty ? title : artist))
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespaces)
         if key.hasPrefix("the ") { key.removeFirst(4) }
@@ -161,26 +177,44 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
 
 /// The listener's own shelf, kept by the app (not their YouTube Music
 /// library): songs put on it from the deck or the crate. Saved as JSON in
-/// Application Support/Vinyl33/shelf.json. No cap.
+/// Application Support/Vinyl33/shelf.json. No cap. What friends sent is kept
+/// beside it in friends.json: a file of its own, as an app from before that
+/// would save over what it doesn't know (the note, who it's from).
 @MainActor
 @Observable
 final class ShelfStore {
-    static let shared = ShelfStore()
+    static let shared = ShelfStore(folder: isTestRun ? nil : defaultFolder)
+
+    /// Tests share the Mac with the listener's own shelf: never read or
+    /// written by them.
+    private static let isTestRun = ["xctest", "swiftpm-testing-helper"].contains(ProcessInfo.processInfo.processName)
 
     enum SortOrder: String { case artist, recent }
 
     /// In the order they were put on (oldest first).
     private(set) var records: [ShelfRecord] = []
+    /// What friends sent, in the order it came (oldest first).
+    private(set) var friends: [ShelfRecord] = []
     /// The last one put on, so an open shelf can show it sliding in.
     private(set) var lastAdded: String?
 
+    /// How the showing shelf is filed. Friends' records have their own
+    /// order: newest first until it's changed.
     var sortOrder: SortOrder {
-        didSet { if persistent { UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortKey) } }
+        get { source == .friends ? friendsOrder : shelfOrder }
+        set { if source == .friends { friendsOrder = newValue } else { shelfOrder = newValue } }
+    }
+    private var shelfOrder: SortOrder {
+        didSet { if persistent { UserDefaults.standard.set(shelfOrder.rawValue, forKey: Self.sortKey) } }
+    }
+    private var friendsOrder: SortOrder {
+        didSet { if persistent { UserDefaults.standard.set(friendsOrder.rawValue, forKey: Self.friendsSortKey) } }
     }
 
-    /// Which shelf is showing: the records kept here, or the albums saved
-    /// in the listener's YouTube Music library (remembered).
-    enum Source: String { case mine, library }
+    /// Which shelf is showing: the records kept here, the albums saved in
+    /// the listener's YouTube Music library, or what friends sent
+    /// (remembered).
+    enum Source: String { case mine, library, friends }
     var source: Source {
         didSet { if persistent { UserDefaults.standard.set(source.rawValue, forKey: Self.sourceKey) } }
     }
@@ -194,13 +228,22 @@ final class ShelfStore {
     @ObservationIgnored private(set) var librarySynced: Date?
 
     /// The records on the showing shelf.
-    var shown: [ShelfRecord] { source == .mine ? records : library }
+    var shown: [ShelfRecord] {
+        switch source {
+        case .mine: records
+        case .library: library
+        case .friends: friends
+        }
+    }
 
     @ObservationIgnored private var persistent = true
     private static let sortKey = "shelfSortOrder"
+    private static let friendsSortKey = "shelfFriendsSortOrder"
 
-    /// Where shelf.json and library.json live.
+    /// Where shelf.json, friends.json and library.json live (nil: nowhere,
+    /// it's all in memory).
     private let folder: URL?
+    var isInMemory: Bool { folder == nil }
     /// Albums are looked over online (`checkAlbums`); off in tests and snapshots.
     private let checksAlbums: Bool
 
@@ -208,7 +251,8 @@ final class ShelfStore {
          checksAlbums: Bool = ProcessInfo.processInfo.environment["VINYL33_SNAPSHOT"] == nil) {
         self.folder = folder
         self.checksAlbums = checksAlbums
-        sortOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(SortOrder.init) ?? .artist
+        shelfOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(SortOrder.init) ?? .artist
+        friendsOrder = UserDefaults.standard.string(forKey: Self.friendsSortKey).flatMap(SortOrder.init) ?? .recent
         source = UserDefaults.standard.string(forKey: Self.sourceKey).flatMap(Source.init) ?? .mine
         load()
         library = Self.read(libraryURL) ?? []
@@ -312,7 +356,7 @@ final class ShelfStore {
     }
 
     func contains(_ record: ShelfRecord) -> Bool {
-        records.contains { $0.same(as: record) }
+        (record.gift == nil ? records : friends).contains { $0.same(as: record) }
     }
 
     /// The singles a new album would take in (its songs already shelved).
@@ -320,8 +364,14 @@ final class ShelfStore {
         records.filter { $0.isSong && album.albumHolds(title: $0.title, artist: $0.artist, videoId: $0.videoId) }
     }
 
-    /// Puts it on (see `file`).
+    /// Puts it on (see `file`); a friend's goes with the others from friends.
     func add(_ record: ShelfRecord) {
+        guard record.gift == nil else {
+            guard Self.fileFriends(record, into: &friends) else { return }
+            lastAdded = record.id
+            saveFriends()
+            return
+        }
         guard let filed = Self.file(record, into: &records) else { return }
         lastAdded = filed.id
         save()
@@ -350,17 +400,74 @@ final class ShelfStore {
     /// Records from an exported shelf, filed in as Keep files them (see
     /// `ShelfTransfer.merge`). Returns how many were added.
     func importRecords(_ incoming: [ShelfRecord]) -> Int {
-        let (merged, added) = ShelfTransfer.merge(incoming, into: records)
-        guard added > 0 else { return 0 }
+        let sent = incoming.compactMap(Self.checked).filter { Self.fileFriends($0, into: &friends) }.count
+        if sent > 0 { saveFriends() }
+        let (merged, added) = ShelfTransfer.merge(incoming.filter { $0.gift == nil }, into: records)
+        guard added > 0 else { return sent }
         records = merged
         save()
         Task { await checkAlbums() }
-        return added
+        return added + sent
     }
 
     func remove(_ record: ShelfRecord) {
-        records.removeAll { $0.same(as: record) }
-        save()
+        if record.gift != nil {
+            friends.removeAll { $0.same(as: record) }
+            saveFriends()
+        } else {
+            records.removeAll { $0.same(as: record) }
+            save()
+        }
+    }
+
+    // MARK: From friends
+
+    /// What's in friends.json isn't all that's here: the last save failed.
+    @ObservationIgnored private var friendsUnsaved = false
+
+    /// A record that came in the post, kept at once, sealed as it is. One
+    /// that's here already stays as it was. False: it couldn't be saved (it's
+    /// tried again with the next).
+    @discardableResult
+    func receive(_ gift: Gift) -> Bool {
+        var record = gift.record()
+        record.sealed = true
+        guard Self.fileFriends(record, into: &friends) || friendsUnsaved else { return true }
+        return saveFriends()
+    }
+
+    /// Out of its mailer.
+    func opened(_ gift: Gift) {
+        guard let index = friends.firstIndex(where: { $0.collectionId == gift.shelfId }),
+              friends[index].sealed != nil else { return }
+        friends[index].sealed = nil
+        saveFriends()
+    }
+
+    /// False: it's there already.
+    private static func fileFriends(_ record: ShelfRecord, into friends: inout [ShelfRecord]) -> Bool {
+        guard !friends.contains(where: { $0.same(as: record) }) else { return false }
+        friends.append(record)
+        return true
+    }
+
+    /// A friend's record out of a file, checked as one out of a link is (it's
+    /// on the same one-off ID then, too).
+    private static func checked(_ record: ShelfRecord) -> ShelfRecord? {
+        guard let gift = Gift(record) else { return nil }
+        var checked = gift.record(at: record.addedAt)
+        checked.sealed = record.sealed
+        return checked
+    }
+
+    /// Friends' records were kept among the listener's own at first: over
+    /// they go. They only leave shelf.json once they're in friends.json.
+    private func moveFriendsOver() {
+        let sent = records.filter { $0.gift != nil }
+        guard !sent.isEmpty else { return }
+        for record in sent { _ = Self.fileFriends(record, into: &friends) }
+        records.removeAll { $0.gift != nil }
+        if saveFriends() { save() }
     }
 
     /// Remember the video found (or later seen playing) for a record saved without one.
@@ -462,6 +569,7 @@ final class ShelfStore {
     }
 
     private var fileURL: URL? { folder?.appendingPathComponent("shelf.json") }
+    private var friendsURL: URL? { folder?.appendingPathComponent("friends.json") }
 
     nonisolated static func coder() -> (JSONEncoder, JSONDecoder) {
         let encoder = JSONEncoder()
@@ -473,12 +581,24 @@ final class ShelfStore {
     }
 
     private func load() {
+        friends = Self.read(friendsURL) ?? []
         records = Self.read(fileURL) ?? []
+        moveFriendsOver()
     }
 
     private func save() {
         guard persistent else { return }
-        write(records, to: fileURL)
+        // (Not moved over for good yet: they stay in this file too.)
+        write(friendsUnsaved ? records + friends : records, to: fileURL)
+    }
+
+    @discardableResult
+    private func saveFriends() -> Bool {
+        guard persistent else { return true }
+        let waited = friendsUnsaved
+        friendsUnsaved = !write(friends, to: friendsURL)
+        if friendsUnsaved || waited { save() }
+        return !friendsUnsaved
     }
 
     /// A file that's there but can't be read (damaged, half written) is
@@ -498,23 +618,27 @@ final class ShelfStore {
         }
     }
 
-    private func write(_ records: [ShelfRecord], to url: URL?) {
-        guard let url else { return }
+    @discardableResult
+    private func write(_ records: [ShelfRecord], to url: URL?) -> Bool {
+        guard let url else { return true }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
             try Self.coder().0.encode(records).write(to: url, options: .atomic)
+            return true
         } catch {
             NSLog("Vinyl33: shelf — couldn't save \(url.path): \(error)")
+            return false
         }
     }
 
     /// Snapshot/debug hook: these records, in memory only (never saved).
-    func stage(_ records: [ShelfRecord], order: SortOrder) {
+    func stage(_ records: [ShelfRecord], friends: [ShelfRecord] = [], order: SortOrder, source: Source = .mine) {
         persistent = false
         self.records = records
+        self.friends = friends
+        self.source = source
         sortOrder = order
-        source = .mine
     }
 }
 

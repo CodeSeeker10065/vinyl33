@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var wallWatch: WallWindowWatch?
     private var whatsNew: WhatsNewModel?
     private var tour: WelcomeTour?
+    private let gifts = GiftPost()
     private var windowObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -54,9 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         self.tour = tour
         let whatsNew = makeWhatsNew(window: window, modes: modes, wall: wall, tour: tour)
         self.whatsNew = whatsNew
+        gifts.takeTurns(wall: wall, whatsNew: whatsNew, tour: tour) { [weak window] in
+            NSApp.modalWindow != nil || window?.attachedSheet != nil
+        }
+        gifts.play = { [weak controller] in controller?.playFromShelf($0) }
         window.contentView = NSHostingView(rootView: RootView(
             state: state, history: history, commands: controller, webView: webView, wall: wall,
-            whatsNew: whatsNew, tour: tour, onChangeMode: { [weak modes] in modes?.switchTo($0) }
+            whatsNew: whatsNew, tour: tour, gifts: gifts, onChangeMode: { [weak modes] in modes?.switchTo($0) }
         ))
         window.makeKeyAndOrderFront(nil)
         self.window = window
@@ -67,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // (Asked before What's New notes this version down.)
         tour.start(usedBefore: usedBefore || WhatsNewMemory().seen != nil)
         whatsNew.start(usedBefore: usedBefore)
+        gifts.start()
         UpdateChecker.shared.start()
         DemoScript.runIfAsked(state: state, controller: controller, webView: webView, history: history)
     }
@@ -145,6 +151,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return whatsNew
     }
 
+    /// A friend's record: its link was opened (which may have opened the
+    /// app). It lands on the deck in the full player when it's its turn.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard gifts.receive(urls), let window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        modes?.switchTo(.full)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         modes?.savePanelPosition()
     }
@@ -184,6 +198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         tour?.begin()
     }
 
+    /// View → Synced Lyrics (LRCLIB): the off switch for asking lrclib.net.
+    @objc func toggleSyncedLyrics(_ sender: Any?) { modes?.toggleSyncedLyrics() }
+
     // MARK: Liking (Song menu: ⌘L)
 
     /// File → Export Shelf… / Import Shelf….
@@ -215,10 +232,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showNotchIsland(_:)): .notch
         default: nil
         }
+        let overDeck = [#selector(showAlbumWall(_:)), #selector(showWhatsNew(_:)), #selector(showWelcomeTour(_:))]
+        if let action = item.action, overDeck.contains(action), gifts.isShown { return false } // one at a time
+        if item.action == #selector(toggleSyncedLyrics(_:)) {
+            item.state = state.syncedLyricsPreferred ? .on : .off
+            return modes != nil
+        }
         if item.action == #selector(showAlbumWall(_:)) { return wall != nil && modes != nil }
         if item.action == #selector(showWhatsNew(_:)) { return whatsNew?.canReopen == true && modes != nil }
         if item.action == #selector(showWelcomeTour(_:)) { return tour?.isOn == false && modes != nil }
-        if item.action == #selector(exportShelf(_:)) { return !ShelfStore.shared.records.isEmpty }
+        if item.action == #selector(exportShelf(_:)) { return !ShelfStore.shared.records.isEmpty || !ShelfStore.shared.friends.isEmpty }
         guard let target else { return true }
         item.state = modes?.mode == target ? .on : .off
         return modes != nil
@@ -266,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             LyricLine(time: 310, text: "Less than a lover"),
         ]
         fakeState.lyricsText = fakeState.lyricsLines.map(\.text).joined(separator: "\n")
-        fakeState.lyricsTrackID = fakeState.trackID + "|synced"
+        fakeState.lyricsTrackID = fakeState.trackID
         fakeState.lyricsStatus = .loaded
         fakeState.artwork = NSImage(size: NSSize(width: 544, height: 544),
                                     flipped: false) { rect in

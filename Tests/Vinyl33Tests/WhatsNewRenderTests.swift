@@ -35,6 +35,10 @@ struct WhatsNewRenderTests {
         try render("10-one-feature", one)
         try render("11-every-version", everything, index: 6)
         for index in everything.indices { try render("all/\(index)", everything, index: index) }
+
+        let latest = notes.releases.first?.features ?? []
+        for index in latest.indices { try render("latest/\(index + 1)-1280x720", latest, index: index) }
+        try render("latest-minimum-900x580", latest, index: max(latest.count - 1, 0), size: CGSize(width: 900, height: 580))
     }
 
     private func render(_ name: String, _ features: [WhatsNewFeature], index: Int = 0,

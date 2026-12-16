@@ -115,13 +115,14 @@ final class DisplayModeController {
         panel.invalidateShadow()
     }
 
-    func setSyncedLyrics(_ on: Bool) {
-        commands.setSyncedLyricsEnabled(on)
+    /// The small players' menu, and View ▸ Synced Lyrics (LRCLIB).
+    func toggleSyncedLyrics() {
+        commands.setSyncedLyricsEnabled(!state.syncedLyricsPreferred)
         updateLyricsDemand()
     }
 
     /// Lyrics fetching only runs while someone shows them: the mini player's
-    /// drawer, or the pill / notch when synced lines are wanted (plain text
+    /// drawer, or the pill / notch unless Synced Lyrics is off (plain text
     /// is useless in a one-line view).
     private func updateLyricsDemand() {
         let wantsLine = state.syncedLyricsPreferred
@@ -287,11 +288,12 @@ final class DisplayModeController {
                 self.setMiniLyrics(!self.miniShowsLyrics)
             })
         }
-        menu.addItem(ActionMenuItem("Synced Lyrics (LRCLIB)",
+        let synced = ActionMenuItem(LyricsProvider.menuTitle,
                                     checked: state.syncedLyricsPreferred) { [weak self] in
-            guard let self else { return }
-            self.setSyncedLyrics(!self.state.syncedLyricsPreferred)
-        })
+            self?.toggleSyncedLyrics()
+        }
+        synced.toolTip = LyricsProvider.menuHelp
+        menu.addItem(synced)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Vinyl 33⅓",
                      action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")

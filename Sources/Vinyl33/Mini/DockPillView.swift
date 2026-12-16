@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Dock pill: a long capsule that floats over everything. A spinning record
 /// (album art on the label, progress ring around it), the title, and — when
-/// synced lyrics are on — the line being sung right now, karaoke-style.
+/// the lyrics are timed — the line being sung right now, karaoke-style.
 struct DockPillView: View {
     let state: PlayerState
     let commands: PlayerController
@@ -23,7 +23,9 @@ struct DockPillView: View {
     private func pill(now: Date) -> some View {
         HStack(spacing: 12) {
             disc(now: now)
-            info(now: now)
+            // From the song's name to its first line, and back, with a fade.
+            ZStack(alignment: .leading) { info(now: now) }
+                .animation(.easeInOut(duration: 0.6), value: state.currentLyricIndex(at: now) == nil)
                 .allowsHitTesting(false)
             Spacer(minLength: 4)
             HStack(spacing: 6) {
@@ -71,6 +73,7 @@ struct DockPillView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.5))
             }
+            .transition(.inTurn(0.6))
         } else if let index {
             // Karaoke: track name small on top, the current line under it.
             let text = lines[index].text
@@ -94,6 +97,7 @@ struct DockPillView: View {
                 .clipped()
                 .animation(.easeOut(duration: 0.3), value: index)
             }
+            .transition(.inTurn(0.6))
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.title)
@@ -105,6 +109,7 @@ struct DockPillView: View {
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
             }
+            .transition(.inTurn(0.6))
         }
     }
 }

@@ -15,6 +15,8 @@ struct QueueCrateView: View {
     let onClose: () -> Void
 
     @State private var model: CrateModel
+    /// A record pressed for a friend over it (sent from the keep button).
+    @Environment(GiftPost.self) private var gifts: GiftPost?
 
     init(state: PlayerState, commands: PlayerController,
          initialPull: CrateModel.Pull = .none,
@@ -183,6 +185,7 @@ struct QueueCrateView: View {
             }
         }
         .onAppear {
+            model.isCovered = { [gifts] in gifts?.isShown == true }
             model.installMonitor()
             commands.setQueueVisible(true)
         }
@@ -906,6 +909,8 @@ final class CrateModel {
     @ObservationIgnored private let commands: PlayerController
     @ObservationIgnored private let onClose: () -> Void
     @ObservationIgnored private let onPlay: (QueueItem, RecordDropOrigin?) -> Void
+    /// A record is being pressed over the crate: the keys are for that.
+    @ObservationIgnored var isCovered: () -> Bool = { false }
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var scrollAccumulator: CGFloat = 0
     @ObservationIgnored private var pullTask: Task<Void, Never>?
@@ -1623,7 +1628,7 @@ final class CrateModel {
     private func handle(_ event: NSEvent) -> Bool {
         // Only the deck's own window: the mini player / pill / notch are
         // panels, and the deck stays alive (hidden) while they're up.
-        guard let window = event.window, window.isVisible, !(window is NSPanel) else {
+        guard let window = event.window, window.isVisible, !(window is NSPanel), !isCovered() else {
             return false
         }
         switch event.type {

@@ -7,7 +7,8 @@ import SwiftUI
 /// or newest first. Rest on a spine and its record tips out of the row to
 /// show its cover; click it and the
 /// record rises out of its slot, turning to show its cover (the vinyl
-/// peeking out), with Play, Take off shelf and Put back.
+/// peeking out), with Play, Take off shelf and Put back. Its other sides are
+/// the albums in the YouTube Music library, and what friends sent.
 struct ShelfView: View {
     /// The stage's coordinate space: where a spine's slot is, for the
     /// record coming out of it and going back in.
@@ -17,6 +18,8 @@ struct ShelfView: View {
     let onClose: () -> Void
 
     @State private var model: ShelfModel
+    /// Where "Send to a Friend" takes a record.
+    @Environment(GiftPost.self) private var gifts: GiftPost?
     private var store: ShelfStore { ShelfStore.shared }
 
     init(commands: PlayerController, initialPull: String? = nil, onClose: @escaping () -> Void) {
@@ -74,6 +77,8 @@ struct ShelfView: View {
         }
         .onAppear {
             if store.source == .library { commands.syncLibrary() }
+            model.isCovered = { [gifts] in gifts?.isShown == true }
+            model.openParcel = { [gifts] in gifts?.open($0) }
             model.installMonitor()
             ShelfFlight.shared.shelfOpen = true
         }
@@ -148,7 +153,14 @@ struct ShelfView: View {
         let tipped = model.tipped == record.id && model.pulled == nil
         let pulled = model.pulled?.id == record.id
         return ZStack {
-            SpineView(record: record, height: height, pulled: pulled)
+            Group {
+                if record.sealed == true, let gift = record.gift {
+                    ParcelView(card: gift, height: height)
+                        .accessibilityLabel("\(record.parcelName), not opened yet")
+                } else {
+                    SpineView(record: record, height: height, pulled: pulled)
+                }
+            }
                 // Under the pointer: nudged up a touch, catching more light.
                 // Pulled out, it's drawn coming out (see PulledPeek): the
                 // slot behind it is empty.
@@ -166,8 +178,10 @@ struct ShelfView: View {
                 .onHover { inside in
                     if inside { model.hover(record.id) } else { model.unhover(record.id) }
                 }
-                .onTapGesture { model.pull(record) }
-                .help("\(record.title) — \(record.artist)")
+                .onTapGesture { model.pick(record) }
+                .help(record.sealed == true ? "\(record.parcelName), not opened yet. Click to open it"
+                      : record.gift != nil ? record.title + (record.sender.map { " — from " + $0 } ?? "")
+                      : "\(record.title) — \(record.artist)")
         }
         // Where its slot is, for the record coming out and going back.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stage)) } action: {
@@ -236,18 +250,23 @@ struct ShelfView: View {
                 identity: TakenOff(progress: 1, slot: model.pullSlot, center: center, side: side)))
             .zIndex(12)
 
-        details(record)
+        // There's more to say about a friend's: in a small window it keeps
+        // clear of the header, and a little lower.
+        let header: CGFloat = 90, sent = record.gift != nil
+        let middle = sent && size.height < 560 ? (header + size.height - 26) / 2 : center.y
+        details(record, in: size)
             .frame(width: detailsWidth, alignment: .leading)
+            .frame(height: sent ? 2 * (middle - header) : nil)
             .position(x: left + side * (1 + RecordFace.vinylSlide) + 44 + detailsWidth / 2,
-                      y: center.y)
+                      y: middle)
             .transition(.opacity.combined(with: .offset(x: 24)))
             .zIndex(11)
     }
 
-    private func details(_ record: ShelfRecord) -> some View {
-        let library = record.fromLibrary == true
+    private func details(_ record: ShelfRecord, in size: CGSize) -> some View {
+        let library = record.fromLibrary == true, sent = record.gift != nil
         return VStack(alignment: .leading, spacing: 8) {
-            Text((library ? "IN YOUR YOUTUBE MUSIC LIBRARY" : "ON YOUR SHELF")
+            Text((library ? "IN YOUR YOUTUBE MUSIC LIBRARY" : sent ? "FROM FRIENDS" : "ON YOUR SHELF")
                  + (store.sortOrder == .artist ? " · \(record.letter)" : ""))
                 .font(.system(size: 10, weight: .bold))
                 .kerning(1.2)
@@ -263,16 +282,25 @@ struct ShelfView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(2)
             }
-            Text(([record.tracks == nil && library ? "Album" : record.countLabel ?? "Song"]
-                  + (library ? [] : ["added " + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year())]))
+            if let gift = record.gift { written(gift) }
+            Text(([record.kind == .album && record.songs.isEmpty ? "Album" : record.countLabel ?? "Song"]
+                  + (library ? [] : [(sent ? "came " : "added ") + record.addedAt.formatted(.dateTime.day().month(.abbreviated).year())]))
                     .joined(separator: " · "))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.45))
             if let tracks = record.tracks, !tracks.isEmpty {
-                tracklist(tracks)
-            } else if library {
+                if sent {
+                    // As many as there's room for, under the note.
+                    ViewThatFits(in: .vertical) {
+                        ForEach((1...6).reversed(), id: \.self) { tracklist(tracks, rows: $0) }
+                    }
+                    .layoutPriority(-1)
+                } else {
+                    tracklist(tracks, rows: rows(record, in: size))
+                }
+            } else if record.kind == .album {
                 HStack(spacing: 8) {
                     if model.tracksFailed {
                         Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
@@ -287,43 +315,106 @@ struct ShelfView: View {
                 .frame(height: 40)
             }
             HStack(spacing: 10) {
-                ShelfPill(title: record.isSong ? "Play" : "Play from the top", symbol: "play.fill",
+                ShelfPill(title: record.songs.count == 1 ? "Play" : "Play from the top", symbol: "play.fill",
                           primary: true) { model.play() }
                 ShelfPill(title: "Put back", symbol: nil, primary: false) { model.putBack() }
             }
             .padding(.top, 8)
-            if library {
-                // Your YouTube Music library is only read, never changed:
-                // the one thing to do here is keep a copy on this Mac.
-                let kept = store.contains(record)
-                Button { store.keep(record) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: kept ? "checkmark.circle.fill" : "plus.circle")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(kept ? "On my shelf too" : "Keep on my shelf")
-                            .font(.system(size: 11.5, weight: .semibold))
+            HStack(spacing: 14) {
+                SendToFriend(missing: model.songsMissing(from: record)) { gifts?.press(record) }
+                if library {
+                    // Your YouTube Music library is only read, never changed:
+                    // the one thing to do here is keep a copy on this Mac.
+                    let kept = store.contains(record)
+                    Button { store.keep(record) } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: kept ? "checkmark.circle.fill" : "plus.circle")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(kept ? "On my shelf too" : "Keep on my shelf")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.white.opacity(kept ? 0.45 : 0.75))
                     }
-                    .foregroundStyle(.white.opacity(kept ? 0.45 : 0.75))
+                    .buttonStyle(.plain)
+                    .disabled(kept || record.tracks == nil)
+                } else if !sent {
+                    quietButton("Take off shelf", symbol: "minus.circle") { model.takeOff() }
                 }
-                .buttonStyle(.plain)
-                .disabled(kept || record.tracks == nil)
-                .padding(.top, 2)
-            } else {
-                Button { model.takeOff() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "minus.circle").font(.system(size: 10, weight: .semibold))
-                        Text("Take off shelf").font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .padding(.top, 2)
+            if sent {
+                ZStack(alignment: .leading) {
+                    if model.isAsking { askingFirst.transition(.opacity) } else { friendsButtons(record).transition(.opacity) }
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 2)
+                .frame(height: 38, alignment: .top)
+                .padding(.top, 4)
             }
         }
     }
 
+    private func friendsButtons(_ record: ShelfRecord) -> some View {
+        HStack(spacing: 16) {
+            quietButton("Open the parcel again", symbol: "shippingbox") { model.openParcel(record) }
+            quietButton("Take off shelf", symbol: "minus.circle") { model.askFirst() }
+        }
+    }
+
+    /// A friend's record can't be got back: asked once before it goes.
+    private var askingFirst: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Delete it for good? It can't be got back.")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+            HStack(spacing: 16) {
+                quietButton("Delete it", symbol: "trash", tint: Color(red: 1, green: 0.52, blue: 0.45)) { model.takeOff() }
+                quietButton("Keep it", symbol: nil) { model.stopAsking() }
+            }
+        }
+        .fixedSize()
+    }
+
+    private func quietButton(_ title: String, symbol: String?, tint: Color = .white.opacity(0.6),
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)) }
+                Text(title).font(.system(size: 11.5, weight: .semibold))
+            }
+            .foregroundStyle(tint)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    /// What a friend wrote on it.
+    private func written(_ gift: GiftCard) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !gift.from.isEmpty || !gift.to.isEmpty {
+                Text([gift.to.isEmpty ? "Pressed" : "Pressed for \(gift.to)", gift.from.isEmpty ? "" : "by \(gift.from)"]
+                    .filter { !$0.isEmpty }.joined(separator: " "))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+            }
+            if !gift.note.isEmpty {
+                Text(gift.note)
+                    .font(Handwriting.font(15))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+    }
+
+    /// How many show at once: fewer where the buttons would be pushed out of
+    /// a small window.
+    private func rows(_ record: ShelfRecord, in size: CGSize) -> Int {
+        size.height < 560 ? (record.artist.isEmpty ? 6 : 5) : 9
+    }
+
     /// An album's or mixtape's songs; click one to play from there.
-    private func tracklist(_ tracks: [ShelfTrack]) -> some View {
+    private func tracklist(_ tracks: [ShelfTrack], rows: Int) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
@@ -334,7 +425,7 @@ struct ShelfView: View {
                 }
             }
         }
-        .frame(height: min(CGFloat(tracks.count) * 24, 9 * 24))
+        .frame(height: CGFloat(min(tracks.count, rows)) * 24)
         .padding(.vertical, 2)
     }
 
@@ -345,6 +436,7 @@ struct ShelfView: View {
             Text("Shelf")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white.opacity(0.92))
+                .fixedSize()
             sourceToggle
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             if store.source == .library {
@@ -352,23 +444,30 @@ struct ShelfView: View {
             }
             if !store.shown.isEmpty {
                 let count = store.shown.count
-                Text("\(count) record\(count == 1 ? "" : "s")")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
+                // (Left out where a small window hasn't the room.)
+                ViewThatFits(in: .horizontal) {
+                    Text("\(count) record\(count == 1 ? "" : "s")")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .fixedSize()
+                    Color.clear.frame(width: 0, height: 1)
+                }
+                .layoutPriority(1)
                 sortToggle
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             }
-            Spacer()
-            ClosePill(title: "Close shelf", action: onClose)
+            Spacer(minLength: 0)
+            ClosePill(title: "Close shelf", action: onClose).fixedSize()
         }
     }
 
-    /// My shelf | YouTube Music library: the records kept here, or the
-    /// albums saved in YTM (remembered).
+    /// My shelf | YouTube Music library | From friends: the records kept
+    /// here, the albums saved in YTM, or what friends sent (remembered).
     private var sourceToggle: some View {
         HStack(spacing: 2) {
             sourceOption("My shelf", symbol: "books.vertical", .mine)
             sourceOption("YouTube Music library", symbol: "music.note.house", .library)
+            sourceOption("From friends", symbol: "shippingbox", .friends)
         }
         .padding(3)
         .background(Capsule().fill(.black.opacity(0.3)))
@@ -389,6 +488,7 @@ struct ShelfView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .fixedSize()
     }
 
     /// Syncing… / a refresh button.
@@ -437,6 +537,7 @@ struct ShelfView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .fixedSize()
     }
 
     /// The record the pointer rests on, tipped forward in its own slot like
@@ -467,10 +568,16 @@ struct ShelfView: View {
     private var caption: some View {
         let record = store.shown.first { $0.id == model.hovered }
         return Group {
-            if let record, model.pulled == nil {
+            if let record, model.pulled == nil, record.sealed == true {
+                (Text(record.parcelName).font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
+                 + Text("  ·  not opened yet").font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.white.opacity(0.6)))
+                    .lineLimit(1)
+            } else if let record, model.pulled == nil {
                 (Text(record.title).font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
-                 + Text(record.artist.isEmpty ? "" : "  ·  " + record.artist)
+                 + Text(record.sender.map { "  ·  from " + $0 } ?? (record.artist.isEmpty ? "" : "  ·  " + record.artist))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(.white.opacity(0.6))
                  + Text(record.countLabel.map { "  ·  " + $0 } ?? "")
@@ -494,10 +601,22 @@ struct ShelfView: View {
 
     @ViewBuilder
     private var emptyMessage: some View {
-        if store.source == .library {
-            libraryEmptyMessage
-        } else {
-            mineEmptyMessage
+        switch store.source {
+        case .library: libraryEmptyMessage
+        case .friends: friendsEmptyMessage
+        case .mine: mineEmptyMessage
+        }
+    }
+
+    private var friendsEmptyMessage: some View {
+        VStack(spacing: 10) {
+            Text("Nothing in the post yet.")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Text("When a friend sends you a record, it's kept here by itself, with their note. To send one, pull a record off your shelf and press Send to a Friend.")
+                .font(.system(size: 13.5))
+                .foregroundStyle(.white.opacity(0.42))
+                .multilineTextAlignment(.center)
         }
     }
 
@@ -553,6 +672,8 @@ final class ShelfModel {
     var pullSlot: CGRect?
     /// Taken off the shelf for good: it sinks away instead of going back.
     var discarding = false
+    /// Before a friend's record is deleted.
+    private(set) var isAsking = false
     /// Every spine's slot, kept up to date as the row lays out and scrolls.
     /// Not observed: only read when a spine is hovered or pulled.
     @ObservationIgnored var slotFrames: [String: CGRect] = [:]
@@ -571,6 +692,8 @@ final class ShelfModel {
         hovered = id
         guard tipped != id else { return }
         tipped = nil
+        // A parcel isn't opened by looking at it.
+        guard ShelfStore.shared.shown.first(where: { $0.id == id })?.sealed != true else { tipTask?.cancel(); return }
         tipTask?.cancel()
         tipTask = Task { [weak self] in
             try? await Task.sleep(for: Self.tipDelay)
@@ -592,6 +715,10 @@ final class ShelfModel {
     @ObservationIgnored private let commands: PlayerController
     @ObservationIgnored private let onClose: () -> Void
     @ObservationIgnored private var monitor: Any?
+    /// A record is being pressed over the shelf: the keys are for that.
+    @ObservationIgnored var isCovered: () -> Bool = { false }
+    /// A friend's record that's still sealed comes in the post again.
+    @ObservationIgnored var openParcel: (ShelfRecord) -> Void = { _ in }
     @ObservationIgnored private var pullTask: Task<Void, Never>?
 
     init(commands: PlayerController, initialPull: String?, onClose: @escaping () -> Void) {
@@ -616,7 +743,7 @@ final class ShelfModel {
     /// Back down into the slot.
     static let putBackDuration = 0.75
 
-    /// Its songs couldn't be fetched (a library album pulled out).
+    /// Its songs couldn't be fetched (an album pulled out).
     var tracksFailed = false
     @ObservationIgnored private var tracksTask: Task<Void, Never>?
 
@@ -625,6 +752,7 @@ final class ShelfModel {
         let store = ShelfStore.shared
         guard store.source != source else { return }
         if pulled != nil { pulled = nil; vinylOut = false }
+        isAsking = false
         tipTask?.cancel()
         hovered = nil
         tipped = nil
@@ -633,27 +761,40 @@ final class ShelfModel {
         if source == .library { commands.syncLibrary() }
     }
 
-    /// A library album's songs, the first time it comes out.
+    /// Why it can't be sent to a friend (nil: it can).
+    func songsMissing(from record: ShelfRecord) -> String? {
+        if !record.songs.isEmpty { return nil }
+        return tracksFailed ? "Its songs couldn't be loaded, so it can't be sent. Put it back and pull it out to try again."
+            : record.kind == .album ? "Getting its songs first…" : "There are no songs on it to send"
+    }
+
+    /// An album's songs, the first time it comes out.
     private func loadTracks(_ record: ShelfRecord, then play: Int? = nil) {
         tracksFailed = false
         tracksTask?.cancel()
         tracksTask = Task { [weak self] in
             let full = await ShelfStore.shared.withTracks(record)
             guard let self, !Task.isCancelled, self.pulled?.id == record.id else { return }
-            guard let full else { self.tracksFailed = true; return }
+            guard let full, !full.songs.isEmpty else { self.tracksFailed = true; return }
             self.pulled = full
             if let play { self.play(track: play) }
         }
     }
 
+    /// Clicked in the row.
+    func pick(_ record: ShelfRecord) {
+        if record.sealed == true { openParcel(record) } else { pull(record) }
+    }
+
     func pull(_ record: ShelfRecord) {
         guard pulled == nil else { return }
-        if record.fromLibrary == true, record.tracks == nil || !record.songsCurrent { loadTracks(record) }
+        if record.kind == .album, record.songs.isEmpty || (record.fromLibrary == true && !record.songsCurrent) { loadTracks(record) }
         tipTask?.cancel()
         hovered = nil
         tipped = nil
         pullSlot = slotFrames[record.id]
         discarding = false
+        isAsking = false
         withAnimation(.timingCurve(0.3, 0, 0.2, 1, duration: Self.pullDuration)) { pulled = record }
         pullTask?.cancel()
         pullTask = Task { [weak self] in
@@ -676,13 +817,16 @@ final class ShelfModel {
     /// to the deck.
     func play(track: Int = 0) {
         guard let record = pulled else { return }
-        if record.fromLibrary == true, record.tracks == nil {
+        if record.kind == .album, record.songs.isEmpty {
             loadTracks(record, then: track) // plays once its songs are in
             return
         }
         commands.playFromShelf(record, track: track)
         onClose()
     }
+
+    func askFirst() { withAnimation(.easeInOut(duration: 0.2)) { isAsking = true } }
+    func stopAsking() { withAnimation(.easeInOut(duration: 0.2)) { isAsking = false } }
 
     /// Off the shelf for good: it goes, and its slot closes up.
     func takeOff() {
@@ -726,18 +870,18 @@ final class ShelfModel {
     /// True when the shelf used the event.
     private func handle(_ event: NSEvent) -> Bool {
         // Only the deck's own window (the small modes are panels).
-        guard let window = event.window, window.isVisible, !(window is NSPanel) else {
+        guard let window = event.window, window.isVisible, !(window is NSPanel), !isCovered() else {
             return false
         }
         switch event.type {
         case .keyDown:
             switch event.keyCode {
             case 53: // esc
-                if pulled != nil { putBack() } else { onClose() }
+                if isAsking { stopAsking() } else if pulled != nil { putBack() } else { onClose() }
                 return true
             case 36, 76: // return / enter
                 guard pulled != nil else { return false }
-                play()
+                if !isAsking { play() }
                 return true
             default:
                 return false
@@ -844,6 +988,27 @@ private struct CabinetView: View {
 
 // MARK: - Spines and dividers
 
+private extension ShelfRecord {
+    /// What's known of one before it's opened.
+    var parcelName: String { "A parcel" + (sender.map { " from " + $0 } ?? " for you") }
+}
+
+/// A friend's record not opened yet: its mailer, standing in the row.
+private struct ParcelView: View {
+    let card: GiftCard
+    let height: CGFloat
+
+    var body: some View {
+        SealedMailer(card: card, side: (height * 0.52).rounded())
+            .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+            .padding(.leading, 5)
+            .padding(.trailing, 10) // (its tab sticks out)
+            .frame(height: height, alignment: .bottom)
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
 /// A record seen spine-out: a strip of printed cardboard in a colour from
 /// its cover, title and artist running down it.
 private struct SpineView: View {
@@ -943,7 +1108,7 @@ private struct SpineView: View {
     private func lettering(ink: Color, fontSize: CGFloat, width: CGFloat, height: CGFloat) -> some View {
         HStack(spacing: fontSize * 0.8) {
             Text(record.title)
-                .font(record.kind == .mixtape
+                .font(record.gift != nil ? Handwriting.font(fontSize * 1.1) : record.kind == .mixtape
                       ? .system(size: fontSize, weight: .semibold).italic()
                       : .system(size: fontSize, weight: .bold))
                 .lineLimit(1)
@@ -953,10 +1118,11 @@ private struct SpineView: View {
             if !spineByline.isEmpty {
                 // In full, cut short with room to read, or not at all (the
                 // hover tile has it in full).
-                let artist = Text(spineByline)
-                    .font(.system(size: max(fontSize * 0.68, 8.5), weight: .semibold))
-                    .kerning(0.9)
+                let small = Font.system(size: max(fontSize * 0.68, 8.5), weight: .semibold)
+                // (The word "from" goes before a friend's name does.)
+                let artist = Text(record.sender?.uppercased() ?? spineByline).font(small).kerning(0.9)
                 ViewThatFits(in: .horizontal) {
+                    Text(spineByline).font(small).kerning(0.9).fixedSize()
                     artist.fixedSize()
                     ForEach([96, 80, 64, 50] as [CGFloat], id: \.self) { width in
                         artist.lineLimit(1).frame(width: width, alignment: .leading)
@@ -967,7 +1133,7 @@ private struct SpineView: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(ink)
+        .foregroundStyle(record.gift == nil ? ink : Handwriting.ink)
         .padding(.horizontal, 12)
         .frame(width: height, height: width)
         .rotationEffect(.degrees(90))
@@ -976,7 +1142,8 @@ private struct SpineView: View {
 
     /// The small print down the spine: the artist; a mixtape says so.
     private var spineByline: String {
-        if record.kind == .mixtape { return "MIXTAPE · \(record.tracks?.count ?? 0)" }
+        if let from = record.sender { return "FROM " + from.uppercased() }
+        if record.kind == .mixtape { return (record.gift == nil ? "MIXTAPE" : "WHITE LABEL") + " · \(record.songs.count)" }
         return record.artist.uppercased()
     }
 
@@ -1074,14 +1241,30 @@ private struct PulledRecord: View {
     var body: some View {
         let item = record.record
         return ZStack {
-            VinylDisc(item: item, diameter: size * 0.96)
+            if record.gift != nil { WhiteSleeveInside(size: size) }
+            Group {
+                if let gift = record.gift {
+                    RecordDiscFace(title: "", artist: "", diameter: size * 0.96, written: gift)
+                } else {
+                    VinylDisc(item: item, diameter: size * 0.96)
+                }
+            }
             .shadow(color: .black.opacity(0.5), radius: 10, x: 4, y: 6)
             .offset(x: vinylOut ? size * RecordFace.vinylSlide : 0)
             .animation(.spring(response: 0.6, dampingFraction: 0.8), value: vinylOut)
-            SleeveFront(item: item, size: size)
+            front(item)
                 .shadow(color: .black.opacity(0.55), radius: 22, x: -4, y: 14)
         }
         .frame(width: size, height: size)
+    }
+
+    @ViewBuilder
+    private func front(_ item: QueueItem) -> some View {
+        if let gift = record.gift {
+            WhiteSleeve(card: gift, size: size, inside: false)
+        } else {
+            SleeveFront(item: item, size: size)
+        }
     }
 }
 
@@ -1194,7 +1377,13 @@ private struct TippedSleeve: View {
     let opensRight: Bool
 
     var body: some View {
-        SleeveFront(item: record.record, size: side)
+        Group {
+            if let gift = record.gift {
+                WhiteSleeve(card: gift, size: side)
+            } else {
+                SleeveFront(item: record.record, size: side)
+            }
+        }
             .overlay(
                 LinearGradient(colors: [.black.opacity(0.4), .clear],
                                startPoint: opensRight ? .leading : .trailing,
@@ -1328,5 +1517,32 @@ private struct ShelfPill: View {
             .background(Capsule().fill(primary ? .white.opacity(0.9) : .white.opacity(0.10)))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// "Send to a Friend": the shelf's pill, with the mailer's own stamp on it.
+private struct SendToFriend: View {
+    /// Why it can't be sent just now: it's dimmed, and says so.
+    let missing: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                PostageStamp(width: 17).rotationEffect(.degrees(-5))
+                Text("Send to a Friend").font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.leading, 11)
+            .padding(.trailing, 14)
+            .frame(height: 32)
+            .background(Capsule().fill(.white.opacity(0.10)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(missing != nil)
+        .opacity(missing == nil ? 1 : 0.45)
+        .help(missing ?? "Press it as a one-off record and get a link to send")
     }
 }

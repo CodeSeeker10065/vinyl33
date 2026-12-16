@@ -1,6 +1,27 @@
 {
   "releases": [
     {
+      "version": "1.1.13",
+      "features": [
+        {
+          "title": "Send a record to a friend",
+          "text": "Any song, any album or your Up next. Click the small arrow by the keep button, or pull a record off the shelf.",
+          "picture": "send.jpg"
+        },
+        {
+          "title": "From friends",
+          "text": "Records friends send you save themselves, and have their own side of the shelf.",
+          "picture": "friends.jpg",
+          "action": "shelf"
+        },
+        {
+          "title": "Lyrics that follow the song",
+          "text": "They keep time by themselves now, with plain words when there's no synced version. View › Synced Lyrics turns it off.",
+          "picture": "lyrics.jpg"
+        }
+      ]
+    },
+    {
       "version": "1.1.12",
       "features": [
         {

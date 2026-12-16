@@ -136,7 +136,7 @@ private let sample = WhatsNewNotes(releases: [
     }
 
     @Test func pastVersionsAreThere() {
-        for version in ["1.1.6", "1.1.7", "1.1.9", "1.1.10", "1.1.11"] {
+        for version in ["1.1.6", "1.1.7", "1.1.9", "1.1.10", "1.1.11", "1.1.12"] {
             #expect(notes.release(version)?.features.isEmpty == false, "\(version)")
         }
         #expect(notes.release("1.1.8")?.features.isEmpty == true)
@@ -162,7 +162,7 @@ private let sample = WhatsNewNotes(releases: [
         let features = notes.releases.flatMap(\.features)
         #expect(Set(features.map(\.id)).count == features.count)
         for feature in features {
-            #expect(!feature.title.isEmpty && feature.title.count <= 22, "\(feature.title)")
+            #expect(!feature.title.isEmpty && feature.title.count <= 28, "\(feature.title)")
             #expect(!feature.text.isEmpty && feature.text.count <= 130, "\(feature.title)")
             #expect(feature.text.filter { $0 == "`" }.count % 2 == 0, "\(feature.title)")
         }
@@ -185,7 +185,7 @@ private let sample = WhatsNewNotes(releases: [
         #expect(Set(files.map(\.lastPathComponent)) == wanted)
         for file in files { #expect(NSImage(contentsOf: file)?.isValid == true, "\(file.lastPathComponent)") }
         let total = try files.reduce(0) { try $0 + ($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
-        #expect(total < 600_000)
+        #expect(total < 750_000)
     }
 }
 

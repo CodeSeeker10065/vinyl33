@@ -38,7 +38,10 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # the welcome tour, offscreen (every stop, three window sizes): VINYL33_TOUR_RENDER=<folder> swift test --filter TourRender
 #   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
 #   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
+# a record going to a friend, offscreen (the keep button's menu, pressing it, the mailer, the opening frame by frame, playing, on the shelf, From friends):
+#   VINYL33_GIFT_RENDER=<folder> swift test --no-parallel --filter GiftRender
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
+# everything that shows lyrics, with timed and with plain ones, and the swap between them, offscreen: VINYL33_LYRICS_RENDER=<folder> swift test --filter LyricsRender
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 
@@ -48,18 +51,57 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
   that's the file to fix. Its `probe` (the YouTube Music changed note's
   check) names the parts it looks for; keep its selectors in step.
+- Passkeys can't work in the app: macOS allows another site's passkeys only in web browsers approved by
+  Apple (the restricted `com.apple.developer.web-browser.public-key-credential` entitlement), and an ad-hoc
+  signed app can't carry it. Google offered them anyway, then showed a "check Bluetooth" page when macOS
+  refused, so `Sources/Vinyl33/Web/SignInPasskeys.swift` hides them on `accounts.google.com` and Google can ask
+  for the password or another method. A Bluetooth permission wouldn't help: macOS refuses before Bluetooth is used.
 - Every release adds an entry for its version to `Resources/WhatsNew/whats-new.json` (pictures go
   beside it; `"features": []` when there's nothing to show): a test fails while the version in
   `Resources/Info.plist` isn't listed.
 - The update slip shows a release note's `- **Title**: what it does.` bullets, each with its first
   sentence only: put what matters there, in under 100 characters.
 - Every push and pull request to `main` is built and tested on GitHub
-  Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`).
+  Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`, and the web page's tests with Node).
+  If a test hangs, the log's last line names it and the next step prints what it was doing.
+- Never ask for a font with `NSFont(name:)` to see whether it's there: macOS offers to download one of its own that isn't there, and
+  the app stands still until that's answered. `Handwriting.installed` looks in the list of installed ones.
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
+- `Player/LyricsFinder.swift` decides which lyrics show and when (YouTube Music's tab and LRCLIB are
+  asked together, the two-second grace, one lookup per song); `LyricsProvider.swift` asks LRCLIB and
+  picks from its answers, `SongMatch.swift` tells a song from its other versions. Tests give them
+  canned answers and say when each comes: never ask the live LRCLIB there.
 - Inspired by the wonderful [MD Vinyl](https://apps.apple.com/app/id1606306441)
   (iOS/macOS) — go buy it if you want the real skeuomorphic deal on Apple
   Music.
+
+## A record for a friend (links and the web page)
+
+- `Sources/Vinyl33/Gift/GiftLink.swift` describes the link's format and makes and reads it;
+  `site/gift/link.js` reads it on the web page. Change both together. They're tested with the same
+  links, `Tests/Vinyl33Tests/Fixtures/gift_links.json` (good ones with what's in them, and bad
+  ones): `swift test --filter GiftLink` and `node --test Tests/site/*.test.mjs`. A format older
+  apps can't read needs a new version number at its start; they then ask to be updated.
+- The link doesn't say whether a song, an album or a mixtape was sent: it's a label, a note and so many
+  songs, and it's filed as a mixtape with a `gift` on it (and `sealed` until its parcel is opened).
+- What friends sent is in `friends.json`, beside `shelf.json`, and under its own `friends` key in an
+  exported shelf: an app from before that would drop the note and the sender from a file it saves
+  again, and this way it never has them in its hands. Ones kept in `shelf.json` by earlier builds move
+  over when the shelf is loaded, and leave it only once they're saved.
+- Tests never use the real shelf: `ShelfStore.shared` is in memory in a test run.
+- How the mailer's strip tears is one function of how far it's torn, `StripPose` in
+  `Gift/MailerView.swift`: a drag and a click both go through it.
+- An incoming link is never trusted: its size is capped before and after unpacking, video IDs must
+  be exactly YouTube's shape, and text is trimmed and only ever shown as text.
+- The page's address is one constant, `GiftLink.page` (also in the `og:` tags of
+  `site/gift/index.html`). The app answers `vinyl33://gift#…` too (`CFBundleURLTypes` in
+  `Resources/Info.plist`), which is what the page's **Open in Vinyl 33⅓** opens.
+- `site/` is plain static files. See it with `python3 -m http.server -d site`, then open
+  `http://localhost:8000/gift/#<data>`. `.github/workflows/pages.yml` puts it on GitHub Pages from
+  `main`, once Pages is turned on (Settings → Pages → Source: **GitHub Actions**); until then it
+  does nothing, and the links the app makes have no page to open.
+- `site/gift/preview.jpg`, the picture chat apps show, is `scripts/gift-preview.html` at 1200 × 630.
 
 ## Credits
 

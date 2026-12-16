@@ -15,6 +15,8 @@ struct RootView: View {
     let whatsNew: WhatsNewModel
     /// The welcome tour of the deck's controls.
     let tour: WelcomeTour
+    /// Records for friends, going out and coming in.
+    var gifts = GiftPost()
     var updates = UpdateChecker.shared
     let onChangeMode: (DisplayMode) -> Void
 
@@ -29,6 +31,8 @@ struct RootView: View {
     @State private var songBefore = ""
     /// The welcome tour came in over YouTube Music.
     @State private var tourFromBrowse = false
+    /// A friend's record came in over YouTube Music.
+    @State private var giftFromBrowse = false
 
     // Watched in a few steps, as `VinylView`'s body is: the compiler's
     // time goes up fast with one long chain.
@@ -71,7 +75,12 @@ struct RootView: View {
                     .id(tour.run)
                     .zIndex(11)
             }
+
+            GiftLayer(gifts: gifts)
+                .zIndex(12)
         }
+        .environment(gifts)
+        .environment(\.deckLight, state.artwork)
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
     }
@@ -119,6 +128,12 @@ struct RootView: View {
                     withAnimation(.easeInOut(duration: 0.35)) { mode = .browse }
                 }
             }
+            .onChange(of: gifts.arrival != nil) { (_: Bool, here: Bool) in
+                if here { giftFromBrowse = mode == .browse }
+                // It lands on the deck; not played, back to where it came in.
+                guard here || (giftFromBrowse && !gifts.wasPlayed) else { return }
+                withAnimation(.easeInOut(duration: 0.35)) { mode = here ? .deck : .browse }
+            }
             .onChange(of: isDeckFree, initial: true) { (_: Bool, free: Bool) in
                 updates.slip.deckIsFree(free)
             }
@@ -126,7 +141,7 @@ struct RootView: View {
 
     /// The deck is the face showing, with nothing over it.
     private var isDeckFree: Bool {
-        mode == .deck && !whatsNew.isShown && !wall.isShown && !tour.isShown
+        mode == .deck && !whatsNew.isShown && !wall.isShown && !tour.isShown && !gifts.isShown
     }
 
     /// What's New is a crate on the deck: the deck comes up behind it,
