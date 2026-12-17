@@ -6,27 +6,6 @@ import WebKit
 // MARK: - Pressing one
 
 @MainActor @Suite struct GiftPressTests {
-    @Test func longWordsAreWrittenSmaller() {
-        func width(_ words: String, _ size: CGFloat) -> CGFloat {
-            (words as NSString).size(withAttributes: [.font: Handwriting.nsFont(size)]).width
-        }
-        #expect(Handwriting.size("Mei", fitting: 100, upTo: 25) == 25)
-        for words in ["Grandma Rosalind", String(repeating: "W", count: 16)] {
-            let size = Handwriting.size(words, fitting: 100, upTo: 25)
-            #expect(size < 25 && width(words, size) <= 101)
-        }
-    }
-
-    /// The handwritten Chinese fonts are a download on most Macs. Only the
-    /// list of what's installed decides: asking for one would offer it.
-    @Test func onlyFontsThatAreInstalledAreAskedFor() {
-        let chinese = ["HanziPenSC-W5", "HanziPenTC-W5", "HannotateSC-W5"]
-        #expect(Handwriting.installed(chinese, among: ["BradleyHandITCTT-Bold"]).isEmpty)
-        #expect(Handwriting.installed(chinese, among: ["HannotateSC-W5", "HanziPenSC-W5"]) == ["HanziPenSC-W5", "HannotateSC-W5"])
-        #expect(Handwriting.installed(["BradleyHandITCTT-Bold"]) == ["BradleyHandITCTT-Bold"]) // comes with macOS
-        #expect(Handwriting.nsFont(20).fontName == "BradleyHandITCTT-Bold")
-    }
-
     @Test func startsWithTheMixtapesNameAndWhoSentTheLastOne() {
         let defaults = WhatsNewFiles.scratchDefaults(), clipboard = GiftSamples.clipboard()
         let first = GiftSamples.press(GiftSamples.mei, defaults: defaults, clipboard: clipboard)
@@ -399,6 +378,16 @@ import WebKit
         }
     }
 
+    /// Nothing of the sleeve sticks out of the mailer, and its edge shows where the strip was.
+    @Test func theSleeveLiesInItsMailer() {
+        typealias Place = MailerView.Place
+        let half = Place.sleeve * Place.sleeveIn.size / 2, side = MailerCard.side / 2, strip = MailerCard.strip
+        let top = Place.sleeveIn.at.y - half - (Place.mailer.y - side)
+        #expect(Place.sleeveIn.at.y + half < Place.mailer.y + side)
+        #expect(half < side && Place.sleeveIn.at.x == Place.mailer.x)
+        #expect(top > strip.top && top < strip.top + strip.height)
+    }
+
     /// The buttons over the mailer get the clicks, and the deck under it none.
     @Test func clicksGoWhereTheyShould() async throws {
         let rig = TourRig(size: CGSize(width: 1280, height: 720), covers: 4, still: true)
@@ -414,8 +403,8 @@ import WebKit
             return rig.hosting.hitTest(rig.hosting.convert(point, to: rig.hosting.superview))
         }
         #expect(hit(92, 679) is MailerView) // the deck's play button
-        #expect(try #require(hit(880, 452)) is MailerView == false) // Play It
-        #expect(hit(1044, 452) is MailerView) // (nothing beside it)
+        #expect(try #require(hit(880, 329)) is MailerView == false) // Play It
+        #expect(hit(1044, 329) is MailerView) // (nothing beside it)
         rig.gifts.close()
         #expect(try await rig.wait { rig.gifts.isIdle })
     }
@@ -457,9 +446,9 @@ import WebKit
         #expect(store.friends == [record] && store.records.isEmpty)
     }
 
-    /// A song or an album that was sent is the friend's white label too.
-    @Test func everyGiftIsAWhiteLabel() throws {
-        for (record, count) in [(GiftSamples.song(), "White label · 1 song"), (GiftSamples.album(GiftSamples.long(12)), "White label · 12 songs")] {
+    /// A song or an album that was sent is a record of the friend's own too.
+    @Test func everyGiftIsAOneOff() throws {
+        for (record, count) in [(GiftSamples.song(), "From a friend · 1 song"), (GiftSamples.album(GiftSamples.long(12)), "From a friend · 12 songs")] {
             let press = GiftSamples.press(record)
             (press.to, press.from) = ("Mei", "Lena")
             let gift = try #require(URL(string: GiftLink.link(for: press.gift)).flatMap(GiftLink.read)).get()
@@ -507,21 +496,21 @@ import WebKit
         rig.controller.followMixtape()
     }
 
-    @Test func theWhiteLabelStaysOnForTheWholeRecord() {
-        let songs = GiftSamples.mei.songs, card = GiftSamples.mei.card
+    @Test func itsLabelStaysOnForTheWholeRecord() {
+        let songs = GiftSamples.mei.songs, face = GiftFace(card: GiftSamples.mei.card, songs: GiftSamples.mei.songs.map(\.videoId))
         #expect(rig.state.written == nil)
         rig.controller.playFromShelf(GiftSamples.mei.record())
-        #expect(rig.state.written == card)
+        #expect(rig.state.written == face)
         for (index, song) in songs.enumerated() {
             on(song)
-            #expect(rig.state.written == card && rig.controller.mixtape?.index == index)
+            #expect(rig.state.written == face && rig.controller.mixtape?.index == index)
             on(song, at: 199.5) // its end: the next one goes on
-            #expect(rig.state.written == card)
+            #expect(rig.state.written == face)
         }
         // The last one's run out: the label is there while it is.
         #expect(rig.controller.mixtape == nil)
         on(songs[songs.count - 1], at: 199.9)
-        #expect(rig.state.written == card)
+        #expect(rig.state.written == face)
         on(GiftSong(videoId: "BBBBBBBBBBB", title: "Something Else", artist: "Orbit Club"))
         #expect(rig.state.written == nil)
     }
@@ -530,9 +519,9 @@ import WebKit
         let gift = Gift(card: GiftSamples.mei.card, songs: [GiftSamples.mei.songs[1]])
         rig.controller.playFromShelf(gift.record())
         on(gift.songs[0])
-        #expect(rig.state.written == gift.card)
+        #expect(rig.state.written == GiftFace(card: gift.card, songs: gift.songs.map(\.videoId)))
         on(gift.songs[0], at: 199.5)
-        #expect(rig.state.written == gift.card && rig.controller.mixtape == nil)
+        #expect(rig.state.written == GiftFace(card: gift.card, songs: gift.songs.map(\.videoId)) && rig.controller.mixtape == nil)
         on(GiftSong(videoId: "BBBBBBBBBBB", title: "Something Else", artist: "Orbit Club"))
         #expect(rig.state.written == nil)
     }

@@ -1,12 +1,13 @@
 import SwiftUI
 
-// The cardboard mailer a record comes in, in the pieces it opens into: the
-// front, the flap above the tear strip, the strip and its red tab, and the
-// back. All are drawn once, into pictures (`MailerView`).
+// The parcel a record comes in, plain white paper, whoever it's for written
+// right across it, in the pieces it opens into: the front, the flap
+// above the tear strip, the strip and its red tab, and the back. All are
+// drawn once, into pictures (`MailerView`).
 
 struct MailerCard: View {
     enum Piece {
-        /// Everything under the strip, with the address, stamp and postmark.
+        /// Everything under the strip, with who it's for and from.
         case front
         /// What's above the strip: it comes away.
         case flap
@@ -18,6 +19,10 @@ struct MailerCard: View {
 
     let piece: Piece
     let card: GiftCard
+    /// How big it's seen, for how sharp its ink is.
+    var seen = MailerCard.side
+
+    @Environment(\.displayScale) private var scale
 
     nonisolated static let side: CGFloat = 496
     nonisolated static let strip: (top: CGFloat, height: CGFloat) = (44, 30)
@@ -27,79 +32,62 @@ struct MailerCard: View {
 
     var body: some View {
         let side = Self.side
+        let paper = RoundedRectangle(cornerRadius: 4)
         Group {
             switch piece {
             case .back:
-                Cardboard(inside: true)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                // The inside, darker up under the edge it opens at.
+                sheet.overlay(Color(white: 0.4).opacity(0.1))
+                    .overlay {
+                        LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0.07), .init(color: .black.opacity(0.1), location: 0.13),
+                                               .init(color: .clear, location: 0.22)], startPoint: .top, endPoint: .bottom)
+                    }
+                    .clipShape(paper)
             case .strip:
-                Cardboard(tone: 0.82)
+                sheet
+                    .overlay(Color.black.opacity(0.03))
                     .overlay(alignment: .top) { perforation.offset(y: Self.strip.top) }
-                    .overlay(alignment: .top) { perforation.offset(y: Self.strip.top + Self.strip.height - 2) }
+                    .overlay(alignment: .top) { perforation.offset(y: Self.strip.top + Self.strip.height - 1) }
+                    .clipShape(paper)
                     .mask(alignment: .top) {
                         Rectangle().frame(height: Self.strip.height + 6).offset(y: Self.strip.top - 3)
                     }
             case .flap:
-                whole.clipShape(TornEdge(at: Self.strip.top + 3, keepsTop: true))
+                sheet.clipShape(paper).clipShape(TornEdge(at: Self.strip.top + 3, keepsTop: true))
             case .front:
-                whole
-                    .overlay(alignment: .topLeading) { printed }
+                sheet
+                    .overlay(alignment: .topLeading) { written }
+                    .clipShape(paper)
                     .clipShape(TornEdge(at: Self.strip.top + Self.strip.height - 3, keepsTop: false))
             }
         }
         .frame(width: side, height: side)
     }
 
-    private var whole: some View {
-        Cardboard()
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.13), lineWidth: 1.5))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+    @ViewBuilder private var sheet: some View {
+        if let paper = GiftPictures.paper {
+            Image(decorative: paper, scale: 1).resizable().interpolation(.high)
+        } else {
+            Color(red: 0.91, green: 0.895, blue: 0.865)
+        }
     }
 
     private var perforation: some View {
-        Line().stroke(Color(red: 0.486, green: 0.325, blue: 0.153), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-            .frame(height: 2)
+        Line().stroke(Color(white: 0.3), style: StrokeStyle(lineWidth: 1.4, dash: [4, 3.5]))
+            .frame(height: 1.4)
     }
 
-    private var printed: some View {
+    private var written: some View {
         ZStack(alignment: .topLeading) {
-            RubberStamp(text: "DO NOT\nBEND", size: 19)
-                .rotationEffect(.degrees(-7))
-                .offset(x: 44, y: 118)
-            PostageStamp(width: 104)
-                .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
-                .offset(x: Self.side - 34 - 104, y: 104)
-            Postmark()
-                .stroke(Color(red: 0.165, green: 0.102, blue: 0.063).opacity(0.62),
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .frame(width: 190, height: 90)
-                .offset(x: Self.side - 96 - 190, y: 120)
-            address
-                .rotationEffect(.degrees(-1.5))
-                .offset(x: 44, y: 268)
+            InkView(.mailer(to: card.to, from: card.from), side: Self.side, pixels: seen * scale)
+            Text("Do not bend")
+                .font(.gift(19, 800))
+                .foregroundStyle(GiftInk.black.opacity(0.85))
+                .fixedSize()
+                .frame(width: Self.side - 36, height: 30, alignment: .trailing)
+                .offset(x: 18, y: 88)
         }
         .frame(width: Self.side, height: Self.side, alignment: .topLeading)
-    }
-
-    private var address: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(card.to.isEmpty ? "You" : card.to)
-                .font(Handwriting.font(38))
-                .minimumScaleFactor(0.5)
-            if !card.from.isEmpty {
-                Text("from " + card.from)
-                    .font(Handwriting.font(23))
-                    .minimumScaleFactor(0.6)
-                    .opacity(0.86)
-            }
-        }
-        .lineLimit(1)
-        .foregroundStyle(Handwriting.ink)
-        .padding(.horizontal, 24)
-        .padding(.top, 20)
-        .frame(width: 300, height: 160, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 4).fill(Color(red: 0.984, green: 0.973, blue: 0.937))
-            .shadow(color: .black.opacity(0.27), radius: 2.5, y: 2))
     }
 
     /// "‹ Pull", the way it goes.
@@ -107,15 +95,12 @@ struct MailerCard: View {
         var body: some View {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left").font(.system(size: 11, weight: .heavy))
-                Text("Pull").font(.system(size: 15, weight: .bold))
+                Text("Pull").font(.gift(15, 800))
             }
-                .foregroundStyle(.white)
-                .frame(width: MailerCard.tabSize.width, height: MailerCard.tabSize.height)
-                .background(RoundedRectangle(cornerRadius: 5)
-                    .fill(LinearGradient(colors: [Color(red: 0.83, green: 0.29, blue: 0.21), Color(red: 0.745, green: 0.22, blue: 0.16)],
-                                         startPoint: .top, endPoint: .bottom)))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.14), lineWidth: 1))
-                .shadow(color: .black.opacity(0.4), radius: 5, y: 4)
+            .foregroundStyle(.white)
+            .frame(width: MailerCard.tabSize.width, height: MailerCard.tabSize.height)
+            .background(RoundedRectangle(cornerRadius: 3).fill(GiftInk.red))
+            .shadow(color: .black.opacity(0.35), radius: 5, y: 4)
         }
     }
 }
@@ -129,9 +114,9 @@ struct SealedMailer: View {
     var body: some View {
         let full = MailerCard.side
         ZStack {
-            MailerCard(piece: .front, card: card)
-            MailerCard(piece: .flap, card: card)
-            MailerCard(piece: .strip, card: card)
+            MailerCard(piece: .front, card: card, seen: side)
+            MailerCard(piece: .flap, card: card, seen: side)
+            MailerCard(piece: .strip, card: card, seen: side)
             MailerCard.Tab().position(MailerCard.tabCentre)
         }
         .frame(width: full, height: full)
@@ -141,25 +126,18 @@ struct SealedMailer: View {
 }
 
 /// The strip's other side, as it's seen once it's torn off and doubles back
-/// over itself behind the tab: plain card, turning away from the light where
+/// over itself behind the tab: pale, turning away from the light where
 /// it folds (at its right), its edges ragged.
 struct LooseStrip: View {
     static let size = CGSize(width: 110, height: 36)
 
     var body: some View {
-        LinearGradient(stops: [.init(color: Color(red: 0.70, green: 0.545, blue: 0.36), location: 0),
-                               .init(color: Color(red: 0.80, green: 0.65, blue: 0.455), location: 0.35),
-                               .init(color: Color(red: 0.90, green: 0.765, blue: 0.575), location: 0.74),
-                               .init(color: Color(red: 0.72, green: 0.555, blue: 0.365), location: 0.91),
-                               .init(color: Color(red: 0.40, green: 0.275, blue: 0.15), location: 1)],
+        LinearGradient(stops: [.init(color: Color(red: 0.8, green: 0.785, blue: 0.755), location: 0),
+                               .init(color: Color(red: 0.9, green: 0.885, blue: 0.855), location: 0.35),
+                               .init(color: Color(red: 0.96, green: 0.945, blue: 0.915), location: 0.74),
+                               .init(color: Color(red: 0.76, green: 0.745, blue: 0.715), location: 0.91),
+                               .init(color: Color(red: 0.5, green: 0.485, blue: 0.455), location: 1)],
                        startPoint: .leading, endPoint: .trailing)
-            .overlay {
-                Canvas { context, size in
-                    var flutes = Path()
-                    for x in stride(from: 3, to: size.width, by: 5) { flutes.addRect(CGRect(x: x, y: 0, width: 1, height: size.height)) }
-                    context.fill(flutes, with: .color(.black.opacity(0.05)))
-                }
-            }
             .clipShape(Ragged())
             .frame(width: Self.size.width, height: Self.size.height)
     }
@@ -198,31 +176,6 @@ private struct Line: Shape {
     }
 }
 
-/// Corrugated card: its flutes just showing through.
-private struct Cardboard: View {
-    var tone = 1.0
-    var inside = false
-
-    var body: some View {
-        ZStack {
-            LinearGradient(stops: [.init(color: Color(red: 0.79, green: 0.62, blue: 0.416), location: 0),
-                                   .init(color: Color(red: 0.725, green: 0.545, blue: 0.337), location: 0.6),
-                                   .init(color: Color(red: 0.678, green: 0.498, blue: 0.294), location: 1)],
-                           startPoint: UnitPoint(x: 0.07, y: 0.25), endPoint: UnitPoint(x: 0.93, y: 0.75))
-            Canvas { context, size in
-                var flutes = Path()
-                for x in stride(from: 6, to: size.width, by: 7) { flutes.addRect(CGRect(x: x, y: 0, width: 1, height: size.height)) }
-                context.fill(flutes, with: .color(.black.opacity(0.045)))
-            }
-            if inside {
-                Color.black.opacity(0.42)
-                LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.25))
-            }
-            Color.black.opacity((1 - tone) * 0.9)
-        }
-    }
-}
-
 /// What's left along the strip once it's torn out: a little uneven, the same
 /// every time.
 private struct TornEdge: Shape {
@@ -250,7 +203,7 @@ private struct TornEdge: Shape {
 
 /// A 33⅓ stamp: a little record on red, its edge perforated.
 struct PostageStamp: View {
-    /// 104 on the mailer; tiny on the shelf's "Send to a Friend".
+    /// (Tiny, on the shelf's "Send to a Friend".)
     let width: CGFloat
 
     var body: some View {
@@ -294,58 +247,5 @@ struct PostageStamp: View {
             }
             return Path(rect).subtracting(bites)
         }
-    }
-}
-
-/// Cancelled: two rings and three wavy lines.
-private struct Postmark: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            for r in [36.0, 25] { path.addEllipse(in: CGRect(x: 44 - r, y: 44 - r, width: r * 2, height: r * 2)) }
-            for (x, y) in [(84.0, 22.0), (86, 44), (84, 66)] {
-                path.move(to: CGPoint(x: x, y: y))
-                for i in 0..<4 {
-                    let from = x + Double(i) * 26
-                    path.addQuadCurve(to: CGPoint(x: from + 26, y: y), control: CGPoint(x: from + 13, y: y + (i % 2 == 0 ? -10 : 10)))
-                }
-            }
-        }
-    }
-}
-
-/// The note in with the record, by hand on a piece of paper.
-struct GiftNotePaper: View {
-    let card: GiftCard
-
-    static let size = CGSize(width: 350, height: 270)
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !card.note.isEmpty {
-                Text(card.note)
-                    .font(Handwriting.font(27))
-                    .lineSpacing(3)
-                    .minimumScaleFactor(0.45)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text("For " + (card.to.isEmpty ? "you" : card.to))
-                    .font(Handwriting.font(27))
-            }
-            if !card.from.isEmpty {
-                Text(card.from)
-                    .font(Handwriting.font(27))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .layoutPriority(1)
-            }
-        }
-        .foregroundStyle(Handwriting.ink)
-        .padding(EdgeInsets(top: 34, leading: 34, bottom: 24, trailing: 34))
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 2)
-            .fill(LinearGradient(colors: [Color(red: 1, green: 0.992, blue: 0.957), Color(red: 0.965, green: 0.937, blue: 0.859)],
-                                 startPoint: UnitPoint(x: 0.4, y: 0), endPoint: UnitPoint(x: 0.6, y: 1)))
-            .shadow(color: .black.opacity(0.5), radius: 15, y: 12))
     }
 }

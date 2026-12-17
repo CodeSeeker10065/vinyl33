@@ -3,7 +3,7 @@
 //   node --test Tests/site/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { read, Unreadable } from '../../site/gift/link.js';
 import { onAMac, song, ways } from '../../site/gift/ways.js';
 
@@ -25,7 +25,7 @@ for (const { name, payload, why } of bad) {
 }
 
 test('the page only ever puts text in as text', () => {
-  const page = file('site/gift/page.js') + file('site/gift/link.js') + file('site/gift/ways.js');
+  const page = ['page', 'link', 'ways', 'handwriting', 'pens', 'sleeve'].map((name) => file(`site/gift/${name}.js`)).join('\n');
   for (const way of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'Function(', 'setAttribute', 'srcdoc', 'DOMParser', 'fetch(', 'XMLHttpRequest', 'sendBeacon']) {
     assert.ok(!page.includes(way), way);
   }
@@ -34,10 +34,27 @@ test('the page only ever puts text in as text', () => {
 test('nothing on the page comes from anywhere else', () => {
   const html = file('site/gift/index.html');
   const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)[1];
-  assert.match(policy, /^default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:\/\/i\.ytimg\.com; /);
+  assert.match(policy, /^default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:\/\/i\.ytimg\.com; font-src 'self'; /);
   assert.ok(!/unsafe|\*/.test(policy));
   assert.ok(!/<script(?![^>]* src="page\.js")/.test(html) && !/<style|\sstyle=|\son[a-z]+=/i.test(html));
-  assert.ok(!/@import|url\(/.test(file('site/gift/gift.css')));
+  // The only files the styles and the scripts name are the ones beside them.
+  for (const [css, folder] of [['gift.css', ''], ['fonts/pens.css', 'fonts/']]) {
+    const style = file('site/gift/' + css), named = [...style.matchAll(/url\(([^)]*)\)/g)].map((match) => match[1]);
+    assert.ok(named.length > 0 && !/@import|https?:/.test(style), css);
+    for (const name of named) assert.ok(existsSync(new URL('../../site/gift/' + folder + name, import.meta.url)), name);
+  }
+  for (const [name] of file('site/gift/sleeve.js').matchAll(/[\w/-]+\.(?:css|png|jpg)(?=')/g)) assert.ok(existsSync(new URL('../../site/gift/' + name, import.meta.url)), name);
+});
+
+test('every font has its licence beside it', () => {
+  for (const folder of ['site/gift/fonts/', 'Resources/Fonts/']) {
+    const files = readdirSync(new URL('../../' + folder, import.meta.url));
+    for (const [font, licence] of [[/^(V33)?Archivo/i, 'Archivo'], [/^(V33)?Pen\./i, 'NothingYouCouldDo'], [/^(V33Pen)?Han[-.]/i, 'JasonHandwriting7'], [/^(V33Pen)?Hangul\./i, 'NanumPenScript']]) {
+      assert.ok(files.some((name) => font.test(name) && !name.endsWith('.txt')), `${folder}: ${licence}`);
+      assert.match(file(`${folder}${licence}-OFL.txt`), /SIL OPEN FONT LICENSE/i);
+    }
+    assert.equal(files.filter((name) => name.endsWith('.txt')).length, 4, folder);
+  }
 });
 
 // In Safari a new tab takes over the page's own referrer policy. With
@@ -86,24 +103,32 @@ test('only a Mac is asked to open the app', () => {
 
 // The page itself, with just enough of a browser under it.
 let copy = 0;
-async function open(browser) {
+async function open(browser, fontless = false) {
   const element = () => {
     const classes = new Set(), on = {};
     return {
       classes, on, kids: [], classList: { toggle(name, is) { if (is) classes.add(name); else classes.delete(name); } },
-      append(...kids) { this.kids.push(...kids); }, addEventListener(what, then) { on[what] = then; },
-      replaceChildren(...rows) { this.rows = rows; },
+      style: { setProperty(name, value) { this[name] = value; } }, getBoundingClientRect: () => ({ top: 0, bottom: 67, width: 100 }), remove() {},
+      clientWidth: 360, getContext: () => canvas, naturalWidth: 100,
+      append(...kids) { this.kids.push(...kids); for (const kid of kids) kid.onload?.(); }, addEventListener(what, then) { on[what] = then; },
+      replaceChildren(...rows) { this.rows = rows; this.kids = rows; },
     };
   };
-  const parts = new Map(), page = {};
+  const pen = {
+    measureText: (text) => ({ width: text.length * 200, actualBoundingBoxLeft: -8, actualBoundingBoxRight: text.length * 200 - 8, actualBoundingBoxAscent: 280, actualBoundingBoxDescent: 20 }),
+    fillText(text) { inked.push(text); },
+  };
+  const canvas = new Proxy(pen, { get: (pen, what) => pen[what] ?? (() => {}), set: () => true });
+  const parts = new Map(), page = {}, asked = [], inked = [], head = element();
   const part = (id) => { if (!parts.has(id)) parts.set(id, element()); return parts.get(id); };
   Object.defineProperty(globalThis, 'navigator', { value: browser, configurable: true });
   Object.assign(globalThis, {
-    document: { getElementById: part, createElement: element }, Image: function () { return element(); }, location: { hash: '' },
-    addEventListener: (_, show) => { page.show = show; },
+    document: { getElementById: part, createElement: element, head, fonts: fontless ? undefined : { load: async (font) => { asked.push(font); } } }, Image: function () { const picture = element(); setTimeout(() => picture.onload?.()); return picture; }, location: { hash: '' },
+    addEventListener: (what, then) => { if (what === 'hashchange') page.show = then; },
   });
   await import(`../../site/gift/page.js?${++copy}`);
-  return { part, show: async (payload) => { location.hash = '#' + payload; await page.show(); } };
+  const settle = () => new Promise((done) => setTimeout(done, 12));
+  return { part, asked, head, inked, show: async (payload) => { location.hash = '#' + payload; await page.show(); await settle(); } };
 }
 
 test('the page says what was sent', async () => {
@@ -124,7 +149,7 @@ test('on a Mac the main button opens the app, and pressing it is never a dead en
   await show(good[0].payload);
   assert.equal(part('open').hidden, false);
   assert.equal(part('open').href, 'vinyl33://gift#' + good[0].payload);
-  assert.ok(!part('get').classes.has('dark'));
+  assert.ok(!part('get').classes.has('main'));
   const before = part('about').textContent;
   part('open').on.click();
   assert.notEqual(part('about').textContent, before);
@@ -136,7 +161,7 @@ test('anywhere else the main button is the app’s own page', async () => {
     const { part, show } = await open(browser);
     await show(good[0].payload);
     assert.equal(part('open').hidden, true);
-    assert.ok(part('get').classes.has('dark'));
+    assert.ok(part('get').classes.has('main'));
     assert.equal(part('about').textContent, ways(browser).about);
   }
 });
@@ -144,6 +169,69 @@ test('anywhere else the main button is the app’s own page', async () => {
 test('YouTube Music is a quiet link, not a button', () => {
   const html = file('site/gift/index.html');
   assert.match(html, /<a class="listen" id="listen"[^>]*>Listen on YouTube Music<\/a>/);
-  assert.match(html, /<a class="pill dark" id="open" hidden>/);
-  assert.equal(html.match(/pill dark/g).length, 1);
+  assert.match(html, /<a class="pill main" id="open" hidden>/);
+  assert.equal(html.match(/pill main/g).length, 1);
+});
+
+// What's on the sleeve for a screen reader and to select: its words as text.
+const said = (sleeve) => sleeve.kids.find((kid) => kid.className === 'said').kids.map((line) => line.textContent.trim());
+
+test('what is written on the sleeve is there as real text too, in order', async () => {
+  const { part, inked, show } = await open(browsers.mac);
+  for (const { payload, gift: { card, songs } } of good) {
+    inked.length = 0;
+    await show(payload);
+    const label = card.label || (card.from ? `A record from ${card.from}` : 'A record for you');
+    const squeeze = (text) => text.replace(/[\s-]/g, ''), all = squeeze(said(part('sleeve')).join(''));
+    assert.ok(all.startsWith(squeeze(label)), all);
+    for (const words of [card.to, card.from, card.note]) assert.ok(all.includes(squeeze(words)), words);
+    assert.ok(all.indexOf(squeeze(card.to)) <= all.lastIndexOf(squeeze(card.note)));
+    assert.ok(squeeze(inked.join('')).length >= all.length); // (and it was inked)
+    assert.equal(part('label').textContent, label);
+    assert.equal(part('label-count').textContent, songs.length === 1 ? '1 song' : `${songs.length} songs`);
+  }
+  assert.ok(!/id="sleeve"[^>]*(aria-hidden|role)/.test(file('site/gift/index.html')));
+});
+
+test('the note is in plain type too, but only where the sleeve is small, and said once', async () => {
+  const { part, show } = await open(browsers.iphone);
+  for (const { payload, gift: { card } } of good) {
+    await show(payload);
+    assert.equal(part('note').textContent, card.note);
+    assert.equal(part('note').hidden, !card.note);
+  }
+  assert.match(file('site/gift/index.html'), /id="note"[^>]*aria-hidden="true"/);
+  const wide = file('site/gift/gift.css').split('@media (min-width: 700px) and (min-aspect-ratio: 6/5) {')[1].split('\n}')[0];
+  assert.match(wide, /\.note \{ display: none; \}/);
+});
+
+test('the big pens are only asked for when they are written with', async () => {
+  const { head, asked } = await open(browsers.mac);
+  asked.length = 0;
+  const { pens } = await import('../../site/gift/sleeve.js?fresh');
+  await pens('Één liedje für 33⅓ 🎉 Песни');
+  assert.deepEqual([head.kids.length, asked], [0, ['100px "V33 Pen"']]);
+  for (const text of ['深夜巴士', 'Mei 的 mix', '심야 버스', '𠮷']) await pens(text);
+  assert.deepEqual(head.kids.map((link) => link.href), ['fonts/pens.css']); // once
+  assert.ok(asked.includes('100px "V33 Pen Han"') && asked.includes('100px "V33 Pen Hangul"'));
+});
+
+test('without fonts, or any way to measure, the record is still there', async () => {
+  const { part, show } = await open(browsers.mac, true);
+  const create = document.createElement;
+  document.createElement = (kind) => Object.assign(create(kind), kind === 'canvas' ? { getContext: () => null } : {});
+  await show(good[0].payload);
+  const { card } = good[0].gift;
+  assert.equal(part('gift').hidden, false);
+  assert.ok(part('sleeve').classes.has('plain'));
+  assert.equal(part('sleeve').kids[0].textContent, [card.label, `for ${card.to}`, card.note, card.from].join('\n'));
+});
+
+test('a lost record says so, big and plainly', async () => {
+  const { part, show } = await open(browsers.iphone);
+  await show(bad.find(({ why }) => why === 'newer').payload);
+  assert.equal(part('lost').hidden, false);
+  assert.equal(part('gift').hidden, true);
+  assert.equal(said(part('lost-title')).join(' '), 'Pressed by a newer Vinyl 33⅓');
+  assert.ok(part('lost-words').textContent.length > 20);
 });

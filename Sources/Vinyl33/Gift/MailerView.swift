@@ -45,10 +45,10 @@ struct StripPose {
 }
 
 /// A record arriving in the post: the mailer lands on the dimmed deck, its
-/// red tab is pulled, and the record and the note come out. Each piece is
-/// drawn once into a picture; from then on Core Animation only moves and
-/// fades those, so the deck under it keeps its frames, and nothing runs
-/// while it lies there.
+/// red tab is pulled, and the record comes out, all that was written on its
+/// sleeve. Each piece is drawn once into a picture; from then on Core
+/// Animation only moves and fades those, so the deck under it keeps its
+/// frames, and nothing runs while it lies there.
 final class MailerView: NSView {
     private let arrival: GiftArrival
     private let host = FromTheTop()
@@ -64,7 +64,7 @@ final class MailerView: NSView {
     // The pictures.
     private let back = CALayer(), front = CALayer(), flap = CALayer(), strip = CALayer(), tab = CALayer()
     private let loose = CALayer(), shade = CALayer()
-    private let inside = CALayer(), disc = CALayer(), cover = CALayer(), note = CALayer()
+    private let disc = CALayer(), cover = CALayer()
     /// What's left of the strip: it comes off from the right.
     private let stripLeft = CALayer()
     /// What's in the hand: the tab, the strip that's come off with it, and
@@ -84,11 +84,12 @@ final class MailerView: NSView {
     enum Place {
         static let design = CGSize(width: 1280, height: 720)
         static let mailer = CGPoint(x: 640, y: 344)
-        static let sleeve: CGFloat = 410, disc: CGFloat = 392
-        static let sleeveOut = (at: CGPoint(x: 325, y: 345), tilt: -2.0)
-        static let discOut = (x: CGFloat(196), turn: 24.0)
-        static let noteIn = (at: CGPoint(x: 741, y: 276), tilt: -6.0)
-        static let noteOut = (at: CGPoint(x: 1001, y: 236), tilt: 2.0)
+        static let sleeve: CGFloat = 522, disc: CGFloat = 496
+        /// Down in the parcel, as small as it has to be to lie in there: the
+        /// opening shows its white inside.
+        static let sleeveIn = (at: CGPoint(x: 640, y: 376), size: 0.82)
+        static let sleeveOut = (at: CGPoint(x: 372, y: 341), tilt: -3.0)
+        static let discOut = (at: CGPoint(x: 227, y: 15), turn: 24.0)
         /// Let go past this much of the way, it's torn right off.
         static let enough: CGFloat = 1 / 3
         /// The middle of the strip's left end: the last of it to come off.
@@ -119,9 +120,9 @@ final class MailerView: NSView {
         dim.backgroundColor = CGColor(srgbRed: 0.043, green: 0.02, blue: 0.016, alpha: 1)
         stage.bounds = CGRect(origin: .zero, size: Place.design)
         for layer in [dim, stage] { root.addSublayer(layer) }
-        for layer in [behind, sleeve, note, before] { stage.addSublayer(layer) }
+        for layer in [behind, sleeve, before] { stage.addSublayer(layer) }
         behind.addSublayer(back)
-        for layer in [inside, disc, cover] { sleeve.addSublayer(layer) }
+        for layer in [disc, cover] { sleeve.addSublayer(layer) }
         for layer in [front, flap, strip, inHand] { before.addSublayer(layer) }
         for layer in [shade, loose, tab] { inHand.addSublayer(layer) }
         stripLeft.backgroundColor = .black
@@ -129,8 +130,11 @@ final class MailerView: NSView {
         loose.anchorPoint = CGPoint(x: 1, y: 0.5) // its fold
         flap.anchorPoint = CGPoint(x: 0, y: (MailerCard.strip.top + MailerCard.strip.height / 2) / MailerCard.side)
         for layer in [flap, inHand] { layer.position = Place.stripEnd }
-        for layer in [behind, before, sleeve] { layer.position = Place.mailer }
-        (dim.opacity, sleeve.opacity, note.opacity) = (0, 0, 0)
+        for layer in [behind, before] { layer.position = Place.mailer }
+        sleeve.position = Place.sleeveIn.at
+        // (All three ways: what `transform.scale` is read back as is their average.)
+        sleeve.transform = CATransform3DMakeScale(Place.sleeveIn.size, Place.sleeveIn.size, Place.sleeveIn.size)
+        (dim.opacity, sleeve.opacity) = (0, 0)
         arrival.onPull = { [weak self] in self?.open() }
         arrival.onLeave = { [weak self] in self?.leave() }
     }
@@ -197,7 +201,8 @@ final class MailerView: NSView {
     /// Every piece into a picture, sharp at this window's size.
     private func draw() {
         let sharp = scale * (window?.backingScaleFactor ?? 2)
-        guard let card = arrival.gift?.card, abs(sharp - drawnAt) > 0.01 else { return }
+        guard let gift = arrival.gift, abs(sharp - drawnAt) > 0.01 else { return }
+        let card = gift.card, face = GiftFace(card: card, songs: gift.songs.map(\.videoId))
         drawnAt = sharp
         Self.quietly {
             picture(MailerCard(piece: .back, card: card).shadow(color: .black.opacity(0.7), radius: 25, y: 24), in: back, room: 90)
@@ -207,11 +212,9 @@ final class MailerView: NSView {
             picture(MailerCard.Tab(), in: tab, room: 16)
             picture(LooseStrip(), in: loose)
             picture(Capsule().fill(.black.opacity(0.5)).frame(width: LooseStrip.size.width, height: 26).blur(radius: 7), in: shade, room: 22)
-            picture(WhiteSleeveInside(size: Place.sleeve).shadow(color: .black.opacity(0.62), radius: 16, y: 17), in: inside, room: 60)
-            picture(RecordDiscFace(title: "", artist: "", diameter: Place.disc, written: card)
+            picture(RecordDiscFace(title: "", artist: "", diameter: Place.disc, written: face)
                 .shadow(color: .black.opacity(0.4), radius: 8, x: 3, y: 5), in: disc, room: 30)
-            picture(WhiteSleeve(card: card, size: Place.sleeve, inside: false), in: cover)
-            picture(GiftNotePaper(card: card), in: note, room: 50)
+            picture(GiftSleeve(face: face, size: Place.sleeve).shadow(color: .black.opacity(0.6), radius: 15, y: 14), in: cover, room: 60)
             stripLeft.bounds = strip.bounds
             placeStrip()
         }
@@ -219,7 +222,7 @@ final class MailerView: NSView {
 
     /// `view`, with `room` round it for its shadow.
     private func picture(_ view: some View, in layer: CALayer, room: CGFloat = 0) {
-        let renderer = ImageRenderer(content: view.padding(room).environment(\.colorScheme, .dark))
+        let renderer = ImageRenderer(content: view.padding(room).environment(\.colorScheme, .dark).environment(\.inksAtOnce, true))
         renderer.scale = drawnAt
         guard let picture = renderer.cgImage else { return }
         layer.contents = picture
@@ -254,7 +257,7 @@ final class MailerView: NSView {
         layer.add(move, forKey: key)
     }
 
-    private static let tilt = "transform.rotation.z"
+    private static let tilt = "transform.rotation.z", size = "transform.scale"
     private func radians(_ degrees: Double) -> Double { degrees * .pi / 180 }
 
     private func after(_ length: Double, _ then: @escaping @MainActor () -> Void) {
@@ -356,15 +359,14 @@ final class MailerView: NSView {
 
     /// The strip comes off to the left and drops away there; the flap above
     /// it, let go from the right, lifts off; the mailer sinks away from the
-    /// record; the record slides over, its vinyl part way out, and the note
-    /// is beside it.
+    /// record; the record slides over, nearer, its vinyl part way out.
     private func open() {
         typealias Pace = GiftArrival.Pace
         window?.invalidateCursorRects(for: self)
         if arrival.reduceMotion {
             for layer in [behind, before] { move(layer, "opacity", to: Float(0), for: Pace.fade, Ease.fade) }
             spread(after: 0, for: 0)
-            for layer in [sleeve, note] { move(layer, "opacity", to: Float(1), for: Pace.fade, Ease.fade) }
+            move(sleeve, "opacity", to: Float(1), for: Pace.fade, Ease.fade)
             after(Pace.fade) { [weak self] in self?.isOut() }
             return
         }
@@ -390,12 +392,9 @@ final class MailerView: NSView {
     private func spread(after delay: Double, for length: Double) {
         move(sleeve, "position", to: Place.sleeveOut.at, after: delay, for: length)
         move(sleeve, Self.tilt, to: radians(Place.sleeveOut.tilt), after: delay, for: length)
-        move(disc, "position.x", to: Place.discOut.x, after: delay, for: length)
+        move(sleeve, Self.size, to: 1.0, after: delay, for: length)
+        move(disc, "position", to: Place.discOut.at, after: delay, for: length)
         move(disc, Self.tilt, to: radians(Place.discOut.turn), after: delay, for: length)
-        move(note, "position", from: Place.noteIn.at, to: Place.noteOut.at, after: delay, for: length)
-        move(note, Self.tilt, from: radians(Place.noteIn.tilt), to: radians(Place.noteOut.tilt), after: delay, for: length)
-        guard length > 0 else { return }
-        move(note, "opacity", from: Float(0), to: Float(1), after: delay, for: length * 0.5, Ease.fade)
     }
 
     private func isOut() {
@@ -502,7 +501,7 @@ final class MailerView: NSView {
         guard let card = arrival.gift?.card else { return nil }
         let sender = card.from.isEmpty ? "" : " from \(card.from)"
         guard arrival.stage == .open else { return "A record\(sender), in the post. Open it" }
-        return "A record\(sender): \(card.label). \(card.note)"
+        return "A record\(sender): " + GiftFace(card: card, songs: arrival.gift?.songs.count ?? 0).spoken
     }
     override func accessibilityPerformPress() -> Bool {
         guard arrival.stage == .sealed else { return false }

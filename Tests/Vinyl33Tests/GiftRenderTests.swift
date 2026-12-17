@@ -205,6 +205,28 @@ struct GiftRenderTests {
         try await save(rig.camera(), "2-pressing-long-1280x720")
     }
 
+    /// The hardest names, on the pressing screen; and a full screen.
+    @Test func hardTitles() async throws {
+        let titles = ["Hi", "Pneumonoultramicroscopicsilico", "The very last night bus home 2", "夜班车上听的歌", "Mei 的深夜巴士 mix", "Party 🎉 time",
+                      "심야 버스에서 듣는 노래", "2026", ""]
+        for (size, name) in [(Self.large, "1280x720"), (Self.small, "900x580")] {
+            for (index, title) in titles.enumerated() {
+                let rig = TourRig(size: size), press = GiftSamples.press(GiftSamples.mei)
+                try await rig.play()
+                (press.label, press.to, press.from) = (title, "Mei", "Lena")
+                rig.gifts.press(press)
+                try await rig.settle(0.8)
+                try await save(rig.camera(), "titles/\(index)-\(name)")
+            }
+        }
+        let rig = TourRig(size: CGSize(width: 1728, height: 1117)), press = GiftSamples.press(GiftSamples.mei)
+        try await rig.play()
+        (press.to, press.from, press.note) = (GiftSamples.mei.card.to, GiftSamples.mei.card.from, GiftSamples.mei.card.note)
+        rig.gifts.press(press)
+        try await rig.settle(0.8)
+        try await save(rig.camera(), "2-pressing-1728x1117")
+    }
+
     // MARK: Coming in
 
     @Test func arriving() async throws {
@@ -268,13 +290,15 @@ struct GiftRenderTests {
             try await rig.settle(0.8)
             try await save(rig.camera(), "other-\(name)-opened")
         }
-        let rig = TourRig(size: Self.large)
-        try await rig.play()
-        rig.gifts.receive([try #require(URL(string: "vinyl33://gift#1.oops"))])
-        rig.gifts.start()
-        #expect(try await rig.wait { rig.gifts.arrival != nil })
-        try await rig.settle(0.8)
-        try await save(rig.camera(), "other-lost")
+        for (link, name) in [("1.oops", "lost"), ("7.abc.def", "newer")] {
+            let rig = TourRig(size: Self.large)
+            try await rig.play()
+            rig.gifts.receive([try #require(URL(string: "vinyl33://gift#" + link))])
+            rig.gifts.start()
+            #expect(try await rig.wait { rig.gifts.arrival != nil })
+            try await rig.settle(0.8)
+            try await save(rig.camera(), "other-\(name)")
+        }
     }
 
     private func land(_ rig: TourRig, _ gift: Gift = GiftSamples.mei) async throws -> MailerView {
@@ -293,9 +317,9 @@ struct GiftRenderTests {
             let rig = TourRig(size: size)
             try await rig.play()
             let song = GiftSamples.mei.songs[1]
-            (rig.state.title, rig.state.artist, rig.state.written) = (song.title, song.artist, GiftSamples.mei.card)
+            (rig.state.title, rig.state.artist, rig.state.written) = (song.title, song.artist, GiftSamples.mei.record().face)
             try await rig.settle(1.2)
-            try await save(rig.camera(), "6-white-label-playing-\(name)")
+            try await save(rig.camera(), "6-playing-\(name)")
         }
     }
 }

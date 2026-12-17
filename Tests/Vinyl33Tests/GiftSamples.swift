@@ -41,7 +41,7 @@ enum GiftSamples {
             ("Happy birthday!!", "Ines", "Another year, another record.", 6),
         ]
         return sent.enumerated().map { index, one in
-            let songs = one.label == mei.card.label ? mei.songs : long(one.songs).songs
+            let songs = one.label == mei.card.label ? mei.songs : Array(long(one.songs + index).songs.suffix(one.songs)) // (no two begin the same)
             let card = GiftCard(label: one.label, to: "Mei", from: one.from, note: one.note)
             var record = Gift(card: card, songs: songs).record(at: Date(timeIntervalSince1970: 1_765_000_000 + Double(index) * 86_400 * 3))
             if index == sent.count - 2 { record.sealed = true }

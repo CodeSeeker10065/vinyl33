@@ -67,6 +67,11 @@ import Testing
 
         song.line = 10
         try await settles { abs(offset() - 110) < 1 } // following
+        var still = 0, last = offset()
+        try await settles { // (a glide that isn't quite over swallows the wheel)
+            (still, last) = (offset() == last ? still + 1 : 0, offset())
+            return still > 30
+        }
 
         try wheel(scroll, by: -300)
         try await settles { offset() > 350 }

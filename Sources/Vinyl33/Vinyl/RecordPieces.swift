@@ -168,8 +168,8 @@ struct RecordDiscFace: View {
     var angle: Double = 0
     /// Coloured vinyl (nil: classic black).
     var pressing: VinylPressing? = nil
-    /// Pressed for a friend: a white label, written on by hand.
-    var written: GiftCard? = nil
+    /// Pressed for a friend: its own label.
+    var written: GiftFace? = nil
 
     private var labelColor: Color { Color(red: 0.14, green: 0.08, blue: 0.07) }
     private var accent: Color { Color(red: 0.98, green: 0.72, blue: 0.55) }
@@ -195,7 +195,7 @@ struct RecordDiscFace: View {
                                height: diameter * (0.40 + 0.058 * CGFloat(i)))
                 }
                 if let written {
-                    WhiteLabel(card: written, diameter: diameter * 0.38).equatable()
+                    GiftLabel(face: written, diameter: diameter * 0.39).equatable()
                 } else {
                     label
                 }

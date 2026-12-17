@@ -530,8 +530,8 @@ struct BackgroundView: View {
 private struct AlbumSleeve: View {
     let artwork: NSImage?
     let size: CGFloat
-    /// The record was pressed by a friend: its plain white sleeve.
-    var written: GiftCard?
+    /// The record was pressed by a friend: its own sleeve.
+    var written: GiftFace?
     /// Liked: a heart in silver paint pen low on the cover's right; with
     /// the pointer on the sleeve, a sketch of it to click.
     var like: PlayerState.LikeStatus = .unavailable
@@ -543,7 +543,7 @@ private struct AlbumSleeve: View {
         let _ = CratePerf.shared.countSleeve()
         Group {
             if let written {
-                WhiteSleeve(card: written, size: size).equatable()
+                GiftSleeve(face: written, size: size).equatable()
             } else if let artwork {
                 Image(nsImage: artwork)
                     .resizable()
@@ -559,11 +559,11 @@ private struct AlbumSleeve: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(.white.opacity(0.10), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: written == nil ? 6 : size * GiftSleeve.corner))
+        .overlay {
+            // (Plain card has no shiny edge.)
+            if written == nil { RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.10), lineWidth: 1) }
+        }
         .overlay {
             SleeveLikeHeart(status: like, sleeveSize: size, sleeveHovered: hovered,
                             onToggle: onToggleLike)

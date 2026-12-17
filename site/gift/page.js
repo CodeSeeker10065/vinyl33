@@ -1,6 +1,8 @@
 // Puts the record from the link on the page. Its words only ever go in as
 // text, and its video IDs (checked by link.js) only into addresses.
 import { read } from './link.js';
+import { shade } from './handwriting.js';
+import { card, draw, pens, texture } from './sleeve.js';
 import { song, ways } from './ways.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,22 +26,51 @@ async function show() {
   if (payload !== location.hash.slice(1)) return; // (another was opened meanwhile)
 
   const from = gift.from || (gift.to ? 'someone' : 'Someone');
-  const title = `${gift.to ? gift.to + ', ' : ''}${from} pressed you a record`;
-  document.title = title;
-  $('title').textContent = title;
+  const pressed = `${from} pressed you a record`, count = gift.songs.length === 1 ? '1 song' : `${gift.songs.length} songs`;
+  // (As the app names one that has no name.)
+  const label = gift.label || (gift.from ? `A record from ${gift.from}` : 'A record for you');
+  document.title = (gift.to ? gift.to + ', ' : '') + pressed;
+  $('title').textContent = pressed;
   $('note').textContent = gift.note;
   $('note').hidden = !gift.note;
-  $('label').textContent = gift.label;
-  $('label').classList.toggle('long', [...gift.label].length > 22);
-  $('for').textContent = gift.to && 'for ' + gift.to;
-  $('stamp').textContent = `Pressed for ${gift.to || 'you'} · 1 of 1`;
-  $('stamp').classList.toggle('long', [...gift.to].length > 9);
+  $('label').textContent = label;
+  $('label-to').textContent = gift.to && `for ${gift.to}`;
+  $('label-count').textContent = count;
   $('listen').href = song(gift.songs[0].id);
   $('about').textContent = offer.about;
   $('open').href = 'vinyl33://gift#' + payload; // (read: nothing but letters, digits, - _ and .)
   $('songs').replaceChildren(...gift.songs.map(row));
   $('lost').hidden = true;
   $('gift').hidden = false;
+  fit($('label'));
+  write($('sleeve'), { title: label, to: gift.to, from: gift.from, note: gift.note }, shade(gift.songs[0].id));
+}
+
+/// Writes on a sleeve once the pens are in. When they're slow to come it's
+/// written without them meanwhile, and again when they're there. In a window
+/// made bigger it's written again, as sharp.
+let turn = 0, again = () => {};
+async function write(sleeve, words, tint) {
+  const mine = ++turn, said = [words.title, words.to, words.from, words.note].join('');
+  let wide = 0;
+  const put = (textures) => { if (mine === turn) { wide = sleeve.clientWidth; draw(sleeve, words, textures); } };
+  card(sleeve, tint);
+  sleeve.replaceChildren();
+  again = () => {};
+  const slow = setTimeout(put, 2500);
+  const [, textures] = await Promise.all([pens(said).catch(() => {}), texture().catch(() => {})]);
+  clearTimeout(slow);
+  put(textures);
+  if (mine === turn) again = () => { if (sleeve.clientWidth > wide * 1.08) put(textures); };
+}
+
+/// As big as there's room for on the label, as the app has it.
+async function fit(words) {
+  await document.fonts?.load('900 20px "V33 Archivo"', words.textContent).catch(() => {});
+  const room = words.parentNode?.clientWidth * 0.31;
+  let size = 14;
+  const put = () => { words.style.fontSize = size.toFixed(1) + 'cqw'; };
+  for (put(); size > 5 && (words.offsetHeight > room || words.scrollWidth > words.clientWidth); put()) size -= 0.4;
 }
 
 function row({ id, title, artist }) {
@@ -71,17 +102,19 @@ function row({ id, title, artist }) {
 
 function lost(title, words) {
   document.title = title;
-  $('lost-title').textContent = title;
   $('lost-words').textContent = words;
   $('gift').hidden = true;
   $('lost').hidden = false;
+  write($('lost-title'), { title, bare: true }, shade());
 }
 
 $('open').hidden = !offer.open;
 $('open').addEventListener('click', () => { $('about').textContent = offer.pressed; });
 $('get').textContent = offer.get.text;
 $('get').href = offer.get.href;
-$('get').classList.toggle('dark', !offer.open); // (one main button, whichever it is)
+$('get').classList.toggle('main', !offer.open); // (one main button, whichever it is)
 
 addEventListener('hashchange', show);
+let resized;
+addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => again(), 200); });
 show();

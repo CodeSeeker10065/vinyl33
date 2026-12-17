@@ -3,29 +3,29 @@ import Testing
 @testable import Vinyl33
 
 /// The pressing screen's fields, in a window that's never on screen.
-@MainActor @Suite struct HandwritingFieldTests {
+@MainActor @Suite struct GiftFieldTests {
     private static let large = CGSize(width: 1280, height: 720), small = CGSize(width: 900, height: 580)
-    /// Short, long and Chinese: the label, to, from and the note.
+    /// Short, long and Chinese: to, from, the label and the note.
     private static let words = [
-        ["Rain", "Mei", "Lena", "Hi."],
-        ["The very last night bus home", "Grandma Rosalind", "Everyone at home", "One\nTwo\nThree\nFour\nFive, the last line of a long list\nSix"],
-        ["夜班车上听的歌", "小美", "莉娜", "下雨的那一周存下来的。\n关灯，从第一首听起。"],
-        ["WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "WWWWWWWWWWWWWWWW", "夜夜夜夜夜夜夜夜夜夜夜夜夜夜夜夜", ""]
+        ["Mei", "Lena", "Rain", "Hi."],
+        ["Grandma Rosalind", "Everyone at home", "The very last night bus home", "One\nTwo\nThree\nFour\nFive, the last line of a long list\nSix"],
+        ["小美", "莉娜", "夜班车上听的歌", "下雨的那一周存下来的。\n关灯，从第一首听起。"],
+        ["WWWWWWWWWWWWWWWW", "夜夜夜夜夜夜夜夜夜夜夜夜夜夜夜夜", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", ""]
     ]
 
     private func open(_ size: CGSize, _ words: [String]) -> (TourRig, GiftPress) {
         let rig = TourRig(size: size), press = GiftSamples.press(GiftSamples.mei)
-        (press.label, press.to, press.from, press.note) = (words[0], words[1], words[2], words[3])
+        (press.to, press.from, press.label, press.note) = (words[0], words[1], words[2], words[3])
         rig.gifts.press(press)
         return (rig, press)
     }
 
-    /// The label, to, from and the note, once they're there.
-    private func fields(_ rig: TourRig) async throws -> [HandwritingField.Field] {
-        func find(_ view: NSView) -> [HandwritingField.Field] {
-            (view as? HandwritingField.Field).map { [$0] } ?? view.subviews.flatMap(find)
+    /// To, from, the label and the note, once they're there.
+    private func fields(_ rig: TourRig) async throws -> [GiftField.Field] {
+        func find(_ view: NSView) -> [GiftField.Field] {
+            (view as? GiftField.Field).map { [$0] } ?? view.subviews.flatMap(find)
         }
-        #expect(try await rig.wait { find(rig.hosting).count == 4 && find(rig.hosting)[1].currentEditor() != nil })
+        #expect(try await rig.wait { find(rig.hosting).count == 4 && find(rig.hosting)[0].currentEditor() != nil })
         rig.hosting.layoutSubtreeIfNeeded()
         return find(rig.hosting)
     }
@@ -66,17 +66,17 @@ import Testing
             for rig in rigs {
                 for field in try await fields(rig) {
                     #expect(try isWhole(field))
-                    let lines = field.cell?.wraps == true ? 4 : 1
+                    let lines = field.cell?.wraps == true ? 3 : 1
                     let font = try #require(field.font)
-                    #expect(abs(field.bounds.height - HandwritingField.height(field.stringValue, font, width: field.bounds.width, lines: lines)) <= 1)
+                    #expect(abs(field.bounds.height - GiftField.height(field.stringValue, font, width: field.bounds.width, lines: lines)) <= 1)
                 }
             }
         }
     }
 
     @Test func whatsTypedGoesOnTheRecordAndGetsSmallerToFit() async throws {
-        let (rig, press) = open(Self.large, ["Rain", "Mei", "", ""])
-        let fields = try await fields(rig), to = fields[1]
+        let (rig, press) = open(Self.large, ["Mei", "", "Rain", ""])
+        let fields = try await fields(rig), to = fields[0]
         let before = try #require(to.font).pointSize
         let editor = try typing(to)
         editor.selectAll(nil)
@@ -92,8 +92,8 @@ import Testing
     }
 
     @Test func chineseIsLeftBeUntilItsPutTogether() async throws {
-        let (rig, press) = open(Self.large, ["Rain", "", "", ""])
-        let fields = try await fields(rig), editor = try typing(fields[1])
+        let (rig, press) = open(Self.large, ["", "", "Rain", ""])
+        let fields = try await fields(rig), editor = try typing(fields[0])
         editor.setMarkedText("xiao mei", selectedRange: NSRange(location: 8, length: 0), replacementRange: NSRange(location: 0, length: 0))
         try await rig.settle(0.05)
         #expect(press.to.isEmpty && editor.hasMarkedText())
@@ -104,17 +104,17 @@ import Testing
     @Test func tabGoesRoundTheFields() async throws {
         let (rig, _) = open(Self.large, Self.words[0])
         let fields = try await fields(rig)
-        for next in [2, 3, 0, 1] {
+        for next in [1, 2, 3, 0] {
             let now = try #require(fields.first { $0.currentEditor() != nil })
             try typing(now).doCommand(by: #selector(NSResponder.insertTab))
             #expect(try await rig.wait { fields[next].currentEditor() != nil })
         }
-        try typing(fields[1]).doCommand(by: #selector(NSResponder.insertBacktab))
-        #expect(try await rig.wait { fields[0].currentEditor() != nil })
+        try typing(fields[0]).doCommand(by: #selector(NSResponder.insertBacktab))
+        #expect(try await rig.wait { fields[3].currentEditor() != nil })
     }
 
     @Test func returnStartsANewLineInTheNote() async throws {
-        let (rig, press) = open(Self.small, ["Rain", "Mei", "", "One"])
+        let (rig, press) = open(Self.small, ["Mei", "", "Rain", "One"])
         let note = try await fields(rig)[3]
         rig.window.makeFirstResponder(note)
         let editor = try typing(note)

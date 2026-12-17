@@ -1,25 +1,32 @@
 <!DOCTYPE html>
 <!-- The picture chat apps show for a friend's record, site/gift/preview.jpg: this page at 1200 × 630,
-     saved as a JPEG. The same for everyone (who it's for is never sent to the web host). -->
+     saved as a JPEG (from a web server at the repository's root: `python3 -m http.server`, then
+     /scripts/gift-preview.html). The same for everyone: who it's for is never sent to the web host. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>gift/preview.jpg</title>
-<link rel="stylesheet" href="../site/gift/gift.css">
+<base href="../site/gift/">
+<link rel="stylesheet" href="gift.css">
 <style>
-  :root { --sleeve: 440px !important; }
-  body { width: 1200px; height: 630px; min-height: 0; overflow: hidden; position: relative; }
-  .record { position: absolute; left: 70px; top: 95px; margin: 0; rotate: -2deg; }
-  .disc, .sheen { animation: none; }
-  .name { font-size: 27px; }
-  h1 { position: absolute; left: 762px; top: 158px; width: 400px; font-size: 64px; line-height: 1.03; text-wrap: wrap; }
-  p { position: absolute; left: 764px; top: 450px; font: 700 34px/1.2 var(--hand); color: var(--pen); rotate: -2deg; }
+  :root { --sleeve: 520px !important; --out: .4 !important; }
+  body { width: 1200px; height: 630px; min-height: 0; overflow: hidden; }
+  .record { position: absolute !important; left: 52px; top: 52px; margin: 0 !important; }
+  .disc { animation: none !important; }
+  .side { position: absolute; left: 790px; top: 160px; width: 380px; }
+  h1 { font-size: 63px !important; font-weight: 900; line-height: .96; letter-spacing: -.025em; text-wrap: initial; }
+  .side p { margin-top: 28px; font-size: 31px; font-weight: 600; color: var(--quiet); }
 </style>
 <div class="record">
-  <div class="inside"></div>
-  <div class="disc"><div class="label"><span class="name">Made for you</span><span class="for">one copy</span></div></div>
-  <div class="sheen"></div>
-  <div class="sleeve"><span class="stamp">Pressed for you · 1 of 1</span></div>
+  <div class="disc"><div class="label"></div></div>
+  <div class="sleeve" id="sleeve"></div>
 </div>
-<h1>Someone pressed you a record</h1>
-<p>Open it to see who</p>
+<div class="side"><h1>Someone pressed you a record</h1><p>Open it to see who</p></div>
+<script type="module">
+  import { card, draw, pens, texture } from './sleeve.js';
+  import { SHADES } from './handwriting.js';
+  const words = { title: 'A record for you', bare: true }, sleeve = document.getElementById('sleeve');
+  await pens(words.title);
+  card(sleeve, SHADES[1]);
+  draw(sleeve, words, await texture(), 1040);
+</script>
 </html>

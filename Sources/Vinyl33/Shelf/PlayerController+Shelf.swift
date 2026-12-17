@@ -12,8 +12,8 @@ struct MixtapeRun {
     /// The song's last known spot, to tell its ending from a skip.
     var lastPosition: TimeInterval = 0
     var lastDuration: TimeInterval = 0
-    /// What a friend wrote on it.
-    var written: GiftCard? = nil
+    /// A friend's: what's on its sleeve and its label.
+    var written: GiftFace? = nil
     var startedAt = Date.now
 
     var current: ShelfTrack { tracks[index] }
@@ -66,11 +66,11 @@ extension PlayerController {
 
     private func startMixtape(_ record: ShelfRecord, at index: Int) {
         guard let tracks = record.tracks, tracks.indices.contains(index) else { return }
-        mixtape = MixtapeRun(recordId: record.id, tracks: tracks, index: index, written: record.gift)
+        mixtape = MixtapeRun(recordId: record.id, tracks: tracks, index: index, written: record.face)
         playMixtapeSong()
     }
 
-    /// The white label goes on with a friend's record and comes off when
+    /// Its own label goes on with a friend's record and comes off when
     /// something else is put on.
     func keepWritten(after was: MixtapeRun?) {
         let written = mixtape.map(\.written) ?? (lastSong == nil ? nil : was?.written ?? state.written)

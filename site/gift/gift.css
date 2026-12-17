@@ -1,119 +1,141 @@
-/* A record for a friend: a plain white sleeve, its white-label record part
-   way out, the note, and the songs. No pictures but the songs' covers. */
+/* A record for a friend, as the app shows it: its home-made sleeve, brown card
+   written on by hand, with the record looking out; beside it who it's from,
+   the app and the songs. Its card is one picture, the same for every record. */
+@font-face {
+  font-family: "V33 Archivo"; src: url(fonts/archivo.woff2) format("woff2");
+  font-weight: 500 900; font-stretch: 62% 125%; font-display: swap;
+}
+@font-face {
+  font-family: "V33 Archivo"; src: url(fonts/archivo-more.woff2) format("woff2");
+  font-weight: 500 900; font-stretch: 62% 125%; font-display: swap;
+  unicode-range: U+100-17F, U+18F-1A1, U+1AF-1B0, U+1C4-1EB, U+1FA-21B, U+22A-237, U+300-338, U+1E24-1E25, U+1E62-1E6D, U+1E80-1E85, U+1E9E-1EF9, U+2116;
+}
+/* (The Chinese and the Korean pen are in fonts/pens.css, for when they're written with.) */
+@font-face { font-family: "V33 Pen"; src: url(fonts/pen.woff2) format("woff2"); }
 :root {
-  color-scheme: light;
-  --hand: "Bradley Hand", "BradleyHandITCTT-Bold", "Segoe Print", "Ink Free", "HanziPen SC", "Hannotate SC", "Dancing Script", cursive;
-  --serif: ui-serif, "New York", Georgia, "Times New Roman", serif;
-  --ink: #22150f; --pen: #1d2a52; --quiet: #75645a;
-  --sleeve: min(59vw, 345px);
+  color-scheme: dark;
+  --orange: #ff7d26; --black: #0b0b0b; --night: #100705; --quiet: #bcb3ad;
+  /* The sleeve, how far its record is out, and the record's size: shares of the sleeve. */
+  --sleeve: min(100vw - 40px, 62vh, 440px); --out: .143; --disc: .92; --peek: 1.065;
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--night); }
 body {
-  margin: 0; min-height: 100vh; min-height: 100dvh; background: #f7f2e8; color: var(--ink);
-  font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere;
+  margin: 0; min-height: 100vh; min-height: 100dvh; color: #fff;
+  font: 500 19px/1.36 "V33 Archivo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; overflow-wrap: anywhere;
 }
-main {
-  display: flex; flex-direction: column; gap: 26px; max-width: 560px; margin: 0 auto;
-  padding: max(30px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+/* The dark it's in: warm, as round the app's turntable. It stays as the page goes by. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: radial-gradient(70% 90% at 14% 4%, #2d261f, #2d261f00), radial-gradient(70% 90% at 92% 30%, #2a0a07, #2a0a0700), var(--night);
 }
-h1 { font: 800 clamp(31px, 8.6vw, 44px)/1.06 var(--serif); letter-spacing: -.02em; margin: 0; text-wrap: balance; }
-p { margin: 0; }
+h1, p { margin: 0; }
 a { color: inherit; }
-a:focus-visible { outline: 3px solid #d9682f; outline-offset: 3px; border-radius: 8px; }
-
-/* On a phone it's one column: the record, the words, the app, the songs. */
-.left, .right { display: contents; }
-.record { order: 1; } .words { order: 2; } .app { order: 3; } .songs { order: 4; }
+a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: 0 0 0 3px var(--black); }
 
 /* The record */
-.record { position: relative; width: calc(var(--sleeve) * 1.434); height: var(--sleeve); margin: 0 auto 8px; }
-.record > * { position: absolute; left: 0; top: 0; width: var(--sleeve); height: var(--sleeve); }
-.inside { background: #77726a; border-radius: 4px; scale: .99; box-shadow: 0 14px 34px #3a271a66; }
-.disc, .sheen { border-radius: 50%; width: calc(var(--sleeve) * .956) !important; height: calc(var(--sleeve) * .956) !important; top: 2.2% !important; translate: calc(var(--sleeve) * .478) 0; }
-.disc {
-  background: repeating-radial-gradient(circle, #0000 0 2.4px, #ffffff0a 2.9px 3.4px), radial-gradient(circle, #1c1c1e, #0b0b0c 70%, #161618);
-  box-shadow: 0 12px 26px #3a271a80, inset 0 0 0 1px #fff2; rotate: 16deg;
-}
-.sheen { background: conic-gradient(from 62deg, #fff0, #ffffff2e 18deg, #fff0 40deg 180deg, #ffffff24 198deg, #fff0 220deg); -webkit-mask: radial-gradient(circle closest-side, #0000 38%, #000 38.5%); mask: radial-gradient(circle closest-side, #0000 38%, #000 38.5%); }
-.label {
-  position: absolute; inset: 31.5%; border-radius: 50%; color: var(--pen); text-align: center; line-height: 1;
-  background: radial-gradient(circle, #faf8f2, #ebe7dc); box-shadow: inset 0 0 0 1px #0002, 0 0 0 2px #0005;
-  font-family: var(--hand); font-weight: 700; overflow: hidden;
-}
-.label::after { content: ""; position: absolute; inset: 46.2%; border-radius: 50%; background: #17120f; box-shadow: 0 0 0 1px #0004; }
-.name { position: absolute; left: 12%; right: 12%; bottom: 56%; max-height: 36%; font-size: calc(var(--sleeve) * .054); rotate: -3deg; }
-.name.long { font-size: calc(var(--sleeve) * .044); }
-.for { position: absolute; left: 10%; right: 10%; top: 60%; max-height: 24%; font-size: calc(var(--sleeve) * .039); rotate: -2deg; }
+#gift { overflow-x: clip; } /* (turning as it comes out, it would be wider than a phone) */
+.record { position: relative; width: calc(var(--sleeve) * var(--peek)); height: var(--sleeve); margin: 24px auto 0; }
 .sleeve {
-  border-radius: 3px; background:
-    radial-gradient(circle closest-side, #0000 41%, #0000002e 41.6%, #00000012 47%, #00000026 47.5%, #0000 48%),
-    radial-gradient(circle at 80% 90%, #b8ab8e3d, #0000 60%),
-    linear-gradient(115deg, #ffffff57, #0000 30% 70%, #00000012), #e6e1d5;
-  -webkit-mask: radial-gradient(circle closest-side, #0000 40.8%, #000 41.2%); mask: radial-gradient(circle closest-side, #0000 40.8%, #000 41.2%);
+  position: relative; width: var(--sleeve); height: var(--sleeve); overflow: hidden; border-radius: calc(var(--sleeve) * .0045); container-type: inline-size;
+  background: #fff url(card.jpg) 0 0 / 100% 100%; background-blend-mode: multiply; color: #161314;
+  rotate: -2deg; box-shadow: 0 2px 4px #0007, 0 calc(var(--sleeve) * .028) calc(var(--sleeve) * .065) #000a;
 }
-.sleeve::after { content: ""; position: absolute; inset: 0; border-radius: 3px; box-shadow: inset 0 0 0 1px #0000000d; }
-.stamp {
-  position: absolute; left: 6%; bottom: 6%; max-width: 88%; padding: .38em .7em; rotate: -4deg; transform-origin: 0 100%;
-  color: #b3372b; border: .17em solid; border-radius: .3em; opacity: .8; white-space: nowrap; text-transform: uppercase;
-  font: 800 calc(var(--sleeve) * .0355)/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .1em;
+.sleeve canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .95; }
+/* The same words over the ink, to select and to be read out. */
+.said { position: absolute; inset: 0; color: #0000; }
+.said::selection, .said ::selection { background: #ff7d2666; color: #0000; }
+.written { position: absolute; white-space: pre; line-height: 1; font-family: "V33 Pen", "V33 Pen Han", "V33 Pen Hangul", system-ui, sans-serif; font-weight: 400; }
+.plain .said { inset: 15% 12%; color: inherit; white-space: pre-line; font-size: 6cqw; line-height: 1.3; font-weight: 600; }
+.disc {
+  position: absolute; left: calc(var(--sleeve) * var(--out)); top: 2.3%; width: calc(var(--sleeve) * var(--disc)); height: calc(var(--sleeve) * var(--disc)); border-radius: 50%; container-type: inline-size;
+  background: conic-gradient(from 62deg, #fff0, #ffffff24 18deg, #fff0 40deg 180deg, #ffffff1a 198deg, #fff0 220deg), repeating-radial-gradient(circle closest-side, #0000 0 5.6%, #ffffff14 5.7% 5.9%, #0000 6%), #0d0d0d;
+  box-shadow: 0 10px 24px #000a;
 }
-.stamp.long { font-size: calc(var(--sleeve) * .029); }
+.label {
+  position: absolute; inset: 30.5%; border-radius: 50%; background: var(--orange); color: var(--black); text-align: center; container-type: inline-size; rotate: 24deg;
+  box-shadow: 0 0 0 1px #0008;
+}
+.label b { position: absolute; left: 14%; right: 14%; bottom: 57.5%; font-size: 14cqw; font-weight: 900; line-height: .95; overflow-wrap: normal; word-break: normal; }
+.label p { position: relative; top: 60cqw; margin: 0 16%; font-size: 8.5cqw; font-weight: 600; line-height: 1.16; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The words */
-.note { margin-top: 12px; font: 700 23px/1.32 var(--hand); color: var(--pen); white-space: pre-line; }
-.pill {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 8px 24px; border-radius: 99px;
-  background: #0000001a; font-weight: 600; font-size: 18px; text-decoration: none; text-align: center;
-}
-.pill.dark { background: var(--ink); color: #f9f3ea; font-weight: 700; }
+.right { max-width: 620px; margin: 0 auto; padding: 30px max(20px, env(safe-area-inset-right)) max(34px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
+/* (Small as a long note gets there in pen, it's here again to be read.) */
+.note { margin-top: 10px; white-space: pre-line; color: #f3ece6; }
 
-/* The app, and YouTube Music as a quiet link under it */
-.app { text-align: center; color: var(--quiet); }
-.buttons { display: flex; flex-wrap: wrap; gap: 12px; color: var(--ink); }
-.buttons .pill { flex: 1 1 auto; }
-.about { margin-top: 12px; font-size: 16px; text-wrap: pretty; }
-.listen { display: inline-block; padding: 12px; text-decoration-color: #0003; text-underline-offset: 4px; }
+/* The app, and YouTube Music as a quiet link by it */
+.app { margin: 18px 0 18px; container-type: inline-size; }
+.pill {
+  display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 6px 18px; border: 3px solid #fff;
+  font-size: 22px; font-weight: 900; line-height: 1.1; text-decoration: none; text-align: center;
+}
+.pill.main { background: var(--orange); border-color: var(--orange); color: var(--black); min-height: 62px; font-size: min(25px, 7.4cqw); }
+.others { display: flex; flex-direction: column; align-items: stretch; margin-top: 10px; }
+.listen { align-self: center; padding: 12px; font-size: 16px; color: var(--quiet); text-underline-offset: 3px; text-align: center; }
+.about { font-size: 16px; line-height: 1.35; color: var(--quiet); text-wrap: pretty; }
 
 .songs { list-style: none; margin: 0; padding: 0; }
-.songs a { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 7px 0; border-bottom: 1px solid #0000001a; text-decoration: none; }
-.cover { flex: none; width: 44px; height: 44px; border-radius: 4px; overflow: hidden; background: radial-gradient(circle, #f5f1e6 0 17%, #17120f 18% 66%, #d8cfbf 67%); }
+.songs a { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 0; text-decoration: none; }
+.cover { flex: none; width: 44px; height: 44px; overflow: hidden; background: radial-gradient(circle, var(--orange) 0 19%, #0b0b0b 20% 68%, #3a302a 69%); }
 .cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.song { flex: 1; display: flex; flex-direction: column; }
-.song b { font-weight: 600; }
-.song span { color: var(--quiet); font-size: 15px; }
+.song { flex: 1; display: flex; flex-direction: column; line-height: 1.22; }
+.song b { font-weight: 800; font-size: 18px; }
+.song span { color: var(--quiet); font-size: 16px; }
 
-.lost { max-width: 500px; min-height: 100vh; min-height: 100dvh; justify-content: center; gap: 14px; }
-.lost p { font-size: 19px; color: var(--quiet); }
+/* A link with no record in it */
+.lost { --sleeve: min(100vw - 56px, 420px, 58vh); min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; padding: 28px; }
+.lost p { max-width: 480px; font-size: 20px; font-weight: 600; text-align: center; text-wrap: balance; }
 
-/* On a computer: the record and its buttons, and the words and the songs
-   beside them. */
-@media (min-width: 760px) {
-  :root { --sleeve: min(29vw, 345px); }
-  #gift { flex-direction: row; align-items: flex-start; gap: clamp(36px, 6vw, 78px); max-width: 1100px; padding-top: 9vh; padding-bottom: 60px; }
-  #gift .left { display: flex; flex-direction: column; gap: 22px; flex: none; width: calc(var(--sleeve) * 1.434); position: sticky; top: 9vh; }
-  #gift .right { display: block; flex: 1; }
-  h1 { font-size: clamp(34px, 4vw, 44px); }
-  .record { margin: 0 0 22px; }
-  .songs { margin-top: 30px; }
-  .songs a { min-height: 44px; padding: 4px 0; }
-  .cover { width: 34px; height: 34px; }
-  .song { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 18px; }
-  .song b { flex: 0 1 auto; } .song span { flex: 0 1 auto; text-align: right; max-width: 50%; }
-  .app { text-align: left; }
-  .buttons .pill { flex: none; font-size: 17px; padding: 8px 22px; }
-  .listen { padding: 12px 0; }
+/* Wider, but still tall: more of the record looks out. */
+@media (min-width: 600px) {
+  :root { --sleeve: min(64vw, 56vh); --out: .4558; --disc: .954; --peek: 1.41; }
+  .record { margin-top: 44px; }
 }
-@media (min-width: 760px) and (hover: hover) {
+/* On a computer, as in the app: the sleeve and its record, and beside them
+   the words, the app and the songs. The record stays as the songs go by. */
+@media (min-width: 700px) and (min-aspect-ratio: 6/5) {
+  :root { --sleeve: min(72vh, 40.6vw, (100vw - 410px) / 1.41); }
+  #gift { display: flex; align-items: flex-start; justify-content: center; gap: clamp(12px, 1.6vw, 40px); padding: 0 clamp(12px, 2vw, 60px); }
+  .record { position: sticky; top: calc(50vh - var(--sleeve) / 2 - 1vh); flex: none; margin: calc(50vh - var(--sleeve) / 2 - 1vh) 0; }
+  .right { flex: 0 1 clamp(350px, 27.4vw, 560px); display: flex; flex-direction: column; justify-content: center; min-height: 100vh; margin: 0; padding: clamp(18px, 5vh, 60px) 0; }
+  h1 { font-size: 25px; }
+  .note { display: none; } /* (it's big enough on the sleeve) */
+  .app { margin: 14px 0 24px; }
+  .pill.main { min-height: 58px; }
+  .others { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 10px; }
+  .others .pill { min-height: 46px; font-size: 18px; padding: 4px 14px; }
+  .others .pill.main { flex: 1 1 100%; min-height: 58px; font-size: min(24px, 7.4cqw); padding: 6px 18px; }
+  .listen { align-self: auto; padding: 12px 0; font-size: 15px; }
+  .about { font-size: 14.5px; margin-top: 8px; }
+  .songs a { min-height: 33px; padding: 3px 0; gap: 11px; }
+  .cover { width: 25px; height: 25px; }
+  .song { display: block; }
+  .song b { font-size: 16px; margin-right: 9px; } .song span { font-size: 16px; }
+}
+/* (A phone on its side: the sleeve's small again.) */
+@media (min-width: 700px) and (min-aspect-ratio: 6/5) and (max-height: 500px) {
+  .note { display: block; font-size: 17px; }
+}
+@media (min-width: 1500px) and (min-height: 900px) and (min-aspect-ratio: 6/5) {
+  h1 { font-size: 32px; }
+  .app { margin: 20px 0 32px; }
+  .pill.main, .others .pill.main { min-height: 68px; font-size: 28px; }
+  .others .pill { font-size: 21px; min-height: 54px; } .listen { font-size: 18px; } .about { font-size: 17px; }
+  .songs a { min-height: 42px; } .cover { width: 32px; height: 32px; }
+  .song b, .song span { font-size: 19px; }
+}
+@media (hover: hover) {
   .songs a:hover b { text-decoration: underline; text-underline-offset: 3px; }
-  .pill:hover { filter: brightness(.94); } .pill.dark:hover { filter: brightness(1.35); }
+  .pill:hover { background: #fff; color: var(--black); }
+  .pill.main:hover { background: #ff9a55; border-color: #ff9a55; }
+  .listen:hover { color: #fff; }
 }
 
-/* The label can be read through the sleeve; then the record comes out, once. */
+/* The record comes a little way out, once. */
 @media (prefers-reduced-motion: no-preference) {
-  .disc { animation: out 1.9s cubic-bezier(.45, .05, .2, 1) 1.5s backwards; }
-  .sheen { animation: slide 1.9s cubic-bezier(.45, .05, .2, 1) 1.5s backwards; }
-  @keyframes out { from { translate: calc(var(--sleeve) * .022) 0; rotate: 0deg; } }
-  @keyframes slide { from { translate: calc(var(--sleeve) * .022) 0; } }
+  .disc { animation: out 1.9s cubic-bezier(.45, .05, .2, 1) .5s backwards; }
+  @keyframes out { from { translate: -11.5% 0; rotate: -30deg; } }
 }

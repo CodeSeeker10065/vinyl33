@@ -38,7 +38,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # the welcome tour, offscreen (every stop, three window sizes): VINYL33_TOUR_RENDER=<folder> swift test --filter TourRender
 #   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
 #   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
-# a record going to a friend, offscreen (the keep button's menu, pressing it, the mailer, the opening frame by frame, playing, on the shelf, From friends):
+# a record going to a friend, offscreen (the keep button's menu, pressing it, the parcel, the opening frame by frame, the hardest titles, playing, on the shelf, From friends):
 #   VINYL33_GIFT_RENDER=<folder> swift test --no-parallel --filter GiftRender
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
 # everything that shows lyrics, with timed and with plain ones, and the swap between them, offscreen: VINYL33_LYRICS_RENDER=<folder> swift test --filter LyricsRender
@@ -65,7 +65,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`, and the web page's tests with Node).
   If a test hangs, the log's last line names it and the next step prints what it was doing.
 - Never ask for a font with `NSFont(name:)` to see whether it's there: macOS offers to download one of its own that isn't there, and
-  the app stands still until that's answered. `Handwriting.installed` looks in the list of installed ones.
+  the app stands still until that's answered. The fonts of a friend's record are read from the app's own files (`Gift/GiftFaces.swift`).
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
 - `Player/LyricsFinder.swift` decides which lyrics show and when (YouTube Music's tab and LRCLIB are
@@ -90,7 +90,27 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   again, and this way it never has them in its hands. Ones kept in `shelf.json` by earlier builds move
   over when the shelf is loaded, and leave it only once they're saved.
 - Tests never use the real shelf: `ShelfStore.shared` is in memory in a test run.
-- How the mailer's strip tears is one function of how far it's torn, `StripPose` in
+- What's written on a friend's record is laid out by `Gift/Handwriting.swift` in the app and
+  `site/gift/handwriting.js` on the web page: the same rules and the same wobble (chance, but the same
+  each time for the same words), so a record looks the same in both. Change both together. They're
+  tested with the same words and where every letter comes out, `Tests/Vinyl33Tests/Fixtures/handwriting.json`;
+  after a change that's meant, write it again with
+  `WRITE_HANDWRITING=1 node --test Tests/site/handwriting.test.mjs`, then `swift test --filter Handwriting`
+  says whether the app agrees.
+- `Gift/SleeveInk.swift` (the page: `site/gift/sleeve.js`) puts it in ink, each thing once at each size, and
+  keeps it. `InkView` has that done off the main thread; only the parcel, whose pieces are pictures before
+  anything moves, is drawn at once (`inksAtOnce`). The words themselves are what VoiceOver reads, and on the
+  page they lie over the ink as real text.
+- The pens are fonts, in `Resources/Fonts` (the app) and `site/gift/fonts` (the page, in parts: only the
+  ones with a letter that's written are loaded), each with its licence (SIL OFL 1.1): Nothing You Could Do
+  for Latin, JasonHandwriting7 for Chinese, Nanum Pen Script for Korean. Archivo is the label's, the buttons' and
+  the page's. `scripts/gift-fonts.py` made them from the originals: where those are is at its top. They're
+  renamed ("V33 …") so a font someone has installed is never taken for them. A name or a title one of whose
+  letters no pen has is all in the system's font, never mixed.
+- The card, the mailer's paper, the ink's grain and the marker's dry streaks are four small pictures
+  `scripts/gift-card.py` makes out of nothing but numbers, in `Resources/Gift` and `site/gift`. A record's card is the one
+  picture in one of a few shades, which its first song decides.
+- How the parcel's strip tears is one function of how far it's torn, `StripPose` in
   `Gift/MailerView.swift`: a drag and a click both go through it.
 - An incoming link is never trusted: its size is capped before and after unpacking, video IDs must
   be exactly YouTube's shape, and text is trimmed and only ever shown as text.
@@ -108,7 +128,8 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   `http://localhost:8000/gift/#<data>`. `.github/workflows/pages.yml` puts it on GitHub Pages from
   `main`, once Pages is turned on (Settings → Pages → Source: **GitHub Actions**); until then it
   does nothing, and the links the app makes have no page to open.
-- `site/gift/preview.jpg`, the picture chat apps show, is `scripts/gift-preview.html` at 1200 × 630.
+- `site/gift/preview.jpg`, the picture chat apps show, is `scripts/gift-preview.html` at 1200 × 630
+  (from a web server at the repository's root).
 
 ## Credits
 

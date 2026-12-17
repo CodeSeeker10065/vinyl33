@@ -189,30 +189,32 @@ running underneath, so the music never stops.
   Friend**: the song that's playing, its album, or Up next as a mixtape (none of
   them has to be on your shelf). Or pull any record out of the shelf, on either side of its switch, and
   press **Send to a Friend** (dimmed while an album's songs are still being
-  fetched). It becomes a one-off white-label record: write what's on
-  the label (it starts as the song's, album's or mixtape's name), who it's for, who it's from (remembered for next time) and a short
-  note, and the record takes the words as you type them. **Press It and Copy the
+  fetched). It becomes a one-off record in a home-made sleeve: plain brown card, written on by hand. Write who it's for, who it's from
+  (remembered for next time), what it's called (it starts as the song's, album's or mixtape's name) and a short note, and they're
+  on the sleeve as you type them: its name in black marker, and under it, in pen, who it's for, your note and your name. No two
+  letters are quite the same, and the same record always looks the same. Chinese and Korean are written by hand too; a name in
+  an alphabet the pens don't have is in the Mac's own letters. **Press It and Copy the
   Link** puts a link on the clipboard to paste into any chat. A record takes up
   to 30 songs (fewer if their names are very long, so the link gets through chat
   apps); the screen says plainly how many go, and why if it isn't all of them (they
   don't fit, or couldn't be found on YouTube Music).
-  - **With the app**, opening the link brings the record in the post: a cardboard
-    mailer lands on the dimmed deck. Pull its red tab to the left, all the way
+  - **With the app**, opening the link brings the record in the post: a white
+    paper mailer with your name across it in marker lands on the dimmed deck. Pull its red tab to the left, all the way
     across (or just click it), and the strip tears off behind it; let go before a third of the
     way and it lies back down. The record
-    comes out in its plain white sleeve, with the note. **Play It** plays its
-    songs in order, and the white label stays on the turntable for the whole
+    slides out of it in its sleeve, with the note written on it. **Play It** plays its
+    songs in order, and its own sleeve and label stay on the turntable for the whole
     record. Esc closes it. Whatever is playing plays on until you press Play It, and a record that
     comes during the welcome tour or What's New waits its turn. With Reduce Motion
     everything just fades.
   - **It's never lost**: a record is saved on your shelf, under **From friends**, the moment it
     comes, whatever you do next (the same link opened again doesn't make a second one). It's a
-    white-label record with its label by hand and who it's from on its spine, and the white label is
+    brown card spine with its name in marker and who it's from in pen, and its sleeve and orange label are
     back whenever you play it. Pull it out for the note, the day it came and its songs, to send it
     on, or to **Open the parcel again**. **Take off shelf** deletes it, and asks first. A parcel you
-    closed without opening stands in the row as its little cardboard mailer: click it to open it.
-  - **Without it**, the link is a web page with the sleeve, the note and the songs,
-    each a link to YouTube Music. It works on a phone.
+    closed without opening stands in the row as its little white mailer: click it to open it.
+  - **Without it**, the link is a web page, dark like the app, with the same sleeve written the same way, and the songs,
+    each a link to YouTube Music. It works on a phone, where the note is there in plain type as well.
   - Everything is in the link itself, after the `#`, which browsers don't send to
     the web host: no server, no account, and nobody else is told who sent what. (Anyone
     who has the link can read it.) The page loads nothing but its own files and

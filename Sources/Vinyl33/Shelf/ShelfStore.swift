@@ -127,12 +127,11 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
                      cover: artworkURL, playlistId: playlistId)
     }
 
-    /// "Album · 11 songs", "Mixtape · 24 songs", "White label · 1 song" (a
-    /// friend's), or nil for a song.
+    /// "Album · 11 songs", "Mixtape · 24 songs", "From a friend · 1 song", or nil for a song.
     var countLabel: String? {
         guard !isSong else { return nil }
         let count = tracks?.count ?? 0
-        return (kind == .album ? "Album" : gift == nil ? "Mixtape" : "White label") + " · \(count) song\(count == 1 ? "" : "s")"
+        return (kind == .album ? "Album" : gift == nil ? "Mixtape" : "From a friend") + " · \(count) song\(count == 1 ? "" : "s")"
     }
 
     /// Who it's from, on a friend's that says so.

@@ -44,7 +44,7 @@ struct ShelfView: View {
                 if !store.shown.isEmpty {
                     spines(cabinet)
                 } else {
-                    emptyMessage
+                    emptyMessage(cabinet.spineHeight)
                         .frame(width: min(cabinet.interior.width - 80, 460))
                         .position(x: cabinet.interior.midX,
                                   y: cabinet.spineBase - cabinet.spineHeight / 2)
@@ -399,7 +399,7 @@ struct ShelfView: View {
             }
             if !gift.note.isEmpty {
                 Text(gift.note)
-                    .font(Handwriting.font(15))
+                    .font(.gift(13.5, 500))
                     .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(4)
                     .minimumScaleFactor(0.8)
@@ -600,19 +600,20 @@ struct ShelfView: View {
     }
 
     @ViewBuilder
-    private var emptyMessage: some View {
+    private func emptyMessage(_ height: CGFloat) -> some View {
         switch store.source {
         case .library: libraryEmptyMessage
-        case .friends: friendsEmptyMessage
+        case .friends: friendsEmptyMessage(height)
         case .mine: mineEmptyMessage
         }
     }
 
-    private var friendsEmptyMessage: some View {
+    private func friendsEmptyMessage(_ height: CGFloat) -> some View {
         VStack(spacing: 10) {
-            Text("Nothing in the post yet.")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.7))
+            GiftSleeve(saying: "Nothing in the post yet", size: min(height * 0.56, 210))
+                .shadow(color: .black.opacity(0.4), radius: 14, y: 8)
+                .rotationEffect(.degrees(-2))
+                .padding(.bottom, 16)
             Text("When a friend sends you a record, it's kept here by itself, with their note. To send one, pull a record off your shelf and press Send to a Friend.")
                 .font(.system(size: 13.5))
                 .foregroundStyle(.white.opacity(0.42))
@@ -1029,7 +1030,9 @@ private struct SpineView: View {
 
     var body: some View {
         let width = Self.thickness(record, height: height)
-        let tall = height - CGFloat(record.seed % 4) // a little uneven, like real sleeves
+        // A little uneven, like real sleeves; home-made ones more.
+        let uneven: [CGFloat] = record.gift == nil ? [0, 1, 2, 3] : [3, 0, 11, 4, 0, 15, 6]
+        let tall = height - uneven[record.seed % uneven.count]
         return ZStack {
             if pulled {
                 // Where it stood: a dark gap into the back of the cabinet.
@@ -1050,6 +1053,7 @@ private struct SpineView: View {
             }
         }
         .frame(width: width, height: tall)
+        .frame(height: record.gift == nil ? tall : height, alignment: .bottom) // (a shorter one still stands on the shelf)
         .task(id: record.paletteURL) {
             if let hit = SpinePalette.shared.cached(record.paletteURL) { rgb = hit; return }
             let found = await SpinePalette.shared.color(for: record.paletteURL)
@@ -1065,7 +1069,9 @@ private struct SpineView: View {
         let ink = mixtape || color.isLight ? Color(white: 0.07).opacity(0.85) : Color.white.opacity(0.9)
         let fontSize = min(width * 0.5, 14)
         return ZStack {
-            if mixtape {
+            if let face = record.face {
+                GiftSpine(face: face, seed: record.seed, width: width, height: height)
+            } else if mixtape {
                 Color(white: 0.88)
                 HStack(spacing: 0) {
                     Color(nsColor: color.nsColor).frame(width: 3)
@@ -1097,7 +1103,7 @@ private struct SpineView: View {
                                    .init(color: .black.opacity(0.08), location: 0.8),
                                    .init(color: .black.opacity(0.35), location: 1)],
                            startPoint: .top, endPoint: .bottom)
-            lettering(ink: ink, fontSize: fontSize, width: width, height: height)
+            if record.gift == nil { lettering(ink: ink, fontSize: fontSize, width: width, height: height) }
             // Edge wear.
             Rectangle().stroke(.white.opacity(color.isLight ? 0.18 : 0.07), lineWidth: 0.6)
         }
@@ -1106,23 +1112,22 @@ private struct SpineView: View {
 
     /// Reads top to bottom, as spines do.
     private func lettering(ink: Color, fontSize: CGFloat, width: CGFloat, height: CGFloat) -> some View {
-        HStack(spacing: fontSize * 0.8) {
+        // Short spines leave the artist a little more room.
+        let room = height * (height < 280 ? 0.5 : 0.58)
+        return HStack(spacing: fontSize * 0.8) {
             Text(record.title)
-                .font(record.gift != nil ? Handwriting.font(fontSize * 1.1) : record.kind == .mixtape
+                .font(record.kind == .mixtape
                       ? .system(size: fontSize, weight: .semibold).italic()
                       : .system(size: fontSize, weight: .bold))
                 .lineLimit(1)
-                // Short spines leave the artist a little more room.
-                .frame(maxWidth: height * (height < 280 ? 0.5 : 0.58), alignment: .leading)
+                .frame(maxWidth: room, alignment: .leading)
                 .layoutPriority(1)
             if !spineByline.isEmpty {
                 // In full, cut short with room to read, or not at all (the
                 // hover tile has it in full).
                 let small = Font.system(size: max(fontSize * 0.68, 8.5), weight: .semibold)
-                // (The word "from" goes before a friend's name does.)
-                let artist = Text(record.sender?.uppercased() ?? spineByline).font(small).kerning(0.9)
+                let artist = Text(spineByline).font(small).kerning(0.9)
                 ViewThatFits(in: .horizontal) {
-                    Text(spineByline).font(small).kerning(0.9).fixedSize()
                     artist.fixedSize()
                     ForEach([96, 80, 64, 50] as [CGFloat], id: \.self) { width in
                         artist.lineLimit(1).frame(width: width, alignment: .leading)
@@ -1133,7 +1138,7 @@ private struct SpineView: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(record.gift == nil ? ink : Handwriting.ink)
+        .foregroundStyle(ink)
         .padding(.horizontal, 12)
         .frame(width: height, height: width)
         .rotationEffect(.degrees(90))
@@ -1142,8 +1147,7 @@ private struct SpineView: View {
 
     /// The small print down the spine: the artist; a mixtape says so.
     private var spineByline: String {
-        if let from = record.sender { return "FROM " + from.uppercased() }
-        if record.kind == .mixtape { return (record.gift == nil ? "MIXTAPE" : "WHITE LABEL") + " · \(record.songs.count)" }
+        if record.kind == .mixtape { return "MIXTAPE · \(record.songs.count)" }
         return record.artist.uppercased()
     }
 
@@ -1154,6 +1158,34 @@ private struct SpineView: View {
                                                brightness: 0.40, alpha: 1))
         }
         return SpineColor(rgb: rgb)
+    }
+}
+
+/// A friend's record spine-out: its card, its name down it in marker and who
+/// sent it at the foot.
+private struct GiftSpine: View {
+    let face: GiftFace
+    let seed: Int
+    let width: CGFloat
+    let height: CGFloat
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        // (To half a percent: a shelf being resized needn't ink them all again.)
+        let thick = (width / height * 200).rounded() / 200
+        ZStack {
+            // Another part of the card for each.
+            GiftCardStock(shade: face.shade)
+                .frame(width: height * 1.1, height: height * 1.1)
+                .offset(x: CGFloat(seed % 9 - 4) / 12 * height)
+                .frame(width: width, height: height)
+                .clipped()
+                .brightness(-Double(seed % 5) * 0.022) // (some have stood in the light longer)
+            InkView(.spine(face.title, from: face.card.from, thick: thick), side: height, pixels: height * scale)
+                .frame(width: height, height: width, alignment: .topLeading)
+                .rotationEffect(.degrees(90))
+                .frame(width: width, height: height)
+        }
     }
 }
 
@@ -1241,10 +1273,9 @@ private struct PulledRecord: View {
     var body: some View {
         let item = record.record
         return ZStack {
-            if record.gift != nil { WhiteSleeveInside(size: size) }
             Group {
-                if let gift = record.gift {
-                    RecordDiscFace(title: "", artist: "", diameter: size * 0.96, written: gift)
+                if let face = record.face {
+                    RecordDiscFace(title: "", artist: "", diameter: size * 0.96, written: face)
                 } else {
                     VinylDisc(item: item, diameter: size * 0.96)
                 }
@@ -1260,8 +1291,8 @@ private struct PulledRecord: View {
 
     @ViewBuilder
     private func front(_ item: QueueItem) -> some View {
-        if let gift = record.gift {
-            WhiteSleeve(card: gift, size: size, inside: false)
+        if let face = record.face {
+            GiftSleeve(face: face, size: size)
         } else {
             SleeveFront(item: item, size: size)
         }
@@ -1378,8 +1409,8 @@ private struct TippedSleeve: View {
 
     var body: some View {
         Group {
-            if let gift = record.gift {
-                WhiteSleeve(card: gift, size: side)
+            if let face = record.face {
+                GiftSleeve(face: face, size: side)
             } else {
                 SleeveFront(item: record.record, size: side)
             }

@@ -1,9 +1,9 @@
 import CryptoKit
 import Foundation
 
-/// What's written by hand on a record pressed for a friend.
+/// What's written on a record pressed for a friend.
 struct GiftCard: Codable, Equatable, Sendable {
-    /// On the white label.
+    /// What it's called: its sleeve's big words, and on its label.
     var label: String
     var to: String
     var from: String
