@@ -193,22 +193,51 @@ final class WebBridge {
         return try? JSONDecoder().decode(QueueSnapshot.self, from: Data(raw.utf8))
     }
 
-    /// Play a song from the queue without disturbing the rest of it: click
-    /// it in YTM's queue, else navigate with its own endpoint; a fresh play
-    /// of the video is the last resort.
+    /// Play a song from the queue without disturbing the rest of it; a
+    /// fresh play of the video is the last resort.
     func playQueueItem(key: String, videoId: String) async {
-        for script in [YTMusicJS.clickQueueItem(key: key),
-                       YTMusicJS.navigateToQueueItem(key: key)] {
-            guard await eval(script) == "1" else { continue }
-            if videoId.isEmpty { return } // nothing to confirm against
-            for _ in 0..<4 {
-                try? await Task.sleep(for: .milliseconds(500))
-                if await eval(YTMusicJS.currentVideoId) == videoId { return }
-            }
-        }
+        if await clickInQueue(key: key, ids: videoId.isEmpty ? [] : [videoId]) { return }
         if PlayerController.isValidVideoId(videoId) {
             await play(videoId: videoId)
         }
+    }
+
+    /// Click a song in YTM's queue, else navigate with its own endpoint.
+    /// False when neither brought it on (`ids`: what it may play as; none,
+    /// and there's nothing to confirm it by).
+    private func clickInQueue(key: String, ids: [String]) async -> Bool {
+        for script in [YTMusicJS.clickQueueItem(key: key),
+                       YTMusicJS.navigateToQueueItem(key: key)] {
+            guard await eval(script) == "1" else { continue }
+            if ids.isEmpty { return true }
+            for _ in 0..<4 {
+                try? await Task.sleep(for: .milliseconds(500))
+                if let playing = await eval(YTMusicJS.currentVideoId), ids.contains(playing) { return true }
+            }
+        }
+        return false
+    }
+
+    /// Every song of YTM's queue but autoplay's (none when it couldn't be
+    /// read).
+    func fetchPlaying() async -> [QueuedSong] {
+        guard let raw = await eval(YTMusicJS.playing) else { return [] }
+        return (try? JSONDecoder().decode([QueuedSong].self, from: Data(raw.utf8))) ?? []
+    }
+
+    /// Jump to one of those. False: it didn't take.
+    func jump(to song: QueuedSong) async -> Bool {
+        guard song.key.hasPrefix("@"), let number = Int(song.key.dropFirst()) else {
+            return await clickInQueue(key: song.key, ids: song.ids)
+        }
+        guard await eval(YTMusicJS.jumpInQueue(to: number)) == "1" else { return false }
+        // The queue itself says when it has moved on; the song may take
+        // longer to load, and asking again would only start it over.
+        for _ in 0..<20 where !Task.isCancelled {
+            if await eval(YTMusicJS.isSelectedInQueue(number)) == "1" { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
     }
 
     /// YTM's own shuffle and repeat. False when its button couldn't be

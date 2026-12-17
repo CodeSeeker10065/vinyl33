@@ -51,6 +51,11 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
   that's the file to fix. Its `probe` (the YouTube Music changed note's
   check) names the parts it looks for; keep its selectors in step.
+- A `watchEndpoint` with only a video id makes YouTube Music start a new queue: that song, then its own
+  picks, with shuffle and repeat off. With an album's list id as well it queues the whole album, that song
+  first to play. Given the endpoint of an item already in the queue (its `index` is YouTube Music's own
+  number for the item) it jumps to it and nothing else changes. `SleevePick.swift` decides which song of the queue a
+  click on the back of the sleeve means; `SleevePickTests` has the stand-in page it's all tried on.
 - Passkeys can't work in the app: macOS allows another site's passkeys only in web browsers approved by
   Apple (the restricted `com.apple.developer.web-browser.public-key-credential` entitlement), and an ad-hoc
   signed app can't carry it. Google offered them anyway, then showed a "check Bluetooth" page when macOS
@@ -97,6 +102,10 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   after a change that's meant, write it again with
   `WRITE_HANDWRITING=1 node --test Tests/site/handwriting.test.mjs`, then `swift test --filter Handwriting`
   says whether the app agrees.
+- A name (to, from) may have 60 letters as they're seen (`Gift.Room.name`, and `NAME` in `link.js`), only so a
+  link can't carry a book in one. One of more than 16 Unicode scalars goes over a few lines (`Handwriting.Names`);
+  up to that it's on one line, exactly as it was when 16 was the most. 1.1.14 and older cut a longer one to 16
+  when they read it, and show the rest of the record as it is.
 - `Gift/SleeveInk.swift` (the page: `site/gift/sleeve.js`) puts it in ink, each thing once at each size, and
   keeps it. `InkView` has that done off the main thread; only the parcel, whose pieces are pictures before
   anything moves, is drawn at once (`inksAtOnce`). The words themselves are what VoiceOver reads, and on the
@@ -120,6 +129,11 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 - What the page offers is decided in `site/gift/ways.js`: on a Mac, **Open in Vinyl 33⅓** (a page can't
   tell whether the app is there, so a line under it always says what to do if not); anywhere else,
   what the app is and where to get it.
+- The small line above the songs says **Tap** on a phone or a tablet and **Click** anywhere else (`hint`, also in
+  `ways.js`).
+- Only each song's own row leads to YouTube Music. There's no link for the whole record, on purpose: an
+  address on YouTube Music takes one song or a list that's there already, so a mixtape's could only play its first
+  song, or lead to YouTube instead.
 - The page must not have `<meta name="referrer" content="no-referrer">`. In Safari a new tab opened
   from such a page takes the policy over: YouTube Music's own calls then say `Origin: null`, and it
   refuses those from anyone signed in ("Oops, something went wrong"). Each link and picture says

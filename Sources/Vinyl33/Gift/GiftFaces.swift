@@ -80,9 +80,15 @@ final class GiftFaces {
     }
 
     /// The same for words that take as many lines as there's room for, with
-    /// `spacing` more (or less) between them, in ems.
-    func size(_ words: String, _ weight: CGFloat, fitting box: CGSize, upTo most: CGFloat, least: CGFloat = 6, spacing: CGFloat = 0) -> CGFloat {
+    /// `spacing` more (or less) between them, in ems. `whole`: small enough
+    /// for its longest word to stay on one line.
+    func size(_ words: String, _ weight: CGFloat, fitting box: CGSize, upTo most: CGFloat, least: CGFloat = 6, spacing: CGFloat = 0, whole: Bool = false) -> CGFloat {
         var size = most
+        if whole {
+            for word in words.split(separator: " ").map(String.init) where !Handwriting.isHan(word) {
+                size = min(size, self.size(word, weight, fitting: box.width, upTo: most))
+            }
+        }
         while size > least {
             let font = font(size, weight)
             var needed = (words as NSString).boundingRect(

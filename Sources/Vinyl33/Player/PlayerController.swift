@@ -17,6 +17,8 @@ final class PlayerController {
     /// A friend's record has played its last song: its label stays on while
     /// that song does.
     var lastSong: ShelfTrack?
+    /// A music video's song, by search (tests answer it themselves).
+    var findSong: ShelfStore.SongFinder = { await AlbumLookup.songVersion(title: $0, artist: $1) }
     let lyrics: LyricsFinder
     /// Who is showing lyrics right now: the deck's panel, the mini player's
     /// drawer, the dock pill, the notch island. Fetching has side effects (hidden tab switch /
@@ -163,14 +165,20 @@ final class PlayerController {
 
     /// Play this exact song (the crate, the shelf). Without a video ID it's
     /// looked up once from YTM's search results; `resolved` gets to keep it.
+    /// `asSong`: the ID is a music video's, so its song is played instead
+    /// (when search finds it).
     func playSong(title: String, artist: String, videoId knownId: String?,
-                  playlistId: String? = nil, videoType: String? = nil, keepMixtape: Bool = false,
+                  playlistId: String? = nil, videoType: String? = nil, asSong: Bool = false, keepMixtape: Bool = false,
                   resolved: @escaping @MainActor (String) -> Void = { _ in }) {
         if !keepMixtape { mixtape = nil }
         // Works with nothing playing too — that's when the crate matters most.
         commandTask?.cancel()
-        commandTask = Task { [bridge, weak self] in
+        commandTask = Task { [bridge, findSong, weak self] in
             var videoId = knownId.flatMap { Self.isValidVideoId($0) ? $0 : nil }
+            if asSong, let song = await findSong(title, artist), Self.isValidVideoId(song) {
+                videoId = song
+                resolved(song)
+            }
             if videoId == nil,
                let found = await bridge.resolveVideoId(title: title, artist: artist),
                Self.isValidVideoId(found) {
@@ -185,27 +193,6 @@ final class PlayerController {
             await bridge.play(videoId: videoId,
                               playlistId: playlistId.flatMap { Self.isValidListId($0) ? $0 : nil },
                               videoType: videoType.flatMap { Self.isValidVideoType($0) ? $0 : nil })
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled else { return }
-            await self?.tick()
-        }
-    }
-
-    /// Back of the sleeve: play a song off the album's tracklist (its song,
-    /// when YTM lists it by its music video).
-    func playAlbumTrack(_ track: AlbumTrack, artist: String) {
-        guard let listed = track.videoId, Self.isValidVideoId(listed) else { return }
-        mixtape = nil
-        commandTask?.cancel()
-        commandTask = Task { [bridge, weak self] in
-            var videoId = listed
-            if AlbumLookup.isMusicVideo(track.videoType),
-               let song = await AlbumLookup.songVersion(title: track.title, artist: artist),
-               Self.isValidVideoId(song) {
-                videoId = song
-            }
-            guard !Task.isCancelled else { return }
-            await bridge.play(videoId: videoId)
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             await self?.tick()
@@ -272,11 +259,16 @@ final class PlayerController {
         commandTask?.cancel()
         commandTask = Task { [bridge, weak self] in
             await bridge.playQueueItem(key: item.key, videoId: item.videoId)
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            await self?.tick()
-            await self?.refreshQueue()
+            await self?.settleAfterJump()
         }
+    }
+
+    /// After a jump within the queue: what's playing now, and the crate.
+    func settleAfterJump() async {
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        await tick()
+        await refreshQueue()
     }
 
     // MARK: Shuffle / repeat (YouTube Music's own)

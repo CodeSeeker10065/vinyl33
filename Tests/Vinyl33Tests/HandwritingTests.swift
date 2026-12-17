@@ -129,6 +129,54 @@ import Testing
         }
     }
 
+    /// Long names: every word whole, on the sleeve, the mailer and the spine,
+    /// nothing over an edge, over "Do not bend" or over each other.
+    @MainActor @Test func longNamesAreWrittenWhole() throws {
+        let pens = SleevePens.shared
+        func bare(_ text: String) -> String { text.filter { !$0.isWhitespace } }
+        func box(_ units: [Handwriting.Unit]) -> (top: Double, bottom: Double) {
+            (units.map { $0.y - $0.size }.min() ?? 0, units.map(\.y).max() ?? 0)
+        }
+        let hard = [("W", String(repeating: "W", count: 60), String(repeating: "W", count: 60)), ("night", String(repeating: "夜", count: 60), String(repeating: "夜", count: 60)),
+                    ("bam", String(repeating: "밤", count: 60), String(repeating: "밤", count: 60)), ("cake", String(repeating: "🎂", count: 60), String(repeating: "🎂", count: 60)),
+                    ("ru", "Александра Константинопольская и все её друзья", "Анна и все остальные")]
+        for (name, to, from) in GiftSamples.longNames.map({ ($0.name, $0.to, $0.from) }) + hard {
+            for note in ["", GiftSamples.mei.card.note, String(repeating: "夜", count: 140)] {
+                let page = Handwriting.sleeve(.init(title: "Songs for the night bus", to: to, from: from, note: note), pens)
+                func written(_ role: Handwriting.Role) -> String { bare(page.units.filter { $0.role == role }.map(\.text).joined()) }
+                #expect(written(.to) == "for" + bare(to) && written(.from) == (note.isEmpty ? "from" : "") + bare(from), "\(name)")
+                let edges = try #require(page.box)
+                #expect(edges.right <= 0.82 && edges.top > 0.07 && edges.bottom < 0.93, "\(name): \(edges)")
+                #expect(page.lines.allSatisfy { $0.size > 0.02 }, "\(name)")
+                // One under another: who it's for, the note, who it's from.
+                let ys = page.lines.map(\.y)
+                #expect(ys == ys.sorted(), "\(name): \(ys)")
+            }
+            let mailer = Handwriting.mailer(to: to, from: from, pens), edges = try #require(mailer.box)
+            #expect(edges.left > 0.05 && edges.right < 0.95 && edges.top > 0.145 && edges.bottom < 0.95, "\(name): \(edges)")
+            let sender = mailer.units.filter { $0.role == .from }, who = mailer.units.filter { $0.role == .title }
+            #expect(bare(sender.map(\.text).joined()) == "from" + bare(from) && bare(who.map(\.text).joined()) == bare(to), "\(name)")
+            #expect(sender.allSatisfy { $0.x + $0.half * $0.across * $0.size < 0.69 }, "\(name)") // ("Do not bend" is right of it)
+            #expect(box(sender).bottom < box(who).top, "\(name)")
+            for title in ["Hi", String(repeating: "W", count: 30), "深夜巴士"] {
+                let spine = Handwriting.spine(title, from: from, thick: 0.1, pens), edges = try #require(spine.box)
+                #expect(edges.left > 0.03 && edges.right < 0.975 && edges.top > -0.012 && edges.bottom < 0.112, "\(title), \(name): \(edges)")
+                #expect(bare(spine.units.filter { $0.role == .from }.map(\.text).joined()) == bare(from), "\(name)")
+            }
+            // With no name of its own it's "A record from …", said once.
+            let nameless = Handwriting.spine("A record from " + from, from: from, thick: 0.1, pens)
+            #expect(nameless.units.allSatisfy { $0.role == .title } && nameless.box.map { $0.right < 0.975 } == true)
+        }
+    }
+
+    /// VoiceOver says them whole.
+    @MainActor @Test func longNamesAreSaidWhole() {
+        for (_, to, from) in GiftSamples.longNames {
+            let spoken = GiftFace(card: GiftCard(label: "Hi", to: to, from: from, note: ""), songs: 1).spoken
+            #expect(spoken == "Hi, for \(to), from \(from), 1 song")
+        }
+    }
+
     /// A record's sleeve is inked once, whatever else is drawn again.
     @Test func inkedOnce() {
         let ink = SleeveInk(), words = Handwriting.Words(title: "Once", to: "Mei")

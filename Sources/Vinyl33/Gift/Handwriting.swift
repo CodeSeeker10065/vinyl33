@@ -12,8 +12,20 @@ enum Handwriting {
     enum Title {
         static let width = 0.582, height = 0.262, most = 0.2153, lead = 0.9
         static let nib = 0.00729, thick = 0.036, wild = 0.75, slope = 0.012, lines = 4
+        /// One longer than this is "A record from …" and a long name: its
+        /// words are kept as a name's are.
+        static let long = 30
     }
-    enum Names { static let size = 0.0694, nib = 0.00156, wild = 0.85 }
+    enum Names {
+        static let size = 0.0694, nib = 0.00156, wild = 0.85
+        /// One with more scalars than this goes over a few lines, this high
+        /// together, rather than get small on one.
+        static let short = 16, height = 0.165
+        /// A word in it longer than this (in ems) may be broken.
+        static let word = 15.0
+        /// From one of its lines to the next. (Korean letters stand taller.)
+        static func lead(_ name: String) -> Double { isHan(name) || isKorean(name) ? 1.12 : 1 }
+    }
     enum Note { static let size = 0.043, lead = 1.05, nib = 0.00083, wild = 0.75, most = 0.5 }
 
     /// The pens, and what does for what none of them has.
@@ -152,6 +164,18 @@ enum Handwriting {
         return out
     }
 
+    /// What a name may be broken into: its words; a double one after its
+    /// hyphen; and letters only where a whole line wouldn't take the word.
+    private static func nameParts(_ word: String, _ pens: Pens, plain: Bool) -> [String] {
+        if isHan(word) { return runs(word) }
+        var parts = [""]
+        for letter in word {
+            parts[parts.count - 1].append(letter)
+            if letter == "-" { parts.append("") }
+        }
+        return parts.filter { !$0.isEmpty }.flatMap { long($0, pens, plain: plain) > Names.word ? $0.map { String($0) } : [$0] }
+    }
+
     private struct Piece {
         var text: String
         /// (None: a space.)
@@ -200,6 +224,8 @@ enum Handwriting {
     struct Hand {
         var role: Role, size: Double, nib: Double, wild: Double
         var lead = 1.0, slope = 0.0, plain = false
+        /// What its first line begins with in the pen, `plain` or not.
+        var before = ""
         /// Where its ink ends, if not where it happens to.
         var right: Double?
         /// What its chance goes by, if not its role.
@@ -229,7 +255,8 @@ enum Handwriting {
             if row > 0 { down += hand.lead * size * (1 + pitch * 0.02 * wild) }
             let off = row > 0 ? shift * 0.02 * wild * size : 0
             var at = 0.0, walk = 0.0
-            for piece in pieces(text, pens, plain: hand.plain) {
+            let start = row == 0 ? hand.before : ""
+            for piece in pieces(start, pens, plain: false) + pieces(String(text.dropFirst(start.count)), pens, plain: hand.plain) {
                 var n = Chance("\(key)/\(count)/\(piece.text)")
                 count += piece.text.utf16.count
                 guard let face = piece.face else {
@@ -259,16 +286,19 @@ enum Handwriting {
 
     // MARK: The title's lines
 
-    /// The lines that let it be written biggest.
-    static func breaks(_ text: String, width: Double, height: Double, _ pens: Pens, most: Double = Title.most) -> (lines: [String], size: Double) {
+    /// The lines that let it be written biggest. `before`: it's a name, after
+    /// this ("for "), which it stays on a line with.
+    static func breaks(_ text: String, width: Double, height: Double, _ pens: Pens, most: Double = Title.most, before: String? = nil) -> (lines: [String], size: Double) {
         struct Part { var text: String, gap: Bool, cost: Double, count: Int, isSmall: Bool }
-        let plain = lacks(text, pens), asia = isHan(text), lead = asia ? 1 : Title.lead, spaced = text.contains(" ")
+        let plain = lacks(text, pens), asia = isHan(text), lead = before != nil ? Names.lead(text) : asia ? 1 : Title.lead, spaced = text.contains(" ")
         var parts: [Part] = []
+        let name = before.map { $0.isEmpty ? 0 : 1 } // (the word it begins with)
         for (index, word) in text.split(separator: " ").map(String.init).enumerated() {
-            let han = isHan(word), inner = han ? runs(word) : word.count > longest ? word.map { String($0) } : [word]
+            let han = isHan(word)
+            let inner = name != nil ? nameParts(word, pens, plain: plain) : han ? runs(word) : word.count > longest ? word.map { String($0) } : [word]
             for (k, part) in inner.enumerated() {
-                var cost = 1.0
-                if k > 0 { cost = !han ? 0.6 : closes(part) || opens(inner[k - 1]) ? 0.3 : spaced ? 0.8 : 1 }
+                var cost = index > 0 && index == name ? 0.0 : 1
+                if k > 0 { cost = !han ? (name == nil ? 0.6 : 0.9) : closes(part) || opens(inner[k - 1]) ? 0.3 : spaced ? 0.8 : 1 }
                 parts.append(Part(text: part, gap: index > 0 && k == 0, cost: cost, count: part.utf16.count, isSmall: small.contains(part.lowercased())))
             }
         }
@@ -357,9 +387,31 @@ enum Handwriting {
         let title = tidy(words.title), to = tidy(words.to), from = tidy(words.from), note = tidy(words.note)
         let said = title.lowercased(), named = !words.bare && (!to.isEmpty || !said.contains("for you"))
 
+        struct Signed {
+            var block: Block, rows: [String], size: Double
+            /// Its longest line, and from one to the next.
+            var full: Double, lead = 0.0
+            /// How much lower its last line is than its first.
+            var more: Double { Double(rows.count - 1) * lead }
+            func places(_ y: Double) -> [Double] { rows.indices.map { y + Double($0) * lead } }
+        }
+        /// A long name's lines.
+        func spread(_ before: String, _ who: String) -> (lines: [String], size: Double)? {
+            guard who.unicodeScalars.count > Names.short else { return nil }
+            return breaks(before + who, width: width * 0.96, height: Names.height, pens, most: Names.size * (isHan(who) ? 0.95 : 1), before: before)
+        }
+        let toLines = named ? spread("for ", to) : nil, fromLines = words.bare ? nil : spread(note.isEmpty ? "from " : "", from)
+
         /// `before`, "for " or "from ", stays in the pen; a name it lacks is
         /// all in one other face.
-        func signed(_ before: String, _ who: String, _ role: Role, _ y: Double, slope: Double = 0, right: Double? = nil) -> (block: Block, size: Double, full: Double) {
+        func signed(_ before: String, _ who: String, _ role: Role, _ y: Double, slope: Double = 0, right: Double? = nil) -> Signed {
+            if let name = role == .to ? toLines : fromLines {
+                let plain = lacks(who, pens), size = name.size, lead = Names.lead(who)
+                var block = write(name.lines, Hand(role: role, size: size, nib: Names.nib * pow(size / Names.size, 0.6), wild: Names.wild, lead: lead, slope: slope,
+                                                   plain: plain, before: plain ? before : "", right: right), pens)
+                block.move(0, y)
+                return Signed(block: block, rows: name.lines, size: size, full: (name.lines.map { long($0, pens, plain: plain) }.max() ?? 0) * size, lead: size * lead)
+            }
             let plain = lacks(who, pens), full = long(before, pens) + long(who, pens, plain: plain)
             let size = min(Names.size * (isHan(who) ? 0.95 : 1), width * 0.96 / max(full, 0.1))
             var hand = Hand(role: role, size: size, nib: Names.nib * pow(size / Names.size, 0.6), wild: Names.wild, slope: slope, plain: plain && before.isEmpty, right: right)
@@ -372,7 +424,7 @@ enum Handwriting {
                               box: Box(left: block.box.left, right: after.box.right, top: min(block.box.top, after.box.top), bottom: max(block.box.bottom, after.box.bottom)))
             }
             block.move(0, y)
-            return (block, size, full * size)
+            return Signed(block: block, rows: [before + who], size: size, full: full * size)
         }
         func flush(_ block: Block) -> Block {
             var block = block
@@ -388,7 +440,8 @@ enum Handwriting {
             }
             if named {
                 let name = to.isEmpty ? "you" : to, one = signed("for ", name, .to, 0)
-                add(.to, flush(one.block), ["for " + name], one.size, [0])
+                add(.to, flush(one.block), one.rows, one.size, one.places(0))
+                y = one.more
             }
             if !note.isEmpty {
                 let asia = isHan(note), size = Note.size * (asia ? 1.16 : isKorean(note) ? 1.12 : 1) * shrink, lead = Note.lead * (asia ? 1.1 : 1)
@@ -402,17 +455,19 @@ enum Handwriting {
                 y += Double(rows.count - 1) * size * lead
                 if !from.isEmpty, !words.bare {
                     let probe = signed("", from, .from, 0), last = wides[wides.count - 1], above = wides.count > 1 ? wides[wides.count - 2] : 0
-                    let beside = last + probe.full + size * 1.1 < width && above + probe.full * 0.9 < width
+                    let beside = probe.rows.count == 1 && last + probe.full + size * 1.1 < width && above + probe.full * 0.9 < width
                     y += beside ? probe.size * 0.16 : probe.size * 0.84 + size * 0.26
+                    // (A long one goes uphill under all of the note's last line.)
+                    if fromLines != nil { y += last * 0.04 + probe.size * (Names.lead(from) - 1) * 1.5 }
                     let under = max(wides.max() ?? 0, probe.full) + size * 0.4
                     let right = left + min(width, max(under, beside ? last + probe.full + size * 1.1 : 0))
                     let one = signed("", from, .from, y, slope: 0.04, right: right)
-                    add(.from, one.block, [from], one.size, [y])
+                    add(.from, one.block, one.rows, one.size, one.places(y))
                 }
             } else if !from.isEmpty, !words.bare, !said.contains("from " + from.lowercased()) {
                 y += named ? Names.size * 0.98 : 0
                 let one = signed("from ", from, .from, y)
-                add(.from, flush(one.block), ["from " + from], one.size, [y])
+                add(.from, flush(one.block), one.rows, one.size, one.places(y))
             }
             return out
         }
@@ -428,9 +483,9 @@ enum Handwriting {
 
         var head: Placed?
         if !title.isEmpty {
-            let asia = isHan(title), room = min(Title.height * (words.bare ? 1.6 : 1), 1 - 1.7 * left - tall - between)
-            let (rows, size) = breaks(title, width: Title.width, height: room, pens, most: Title.most * (asia ? 0.92 : 1))
-            let lead = asia ? 1 : Title.lead
+            let asia = isHan(title), isLong = title.unicodeScalars.count > Title.long, room = min(Title.height * (words.bare ? 1.6 : 1), 1 - 1.7 * left - tall - between)
+            let (rows, size) = breaks(title, width: Title.width, height: room, pens, most: Title.most * (asia ? 0.92 : 1), before: isLong ? "" : nil)
+            let lead = isLong ? Names.lead(title) : asia ? 1 : Title.lead
             let hand = Hand(role: .title, size: size, nib: min(Title.nib, size * Title.thick), wild: Title.wild, lead: lead, slope: Title.slope, plain: lacks(title, pens))
             let block = flush(write(rows, hand, pens))
             head = Placed(block: block, lines: rows.enumerated().map { Line(role: .title, text: $1, x: block.box.left, y: Double($0) * size * lead, size: size) })
@@ -454,15 +509,24 @@ enum Handwriting {
     static func mailer(to: String, from: String, _ pens: Pens) -> Page {
         let to = tidy(to), from = tidy(from), left = 0.072
         var blocks: [Block] = []
-        if !from.isEmpty {
+        if from.unicodeScalars.count > Names.short {
+            // (Between the strip and who it's for, left of "Do not bend".)
+            let name = breaks("from " + from, width: 0.56, height: 0.125, pens, most: 0.06, before: "from ")
+            let plain = lacks(from, pens)
+            var block = write(name.lines, Hand(role: .from, size: name.size, nib: 0.0015, wild: Names.wild, lead: Names.lead(from), plain: plain,
+                                               before: plain ? "from " : "", key: "mailer"), pens)
+            block.move(left - block.box.left, 0.168 - block.box.top)
+            blocks.append(block)
+        } else if !from.isEmpty {
             let text = "from " + from, plain = lacks(from, pens), long = long(text, pens, plain: plain)
             var block = write([text], Hand(role: .from, size: min(0.082, 0.5 / max(long, 0.1)), nib: 0.0017, wild: Names.wild, plain: plain, key: "mailer"), pens)
             block.move(left - block.box.left, 0.232)
             blocks.append(block)
         }
         let who = to.isEmpty ? "you" : to, han = isHan(who), plain = lacks(who, pens)
-        let size = min(0.82 / max(long(who, pens, plain: plain), 0.1), han ? 0.38 : 0.49)
-        var name = write([who], Hand(role: .title, size: size, nib: min(0.0135, size * 0.034), wild: Title.wild, slope: 0.02, plain: plain, key: "mailer/to"), pens)
+        var lines = [who], size = min(0.82 / max(long(who, pens, plain: plain), 0.1), han ? 0.38 : 0.49)
+        if who.unicodeScalars.count > Names.short { (lines, size) = breaks(who, width: 0.82, height: 0.46, pens, most: 0.19, before: "") }
+        var name = write(lines, Hand(role: .title, size: size, nib: min(0.0135, size * 0.034), wild: Title.wild, lead: Names.lead(who), slope: 0.02, plain: plain, key: "mailer/to"), pens)
         name.move(left - name.box.left, 0.625 - (name.box.top + name.box.bottom) / 2)
         blocks.append(name)
         return Page(blocks)
@@ -480,7 +544,16 @@ enum Handwriting {
             return block
         }
         var blocks: [Block] = []
-        if !from.isEmpty {
+        if from.unicodeScalars.count > Names.short {
+            // A long one's on as many lines as there's room for. (With no
+            // name of its own a record is "A record from …": said once.)
+            if !title.contains(from) {
+                let (lines, size) = breaks(from, width: 0.38, height: thick * 0.84, pens, most: thick * 0.5, before: "")
+                var name = write(lines, Hand(role: .from, size: size, nib: size * 0.02, wild: 0.6, lead: Names.lead(from), plain: lacks(from, pens), key: "spine"), pens)
+                name.move(0.965 - name.box.right, thick / 2 - (name.box.top + name.box.bottom) / 2)
+                blocks.append(name)
+            }
+        } else if !from.isEmpty {
             var name = line(from, .from, room: 0.28, most: thick * 0.56, nib: 0.02)
             name.move(0.965 - name.box.right, 0)
             blocks.append(name)

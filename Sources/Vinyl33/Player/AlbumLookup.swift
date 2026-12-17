@@ -10,6 +10,11 @@ struct AlbumTrack: Equatable, Sendable {
     /// "MUSIC_VIDEO_TYPE_ATV" (the song) or a music video's type: YTM has
     /// to be told which, or it may switch to playing the music videos.
     var videoType: String? = nil
+    /// On a kept album: the music video YTM lists it by, when `videoId` is
+    /// the song found in its place.
+    var musicVideoId: String? = nil
+
+    var ids: Set<String> { Set([videoId, musicVideoId].compactMap { $0 }) }
 }
 
 /// The album a song belongs to, as printed on the back of its sleeve.
@@ -24,6 +29,12 @@ struct Album: Equatable, Sendable {
     var cover: String? = nil
     /// Its play-in-order list ("OLAK5uy_…"): YTM plays the album from it.
     var playlistId: String? = nil
+
+    /// YTM's own list plays its songs. Not when it lists any by a music
+    /// video (those would play instead): its songs are then put on by hand.
+    var listPlaysSongs: Bool {
+        playlistId != nil && !tracks.contains { $0.musicVideoId != nil || AlbumLookup.isMusicVideo($0.videoType) }
+    }
 
     /// Where a song sits in the tracklist: by video, else by its title
     /// (the album's copy of a song can be a different upload of it — YTM

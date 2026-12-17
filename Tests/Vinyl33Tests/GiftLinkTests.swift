@@ -121,6 +121,46 @@ private struct Vectors: Decodable {
         #expect(GiftLink.link(for: full).utf8.count < GiftLink.longest)
     }
 
+    /// Names as long as they may be take room from the songs, and the link's never too long.
+    @Test func longNamesFitToo() throws {
+        for (name, to, from) in GiftSamples.longNames {
+            var gift = GiftSamples.long(Gift.maxSongs)
+            (gift.card.to, gift.card.from) = (to, from)
+            let fitted = GiftLink.fitted(gift), link = GiftLink.link(for: fitted)
+            #expect(link.utf8.count <= GiftLink.longest && fitted.card == gift.card, "\(name)")
+            #expect(fitted.songs.count > 25, "\(name): \(fitted.songs.count)")
+            #expect(GiftLink.read(try #require(URL(string: link))) == .success(fitted), "\(name)") // (it comes back whole)
+        }
+        // The longest real ones, beside the longest of everything else: whole, with one song at least.
+        let han = GiftSamples.han
+        let full = Gift(card: GiftCard(label: han(30, 1), to: han(60, 2), from: han(60, 3), note: han(140, 4)),
+                        songs: [GiftSong(videoId: GiftSamples.id(0), title: han(80, 5), artist: han(60, 6))])
+        #expect(GiftLink.fitted(full) == full.tidied() && GiftLink.link(for: full).utf8.count <= GiftLink.longest)
+        // Only names with heaps of accents on every letter are too much.
+        var seed: UInt32 = 1, heaps = String.UnicodeScalarView()
+        for index in 0..<600 {
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            heaps.append(index % 10 == 0 ? "a" : UnicodeScalar(0x300 + (seed >> 16) % 0x4F)!)
+        }
+        var silly = full
+        (silly.card.to, silly.card.from) = (String(heaps), String(String(heaps).reversed()))
+        #expect(silly.card.to.count == 60 && silly.tidied() == silly)
+        let cut = GiftLink.fitted(silly)
+        #expect(GiftLink.link(for: cut).utf8.count <= GiftLink.longest && cut.songs == full.songs && cut.card != silly.card)
+        #expect(String(heaps).hasPrefix(cut.card.to))
+    }
+
+    /// Counted as they're seen, the same as on the page.
+    @Test func aNamesLettersAreCountedAsTheyreSeen() {
+        let family = "\u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        for letter in ["a", "夜", "밤", "\u{1112}\u{1161}\u{11AB}", "e\u{301}", family, "\u{1F1F2}\u{1F1FE}"] {
+            #expect(Gift.tidyName(String(repeating: letter, count: 99)).count == Gift.Room.name, "\(letter)")
+            #expect(Gift.tidyName(String(repeating: letter, count: 60)) == String(repeating: letter, count: 60))
+        }
+        #expect(Gift.tidyName("Mei a" + String(repeating: "\u{301}", count: 1_000)) == "Mei")
+        #expect(Gift.tidyName("  Mei \n Wong\u{202E} ") == "Mei Wong")
+    }
+
     @Test func theAppAnswersItsLinks() throws {
         let plist = try #require(NSDictionary(contentsOf: WhatsNewFiles.root.appendingPathComponent("Resources/Info.plist")))
         let types = try #require(plist["CFBundleURLTypes"] as? [[String: Any]])

@@ -9,10 +9,10 @@ import Observation
 final class GiftPress {
     let record: ShelfRecord
 
-    var label: String { didSet { written(\.label, oldValue, Gift.Room.label) } }
-    var to = "" { didSet { written(\.to, oldValue, Gift.Room.name) } }
-    var from: String { didSet { written(\.from, oldValue, Gift.Room.name) } }
-    var note = "" { didSet { written(\.note, oldValue, Gift.Room.note) } }
+    var label: String { didSet { written(\.label, oldValue) { Gift.cut($0, Gift.Room.label) } } }
+    var to = "" { didSet { written(\.to, oldValue, Gift.cutName) } }
+    var from: String { didSet { written(\.from, oldValue, Gift.cutName) } }
+    var note = "" { didSet { written(\.note, oldValue) { Gift.cut($0, Gift.Room.note) } } }
 
     /// The record's first songs (as many as a record takes), with the
     /// videos found for those saved without one.
@@ -31,7 +31,7 @@ final class GiftPress {
         self.defaults = defaults
         self.pasteboard = pasteboard
         label = Gift.named(record.title)
-        from = Gift.tidy(defaults.string(forKey: Self.fromKey) ?? "", Gift.Room.name)
+        from = Gift.tidyName(defaults.string(forKey: Self.fromKey) ?? "")
         tracks = Array(record.songs.prefix(Gift.maxSongs))
         measure()
     }
@@ -40,11 +40,11 @@ final class GiftPress {
 
     var card: GiftCard { GiftCard(label: label, to: to, from: from, note: note) }
 
-    private func written(_ field: ReferenceWritableKeyPath<GiftPress, String>, _ before: String, _ room: Int) {
-        let text = self[keyPath: field]
+    private func written(_ field: ReferenceWritableKeyPath<GiftPress, String>, _ before: String, _ cut: (String) -> String) {
+        let text = self[keyPath: field], fits = cut(text)
         guard text != before else { return }
-        if text.unicodeScalars.count > room {
-            self[keyPath: field] = Gift.cut(text, room)
+        if fits != text {
+            self[keyPath: field] = fits
             return // (set again: it comes back through here)
         }
         isCopied = false
@@ -55,14 +55,23 @@ final class GiftPress {
 
     /// What goes: the songs with a known video, as many as the link can carry.
     private(set) var gift = Gift(card: GiftCard(label: "", to: "", from: "", note: ""), songs: [])
-    /// Songs of the record's first `maxSongs` that can't be sent.
+    /// Songs, of as many as there's room for, that can't be sent.
     private(set) var notFound = 0
 
     private func measure() {
         let songs = tracks.map { GiftSong(videoId: $0.videoId ?? "", title: $0.title, artist: $0.artist) }
         let all = Gift(card: card, songs: songs).tidied()
-        notFound = tracks.count - all.songs.count
         gift = GiftLink.fitted(all)
+        // Of those there's room for: what's past the last that goes isn't missing.
+        var going = gift.songs.count, within = tracks.count
+        if going < all.songs.count {
+            within = 0
+            for track in tracks where going > 0 {
+                within += 1
+                if Gift.isVideoId(track.videoId ?? ""), !Gift.tidy(track.title, Gift.Room.title).isEmpty { going -= 1 }
+            }
+        }
+        notFound = within - gift.songs.count
     }
 
     var canPress: Bool { !gift.songs.isEmpty && !isLooking }

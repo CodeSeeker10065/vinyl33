@@ -8,6 +8,7 @@ struct GiftPressView: View {
     let onClose: () -> Void
 
     @Environment(\.deckLight) private var light
+    @Environment(\.displayScale) private var pixels
     /// The field being written in: who it's for, to begin with.
     @State private var focus: Field? = .to
 
@@ -36,6 +37,17 @@ struct GiftPressView: View {
             discAt = CGPoint(x: left + both * sleeve - disc / 2, y: middle)
             top = max(60 * s, 54)
             bottom = max(26 * s, 18)
+        }
+
+        /// Half the row, for who it's for or from, on a screen of so many pixels
+        /// to a point. Every edge goes on a whole pixel, so of two halves of
+        /// 236¼ one can come out a pixel wider than the other. Then both are as
+        /// wide as the one that leaves what's between them nearer what it should be.
+        func half(pixels: CGFloat) -> CGFloat {
+            func edge(_ at: CGFloat) -> CGFloat { (at * pixels).rounded() / pixels }
+            let between = 18 * s, half = (column - between) / 2, end = x + column
+            let to = edge(x + half) - edge(x), from = edge(end) - edge(end - half)
+            return edge(end - half) - edge(x + half) > between ? max(to, from) : min(to, from)
         }
     }
 
@@ -67,7 +79,7 @@ struct GiftPressView: View {
                     .position(plan.sleeveAt)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true) // (the fields say it)
-                words(s)
+                words(s, half: plan.half(pixels: pixels))
                     .padding(.top, plan.top)
                     .padding(.bottom, plan.bottom)
                     .frame(width: plan.column, height: geo.size.height, alignment: .topLeading)
@@ -83,17 +95,14 @@ struct GiftPressView: View {
         .accessibilityLabel("Press a record for a friend")
     }
 
-    private func words(_ s: CGFloat) -> some View {
+    private func words(_ s: CGFloat, half: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // (A long name of one's own takes some of the friend's room.)
-            let own = (press.from as NSString).size(withAttributes: [.font: GiftFaces.shared.font(18, 800)]).width + 12
-            let from = min(max(own, 112), 160)
-            HStack(alignment: .bottom, spacing: 18 * s) {
-                line("To", $press.to, .to, s, width: 350 - from, height: 140, upTo: 104, 900)
-                line("From", $press.from, .from, s, width: from, height: 140, upTo: 34, 800)
+            HStack(spacing: 368 * s - 2 * half) {
+                name("To", $press.to, .to, s, half, 900)
+                name("From", $press.from, .from, s, half, 800)
             }
             .padding(.bottom, 20 * s)
-            line("On the label", $press.label, .label, s, width: 368, height: 68, upTo: 28, 800)
+            label(s)
                 .padding(.bottom, 18 * s)
             note(s)
                 .padding(.bottom, 14 * s)
@@ -116,18 +125,26 @@ struct GiftPressView: View {
         .animation(.easeInOut(duration: 0.3), value: press.isCopied)
     }
 
-    /// One line: written smaller when there's more of it, never cut off, its
-    /// letters always standing at the same height.
+    /// Who it's for, or from: half the row each, and always written the same
+    /// size. A long one scrolls.
+    private func name(_ title: String, _ text: Binding<String>, _ field: Field, _ s: CGFloat, _ half: CGFloat, _ weight: CGFloat) -> some View {
+        line(title, text, field, s, width: half, height: 58, GiftFaces.shared.font(max(17 * s, 11.5), weight))
+    }
+
+    /// Written smaller when there's more of it, never cut off.
+    private func label(_ s: CGFloat) -> some View {
+        let size = GiftFaces.shared.size(press.label, 800, fitting: 368 * s - 10, upTo: 28 * s)
+        return line("On the label", $press.label, .label, s, width: 368 * s, height: 68, GiftFaces.shared.font(size, 800))
+    }
+
+    /// One line, its letters always standing at the same height.
     private func line(_ title: String, _ text: Binding<String>, _ field: Field, _ s: CGFloat,
-                      width: CGFloat, height: CGFloat, upTo most: CGFloat, _ weight: CGFloat) -> some View {
-        let size = GiftFaces.shared.size(text.wrappedValue, weight, fitting: width * s - 10, upTo: most * s)
-        let font = GiftFaces.shared.font(size, weight)
-        let foot = (field == .label ? 18 : 22) * s + font.descender
-        return frame(title, field, s, width: width, height: height) {
+                      width: CGFloat, height: CGFloat, _ font: NSFont) -> some View {
+        frame(title, field, s, width: width, height: height) {
             written(title, text, field, font)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, foot)
+                .padding(.bottom, 18 * s + font.descender)
         }
     }
 
@@ -136,7 +153,7 @@ struct GiftPressView: View {
         let top = max(14 * s, 10.5) + 8 * s, bottom = 5 * s
         let room = CGSize(width: 368 * s - 8, height: 144 * s - top - bottom - 2)
         let size = GiftFaces.shared.size(press.note, 500, fitting: room, upTo: max(20 * s, 13), least: 11, spacing: 0.2)
-        return frame("Your note", .note, s, width: 368, height: 144) {
+        return frame("Your note", .note, s, width: 368 * s, height: 144) {
             ScrollView(.vertical, showsIndicators: false) {
                 written("Your note", $press.note, .note, GiftFaces.shared.font(size, 500), lines: 3)
             }
@@ -159,7 +176,7 @@ struct GiftPressView: View {
     private func frame(_ title: String, _ field: Field, _ s: CGFloat, width: CGFloat, height: CGFloat,
                        @ViewBuilder _ content: () -> some View) -> some View {
         content()
-            .frame(width: width * s, height: height * s)
+            .frame(width: width, height: height * s)
             .overlay(alignment: .topLeading) {
                 Text(title)
                     .font(.gift(max(14 * s, 10.5), 600))

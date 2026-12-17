@@ -12,7 +12,10 @@
 export const FORMAT = 1;
 export const MOST_IN = 4000, MOST_OUT = 20000;
 export const MOST_SONGS = 30;
-const ROOM = { label: 30, name: 16, note: 140, title: 80, artist: 60, noteLines: 6 };
+const ROOM = { label: 30, note: 140, title: 80, artist: 60, noteLines: 6 };
+/// A name may be as long as names are. This is only so a link can't carry a
+/// book in one: this many letters, as they're seen (👩‍👩‍👧 is one), each of this many code points at most.
+const NAME = 60, LETTER = 16;
 
 /// Why one can't be read: "broken", or "newer" (pressed by a newer Vinyl 33⅓).
 export class Unreadable extends Error {
@@ -44,7 +47,7 @@ export async function read(payload) {
   }).filter((song) => song.title).slice(0, MOST_SONGS);
   if (!songs.length) throw new Unreadable('broken');
   return {
-    label: tidy(lines[0], ROOM.label), to: tidy(lines[1], ROOM.name), from: tidy(lines[2], ROOM.name),
+    label: tidy(lines[0], ROOM.label), to: tidyName(lines[1]), from: tidyName(lines[2]),
     note: tidyNote(lines[3].replaceAll('\r', '\n')), songs,
   };
 }
@@ -79,6 +82,12 @@ function plain(text) {
 
 function tidy(text, room) { return cut(plain(text), room); }
 
+/// The same, a name.
+function tidyName(text) {
+  const name = plain(text), all = letters(name), end = all.findIndex((letter, i) => i >= NAME || [...letter].length > LETTER);
+  return end < 0 ? name : all.slice(0, end).join('').trim();
+}
+
 /// The same, but a note keeps its line breaks.
 function tidyNote(text) {
   const kept = [];
@@ -89,14 +98,19 @@ function tidyNote(text) {
   return cut(kept.join('\n'), ROOM.note);
 }
 
+/// The characters, as they're seen. (An older browser is told roughly what
+/// goes with the one before it.)
+function letters(text) {
+  return typeof Intl.Segmenter === 'function' ? Array.from(new Intl.Segmenter('en').segment(text), (part) => part.segment)
+    : text.match(/(?:\p{RI}\p{RI}|[^])(?:[\p{M}\p{EMod}\u{E0020}-\u{E007F}]|\u200d[^])*/gu) ?? [];
+}
+
 /// Counted in code points, as the app does, and never through the middle of
 /// a character.
 function cut(text, room) {
   if ([...text].length <= room) return text;
   let out = '', used = 0;
-  const characters = typeof Intl.Segmenter === 'function'
-    ? Array.from(new Intl.Segmenter('en').segment(text), (part) => part.segment) : [...text];
-  for (const character of characters) {
+  for (const character of letters(text)) {
     used += [...character].length;
     if (used > room) break;
     out += character;

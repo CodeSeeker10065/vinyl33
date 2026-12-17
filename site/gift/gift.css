@@ -59,23 +59,26 @@ a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: 0 0 
 }
 .label b { position: absolute; left: 14%; right: 14%; bottom: 57.5%; font-size: 14cqw; font-weight: 900; line-height: .95; overflow-wrap: normal; word-break: normal; }
 .label p { position: relative; top: 60cqw; margin: 0 16%; font-size: 8.5cqw; font-weight: 600; line-height: 1.16; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.label p.long { white-space: normal; text-wrap: balance; overflow-wrap: normal; } /* (on a few lines, not small on one) */
 
 /* The words */
 .right { max-width: 620px; margin: 0 auto; padding: 30px max(20px, env(safe-area-inset-right)) max(34px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
 h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
+h1.korean { word-break: keep-all; } /* (its words stay whole; Chinese breaks anywhere) */
 /* (Small as a long note gets there in pen, it's here again to be read.) */
 .note { margin-top: 10px; white-space: pre-line; color: #f3ece6; }
 
-/* The app, and YouTube Music as a quiet link by it */
-.app { margin: 18px 0 18px; container-type: inline-size; }
+/* The app */
+.app { margin: 18px 0 26px; container-type: inline-size; }
 .pill {
   display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 6px 18px; border: 3px solid #fff;
   font-size: 22px; font-weight: 900; line-height: 1.1; text-decoration: none; text-align: center;
 }
 .pill.main { background: var(--orange); border-color: var(--orange); color: var(--black); min-height: 62px; font-size: min(25px, 7.4cqw); }
-.others { display: flex; flex-direction: column; align-items: stretch; margin-top: 10px; }
-.listen { align-self: center; padding: 12px; font-size: 16px; color: var(--quiet); text-underline-offset: 3px; text-align: center; }
-.about { font-size: 16px; line-height: 1.35; color: var(--quiet); text-wrap: pretty; }
+.get { margin-top: 10px; }
+.about, .hint { font-size: 16px; line-height: 1.35; color: var(--quiet); text-wrap: pretty; }
+.about { margin-top: 12px; }
+.hint { margin-bottom: 4px; } /* (close to the songs: it's about them) */
 
 .songs { list-style: none; margin: 0; padding: 0; }
 .songs a { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 0; text-decoration: none; }
@@ -105,11 +108,9 @@ h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
   .note { display: none; } /* (it's big enough on the sleeve) */
   .app { margin: 14px 0 24px; }
   .pill.main { min-height: 58px; }
-  .others { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 10px; }
-  .others .pill { min-height: 46px; font-size: 18px; padding: 4px 14px; }
-  .others .pill.main { flex: 1 1 100%; min-height: 58px; font-size: min(24px, 7.4cqw); padding: 6px 18px; }
-  .listen { align-self: auto; padding: 12px 0; font-size: 15px; }
-  .about { font-size: 14.5px; margin-top: 8px; }
+  .get .pill { min-height: 46px; font-size: 18px; padding: 4px 14px; }
+  .get .pill.main { min-height: 58px; font-size: min(24px, 7.4cqw); padding: 6px 18px; }
+  .about, .hint { font-size: 14.5px; } .about { margin-top: 8px; }
   .songs a { min-height: 33px; padding: 3px 0; gap: 11px; }
   .cover { width: 25px; height: 25px; }
   .song { display: block; }
@@ -122,8 +123,8 @@ h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
 @media (min-width: 1500px) and (min-height: 900px) and (min-aspect-ratio: 6/5) {
   h1 { font-size: 32px; }
   .app { margin: 20px 0 32px; }
-  .pill.main, .others .pill.main { min-height: 68px; font-size: 28px; }
-  .others .pill { font-size: 21px; min-height: 54px; } .listen { font-size: 18px; } .about { font-size: 17px; }
+  .pill.main, .get .pill.main { min-height: 68px; font-size: 28px; }
+  .get .pill { font-size: 21px; min-height: 54px; } .about, .hint { font-size: 17px; }
   .songs a { min-height: 42px; } .cover { width: 32px; height: 32px; }
   .song b, .song span { font-size: 19px; }
 }
@@ -131,7 +132,6 @@ h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
   .songs a:hover b { text-decoration: underline; text-underline-offset: 3px; }
   .pill:hover { background: #fff; color: var(--black); }
   .pill.main:hover { background: #ff9a55; border-color: #ff9a55; }
-  .listen:hover { color: #fff; }
 }
 
 /* The record comes a little way out, once. */

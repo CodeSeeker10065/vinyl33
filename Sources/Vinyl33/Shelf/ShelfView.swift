@@ -274,7 +274,7 @@ struct ShelfView: View {
             Text(record.title)
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(.white)
-                .lineLimit(3)
+                .lineLimit(sent ? 4 : 3)
                 .minimumScaleFactor(0.6)
             if !record.artist.isEmpty {
                 Text(record.artist)
@@ -389,13 +389,16 @@ struct ShelfView: View {
 
     /// What a friend wrote on it.
     private func written(_ gift: GiftCard) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !gift.from.isEmpty || !gift.to.isEmpty {
-                Text([gift.to.isEmpty ? "Pressed" : "Pressed for \(gift.to)", gift.from.isEmpty ? "" : "by \(gift.from)"]
+        // (With no name of its own a record is "A record from …": a long name isn't said twice.)
+        let isSaid = gift.label.isEmpty && gift.from.unicodeScalars.count > Handwriting.Names.short
+        let from = isSaid ? "" : gift.from
+        return VStack(alignment: .leading, spacing: 6) {
+            if !from.isEmpty || !gift.to.isEmpty {
+                Text([gift.to.isEmpty ? "Pressed" : "Pressed for \(gift.to)", from.isEmpty ? "" : "by \(from)"]
                     .filter { !$0.isEmpty }.joined(separator: " "))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if !gift.note.isEmpty {
                 Text(gift.note)
@@ -574,6 +577,7 @@ struct ShelfView: View {
                  + Text("  ·  not opened yet").font(.system(size: 13, weight: .medium))
                     .foregroundColor(.white.opacity(0.6)))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6) // (a friend's name may be long)
             } else if let record, model.pulled == nil {
                 (Text(record.title).font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
@@ -584,6 +588,7 @@ struct ShelfView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.white.opacity(0.4)))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             } else {
                 Text(" ").font(.system(size: 17))
             }

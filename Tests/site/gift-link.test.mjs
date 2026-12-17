@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { read, Unreadable } from '../../site/gift/link.js';
-import { onAMac, song, ways } from '../../site/gift/ways.js';
+import { hint, onAMac, song, ways } from '../../site/gift/ways.js';
 
 const file = (path) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const { good, bad } = JSON.parse(file('Tests/Vinyl33Tests/Fixtures/gift_links.json'));
@@ -69,7 +69,7 @@ test('the page has no referrer policy a new tab could take over', () => {
 test('instead each link and picture keeps the page to itself', () => {
   const html = file('site/gift/index.html').replace(/<!--[^]*?-->/g, ''), page = file('site/gift/page.js');
   const links = html.match(/<a\s[^>]*>/g).filter((link) => !link.includes('id="open"')); // (that one is the app's own)
-  assert.equal(links.length, 2);
+  assert.equal(links.length, 1);
   for (const link of links) assert.match(link, /target="_blank" rel="noopener noreferrer"/);
   assert.match(page, /link\.rel = 'noopener noreferrer';/);
   assert.ok(page.indexOf("picture.referrerPolicy = 'no-referrer'") > 0);
@@ -99,6 +99,25 @@ test('only a Mac is asked to open the app', () => {
     assert.match(about, /free/);
     if (open) assert.match(pressed, /Get the newest/); else assert.match(about, /Mac app/);
   }
+});
+
+test('above the songs it says what pressing one does, in the words of what it is pressed with', async () => {
+  const taps = ['iphone', 'ipad', 'android'];
+  for (const [name, browser] of Object.entries(browsers)) {
+    const press = taps.includes(name) ? 'Tap' : 'Click';
+    assert.equal(hint(browser, 8), `${press} a song to hear it on YouTube Music`, name);
+    assert.equal(hint(browser, 1), `${press} the song to hear it on YouTube Music`, name);
+  }
+  assert.match(hint({ platform: '', userAgent: 'Mozilla/5.0 (Linux; Android 16) Mobile', maxTouchPoints: 5 }, 2), /^Tap a /);
+  assert.match(hint({ platform: 'Win32', maxTouchPoints: 10 }, 2), /^Click a /); // (a laptop you can also touch)
+  const { part, show } = await open(browsers.iphone);
+  for (const { payload, gift } of good) {
+    await show(payload);
+    assert.equal(part('hint').textContent, hint(browsers.iphone, gift.songs.length));
+  }
+  // Plain words, right above the songs, and not there on a page with none.
+  const html = file('site/gift/index.html');
+  assert.match(html, /<p class="hint" id="hint"><\/p>\s*<ol class="songs" id="songs"><\/ol>\s*<\/div>\s*<\/main>\s*<main id="lost"/);
 });
 
 // The page itself, with just enough of a browser under it.
@@ -138,10 +157,37 @@ test('the page says what was sent', async () => {
   for (const { payload, gift } of good) {
     await show(payload);
     const addresses = gift.songs.map(({ videoId }) => 'https://music.youtube.com/watch?v=' + videoId);
-    assert.equal(part('listen').href, addresses[0]);
-    assert.deepEqual(part('songs').rows.map((row) => row.kids[0].href), addresses);
+    const links = part('songs').rows.map((row) => row.kids[0]);
+    assert.deepEqual(links.map((link) => link.href), addresses);
+    for (const link of links) assert.deepEqual([link.target, link.rel], ['_blank', 'noopener noreferrer']);
     assert.ok(part('title').textContent.endsWith('pressed you a record'));
   }
+});
+
+test('a long name is there whole', async () => {
+  const { part, show } = await open(browsers.mac);
+  const long = good.filter(({ gift }) => [...gift.card.to].length > 16), short = good.filter(({ gift }) => gift.card.to && [...gift.card.to].length <= 16);
+  assert.ok(long.length > 3 && short.length > 3);
+  for (const { payload, gift: { card } } of [...long, ...short]) {
+    await show(payload);
+    assert.equal(part('title').textContent, `${card.from || 'someone'} pressed you a record`);
+    assert.equal(part('label-to').textContent, `for ${card.to}`);
+    assert.equal(part('label-to').classes.has('long'), [...card.to].length > 16);
+    assert.equal(part('title').classes.has('korean'), /[가-힣]/.test(card.from));
+    const letters = (text) => text.replace(/\s/g, '').normalize('NFC');
+    assert.ok(letters(said(part('sleeve')).join('')).includes('for' + letters(card.to)));
+  }
+});
+
+// A letter is what's seen, in an older browser too.
+test('a name has room for 60 letters, however they are counted', async () => {
+  const { payload, gift } = good.find(({ name }) => name === 'never through a character');
+  const { Segmenter } = Intl;
+  try {
+    Intl.Segmenter = undefined;
+    assert.deepEqual(await read(payload).then(({ to, from }) => [to, from]), [gift.card.to, gift.card.from]);
+  } finally { Intl.Segmenter = Segmenter; }
+  assert.equal([...new Segmenter('en').segment(gift.card.from)].length, 60);
 });
 
 test('on a Mac the main button opens the app, and pressing it is never a dead end', async () => {
@@ -166,9 +212,26 @@ test('anywhere else the main button is the app’s own page', async () => {
   }
 });
 
-test('YouTube Music is a quiet link, not a button', () => {
+// One for a whole mixtape could only play its first song, or lead to YouTube.
+test('no link claims to play the whole record: only its songs lead to YouTube Music', async () => {
+  const html = file('site/gift/index.html').replace(/<!--[^]*?-->/g, '');
+  const own = html.match(/<a\s[^>]*>/g).map((link) => link.match(/id="(\w+)"/)[1]);
+  assert.deepEqual(own, ['open', 'get']);
+  const all = html + ['page.js', 'ways.js', 'gift.css'].map((name) => file('site/gift/' + name)).join('\n');
+  assert.ok(!/listen on|id="listen"|\.listen\b|\('listen'\)|www\.youtube\.com|watch_videos|[?&]list=/i.test(all));
+  for (const browser of Object.values(browsers)) {
+    const { part, show } = await open(browser);
+    for (const { payload, gift } of good) {
+      await show(payload);
+      assert.doesNotMatch(part('get').href, /youtube/);
+      if (!part('open').hidden) assert.match(part('open').href, /^vinyl33:/);
+      assert.deepEqual(part('songs').rows.map((row) => new URL(row.kids[0].href).searchParams.get('v')), gift.songs.map(({ videoId }) => videoId));
+    }
+  }
+});
+
+test('there is one main button', () => {
   const html = file('site/gift/index.html');
-  assert.match(html, /<a class="listen" id="listen"[^>]*>Listen on YouTube Music<\/a>/);
   assert.match(html, /<a class="pill main" id="open" hidden>/);
   assert.equal(html.match(/pill main/g).length, 1);
 });

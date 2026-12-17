@@ -23,5 +23,14 @@ export function ways(browser) {
   };
 }
 
+/// A finger or a mouse? A phone or a tablet says what it is, but for an iPad
+/// that calls itself a Mac, and an Android one a Linux. (A Windows laptop
+/// with a touch screen has a mouse as well.)
+const byTouch = ({ platform = '', maxTouchPoints = 0, userAgent = '' }) =>
+  /^iP|^Android/.test(platform) || /\bAndroid\b/.test(userAgent) || (/^Mac|^Linux (arm|aarch)/.test(platform) && maxTouchPoints > 1);
+
+/// What pressing a song does, just above them.
+export const hint = (browser, songs) => `${byTouch(browser) ? 'Tap' : 'Click'} ${songs === 1 ? 'the' : 'a'} song to hear it on YouTube Music`;
+
 /// A song on YouTube Music.
 export const song = (id) => 'https://music.youtube.com/watch?v=' + encodeURIComponent(id);

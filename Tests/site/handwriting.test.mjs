@@ -61,9 +61,29 @@ test('names and note keep their size, the title takes what is left', () => {
   for (const one of fixture.cases) {
     const at = sizes(one), { title, to, from, note } = one.words, plain = ![title, to, from, note].some((text) => isHan(text ?? '') || /[가-힣]/.test(text ?? ''));
     if (plain && (to ?? '').length < 12 && at.to) assert.equal(at.to, RULES.names.size);
-    if (plain && at.note && note.length < 141 && !note.includes('W')) assert.equal(at.note, RULES.note.size);
+    if (plain && at.note && Math.max(to?.length ?? 0, from?.length ?? 0) < 17 && note.length < 141 && !note.includes('W')) assert.equal(at.note, RULES.note.size);
     if (at.title) assert.ok(at.title <= RULES.title.most + 1e-9, title);
   }
+});
+
+test('a long name goes over a few lines: whole, its words too, and no smaller than can be read', () => {
+  const named = (words, role) => sleeve({ title: 'Hi', ...words }, measure).lines.filter((line) => line.role === role);
+  const joined = (lines) => lines.map((line) => line.text).join(' ');
+  for (const name of ['Christopher Wells', 'Grandma Rosalind and Grandpa Joe', 'Alexandra Konstantinopolskaya and the Northern Lighthouse Cr',
+    '할머니와 할아버지 그리고 우리 동네의 모든 고양이들', 'Александра Константинопольская и все остальные']) {
+    for (const note of ['', 'Loud.']) {
+      const to = named({ to: name, note }, 'to'), from = named({ from: name, note }, 'from');
+      assert.equal(joined(to), 'for ' + name); // (put together with spaces: no word was broken)
+      assert.equal(joined(from), (note ? '' : 'from ') + name);
+      assert.ok(to.length > 1 && to.every((line) => line.size > 0.04) || name.length < 20, name);
+      assert.notEqual(to[0].text, 'for');
+    }
+  }
+  assert.deepEqual(named({ to: 'Alexandra Featherstonehaugh-Cholmondeley' }, 'to').map((line) => line.text), ['for Alexandra', 'Featherstonehaugh-', 'Cholmondeley']);
+  // One endless word is broken, as no line would take it.
+  assert.ok(named({ to: 'W'.repeat(60) }, 'to').every((line) => line.size > 0.03));
+  // Up to 16 letters it's on one line, as it always was.
+  for (const name of ['Grandma Rosalind', 'W'.repeat(16), '夜'.repeat(16)]) assert.equal(named({ to: name }, 'to').length, 1);
 });
 
 test('what is said, and what is left out', () => {
