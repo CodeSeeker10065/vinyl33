@@ -105,7 +105,6 @@ import Testing
                 let (rig, _) = open(size, words)
                 let fields = try await fields(rig), to = fields[0], from = fields[1]
                 let places = [to, from].map(place)
-                if words == Self.words[0] { print("WIDTHS \(ProcessInfo.processInfo.operatingSystemVersionString) \(rig.window.backingScaleFactor)x \(size.width): \(places.map(\.width)) pt \(to.font?.pointSize ?? 0)") } // temporary
                 #expect(to.font?.pointSize == from.font?.pointSize)
                 #expect(abs(places[0].width - places[1].width) < 0.5 && abs(places[0].minY - places[1].minY) < 0.5, "\(words) at \(size.width), \(rig.window.backingScaleFactor)x: \(places)")
                 #expect(abs(places[1].minX - places[0].maxX - 18 * scale) < 1 && abs(places[1].maxX - places[0].minX - 368 * scale) < 1)
