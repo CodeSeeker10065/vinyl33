@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "1.1.15",
+      "features": [
+        {
+          "title": "Pick a song, keep the album",
+          "text": "Click any song on the back of the sleeve and the album carries on from there."
+        },
+        {
+          "title": "Longer names",
+          "text": "To and From on a friend's record now have room for long names, up to 60 letters."
+        }
+      ]
+    },
+    {
       "version": "1.1.14",
       "features": [
         {
