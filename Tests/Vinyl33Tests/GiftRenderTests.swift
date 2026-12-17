@@ -205,6 +205,22 @@ struct GiftRenderTests {
         try await save(rig.camera(), "2-pressing-long-1280x720")
     }
 
+    /// The names: ordinary, long, in Chinese and Korean, and too long for their halves.
+    @Test func names() async throws {
+        let names = [("short", "Mei", "Lena"), ("long", "Grandma Rosalind", "Everyone at home"), ("chinese", "小美", "阿樂"),
+                     ("korean", "할머니와 할아버지", "서연이"), ("too-long", "WWWWWWWWWWWWWWWW", "MMMMMMMMMMMMMMMM"), ("none", "", "")]
+        for (size, window) in [(Self.large, "1280x720"), (Self.small, "900x580"), (CGSize(width: 1728, height: 1117), "1728x1117")] {
+            for (name, to, from) in names {
+                let rig = TourRig(size: size), press = GiftSamples.press(GiftSamples.mei)
+                try await rig.play()
+                (press.to, press.from, press.note) = (to, from, GiftSamples.mei.card.note)
+                rig.gifts.press(press)
+                try await rig.settle(0.8)
+                try await save(rig.camera(), "names/\(name)-\(window)")
+            }
+        }
+    }
+
     /// The hardest names, on the pressing screen; and a full screen.
     @Test func hardTitles() async throws {
         let titles = ["Hi", "Pneumonoultramicroscopicsilico", "The very last night bus home 2", "夜班车上听的歌", "Mei 的深夜巴士 mix", "Party 🎉 time",

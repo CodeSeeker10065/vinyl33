@@ -85,15 +85,12 @@ struct GiftPressView: View {
 
     private func words(_ s: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // (A long name of one's own takes some of the friend's room.)
-            let own = (press.from as NSString).size(withAttributes: [.font: GiftFaces.shared.font(18, 800)]).width + 12
-            let from = min(max(own, 112), 160)
-            HStack(alignment: .bottom, spacing: 18 * s) {
-                line("To", $press.to, .to, s, width: 350 - from, height: 140, upTo: 104, 900)
-                line("From", $press.from, .from, s, width: from, height: 140, upTo: 34, 800)
+            HStack(spacing: Self.between * s) {
+                name("To", $press.to, .to, s, 900)
+                name("From", $press.from, .from, s, 800)
             }
             .padding(.bottom, 20 * s)
-            line("On the label", $press.label, .label, s, width: 368, height: 68, upTo: 28, 800)
+            label(s)
                 .padding(.bottom, 18 * s)
             note(s)
                 .padding(.bottom, 14 * s)
@@ -116,18 +113,29 @@ struct GiftPressView: View {
         .animation(.easeInOut(duration: 0.3), value: press.isCopied)
     }
 
-    /// One line: written smaller when there's more of it, never cut off, its
-    /// letters always standing at the same height.
+    /// Between the two names.
+    private static let between: CGFloat = 18
+
+    /// Who it's for, or from: half the row each, and always written the same
+    /// size. A long one scrolls.
+    private func name(_ title: String, _ text: Binding<String>, _ field: Field, _ s: CGFloat, _ weight: CGFloat) -> some View {
+        line(title, text, field, s, width: (368 - Self.between) / 2, height: 58, GiftFaces.shared.font(max(17 * s, 11.5), weight))
+    }
+
+    /// Written smaller when there's more of it, never cut off.
+    private func label(_ s: CGFloat) -> some View {
+        let size = GiftFaces.shared.size(press.label, 800, fitting: 368 * s - 10, upTo: 28 * s)
+        return line("On the label", $press.label, .label, s, width: 368, height: 68, GiftFaces.shared.font(size, 800))
+    }
+
+    /// One line, its letters always standing at the same height.
     private func line(_ title: String, _ text: Binding<String>, _ field: Field, _ s: CGFloat,
-                      width: CGFloat, height: CGFloat, upTo most: CGFloat, _ weight: CGFloat) -> some View {
-        let size = GiftFaces.shared.size(text.wrappedValue, weight, fitting: width * s - 10, upTo: most * s)
-        let font = GiftFaces.shared.font(size, weight)
-        let foot = (field == .label ? 18 : 22) * s + font.descender
-        return frame(title, field, s, width: width, height: height) {
+                      width: CGFloat, height: CGFloat, _ font: NSFont) -> some View {
+        frame(title, field, s, width: width, height: height) {
             written(title, text, field, font)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, foot)
+                .padding(.bottom, 18 * s + font.descender)
         }
     }
 
