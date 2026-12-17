@@ -6,7 +6,9 @@
 <!-- Nothing but this folder's own files, and YouTube's cover pictures. The record is in the
      address after the #, which a browser keeps to itself: page.js puts it here as plain text. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
-<meta name="referrer" content="no-referrer">
+<!-- No <meta name="referrer" content="no-referrer"> here: in Safari a new tab opened from this page
+     takes it over, YouTube Music's own calls then say "Origin: null", and to anyone signed in it
+     answers "Oops, something went wrong". Each link and picture says no-referrer for itself. -->
 <meta name="robots" content="noindex">
 <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
 <meta name="theme-color" content="#f7f2e8">
@@ -35,12 +37,12 @@
       <div class="sheen"></div>
       <div class="sleeve"><span class="stamp" id="stamp"></span></div>
     </div>
-    <p class="play"><a class="pill dark" id="first" target="_blank" rel="noopener noreferrer">Play the first song</a></p>
-    <details class="mac" id="mac">
-      <summary>On a Mac? Put it on a turntable</summary>
-      <p><a class="pill" id="open">Open in Vinyl 33⅓</a>
-      <a class="pill" href="https://github.com/CodeSeeker10065/vinyl33/releases/latest" rel="noopener">Get the Mac app</a></p>
-    </details>
+    <div class="app">
+      <p class="buttons"><a class="pill dark" id="open" hidden>Open in Vinyl 33⅓</a>
+      <a class="pill" id="get" target="_blank" rel="noopener noreferrer"></a></p>
+      <p class="about" id="about" role="status"></p>
+      <p><a class="listen" id="listen" target="_blank" rel="noopener noreferrer">Listen on YouTube Music</a></p>
+    </div>
   </div>
   <div class="right">
     <div class="words">

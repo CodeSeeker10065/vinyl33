@@ -97,6 +97,13 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 - The page's address is one constant, `GiftLink.page` (also in the `og:` tags of
   `site/gift/index.html`). The app answers `vinyl33://gift#…` too (`CFBundleURLTypes` in
   `Resources/Info.plist`), which is what the page's **Open in Vinyl 33⅓** opens.
+- What the page offers is decided in `site/gift/ways.js`: on a Mac, **Open in Vinyl 33⅓** (a page can't
+  tell whether the app is there, so a line under it always says what to do if not); anywhere else,
+  what the app is and where to get it.
+- The page must not have `<meta name="referrer" content="no-referrer">`. In Safari a new tab opened
+  from such a page takes the policy over: YouTube Music's own calls then say `Origin: null`, and it
+  refuses those from anyone signed in ("Oops, something went wrong"). Each link and picture says
+  no-referrer for itself instead. Signed out, or in Chrome, nothing looks wrong.
 - `site/` is plain static files. See it with `python3 -m http.server -d site`, then open
   `http://localhost:8000/gift/#<data>`. `.github/workflows/pages.yml` puts it on GitHub Pages from
   `main`, once Pages is turned on (Settings → Pages → Source: **GitHub Actions**); until then it

@@ -1,9 +1,10 @@
 // Puts the record from the link on the page. Its words only ever go in as
 // text, and its video IDs (checked by link.js) only into addresses.
 import { read } from './link.js';
+import { song, ways } from './ways.js';
 
 const $ = (id) => document.getElementById(id);
-const song = (id) => 'https://music.youtube.com/watch?v=' + encodeURIComponent(id);
+const offer = ways(navigator);
 
 async function show() {
   const payload = location.hash.slice(1);
@@ -33,8 +34,8 @@ async function show() {
   $('for').textContent = gift.to && 'for ' + gift.to;
   $('stamp').textContent = `Pressed for ${gift.to || 'you'} · 1 of 1`;
   $('stamp').classList.toggle('long', [...gift.to].length > 9);
-  $('first').textContent = gift.songs.length > 1 ? 'Play the first song' : 'Play the song';
-  $('first').href = song(gift.songs[0].id);
+  $('listen').href = song(gift.songs[0].id);
+  $('about').textContent = offer.about;
   $('open').href = 'vinyl33://gift#' + payload; // (read: nothing but letters, digits, - _ and .)
   $('songs').replaceChildren(...gift.songs.map(row));
   $('lost').hidden = true;
@@ -52,6 +53,7 @@ function row({ id, title, artist }) {
   const picture = new Image();
   picture.alt = '';
   picture.loading = 'lazy';
+  picture.referrerPolicy = 'no-referrer';
   // (For a video that's gone YouTube sends a small grey picture.)
   picture.addEventListener('load', () => { if (picture.naturalWidth <= 120) picture.remove(); });
   picture.addEventListener('error', () => picture.remove());
@@ -75,11 +77,11 @@ function lost(title, words) {
   $('lost').hidden = false;
 }
 
-// The two Mac buttons: there on a computer, behind one quiet line on a phone.
-const computer = matchMedia('(min-width: 760px) and (hover: hover)');
-const open = () => { $('mac').open = computer.matches; };
-computer.addEventListener('change', open);
-open();
+$('open').hidden = !offer.open;
+$('open').addEventListener('click', () => { $('about').textContent = offer.pressed; });
+$('get').textContent = offer.get.text;
+$('get').href = offer.get.href;
+$('get').classList.toggle('dark', !offer.open); // (one main button, whichever it is)
 
 addEventListener('hashchange', show);
 show();
