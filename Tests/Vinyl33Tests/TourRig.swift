@@ -25,7 +25,8 @@ final class TourRig {
     var isFull = true
     var dialog = false
 
-    init(size: CGSize = CGSize(width: 1280, height: 720), covers: Int = 36, still: Bool = false, song: Bool = true,
+    /// `pixels`: to a point, as on a screen that isn't this Mac's.
+    init(size: CGSize = CGSize(width: 1280, height: 720), pixels: CGFloat? = nil, covers: Int = 36, still: Bool = false, song: Bool = true,
          like: PlayerState.LikeStatus = .indifferent, update: Bool = false) {
         _ = NSApplication.shared
         updates = update ? UpdateChecker(pretend: PretendUpdate(version: "9.9.9", notes: "", installs: true)) : .shared
@@ -54,8 +55,10 @@ final class TourRig {
             state: state, history: history, commands: controller, webView: web, wall: wall, whatsNew: whatsNew,
             tour: tour, gifts: gifts, updates: updates, onChangeMode: { _ in })))
         hosting.frame = CGRect(origin: .zero, size: size)
-        window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .resizable, .fullSizeContentView],
-                          backing: .buffered, defer: false)
+        let window = RigWindow(contentRect: hosting.frame, styleMask: [.titled, .resizable, .fullSizeContentView],
+                               backing: .buffered, defer: false)
+        window.pixels = pixels
+        self.window = window
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = hosting // never ordered front: it stays invisible
@@ -207,4 +210,10 @@ final class TourRig {
     }
 
     func camera() -> Camera? { hosting.layer.flatMap { Camera($0, size: hosting.bounds.size) } }
+}
+
+/// As if on a screen of so many pixels to a point, whatever screen there is.
+private final class RigWindow: NSWindow {
+    var pixels: CGFloat?
+    override var backingScaleFactor: CGFloat { pixels ?? super.backingScaleFactor }
 }

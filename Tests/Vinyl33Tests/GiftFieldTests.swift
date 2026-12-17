@@ -16,8 +16,8 @@ import Testing
         [String(repeating: "W", count: 60), String(repeating: "夜", count: 60), "Rain", "Hi."]
     ]
 
-    private func open(_ size: CGSize, _ words: [String]) -> (TourRig, GiftPress) {
-        let rig = TourRig(size: size), press = GiftSamples.press(GiftSamples.mei)
+    private func open(_ size: CGSize, _ words: [String], pixels: CGFloat? = nil) -> (TourRig, GiftPress) {
+        let rig = TourRig(size: size, pixels: pixels), press = GiftSamples.press(GiftSamples.mei)
         (press.to, press.from, press.label, press.note) = (words[0], words[1], words[2], words[3])
         rig.gifts.press(press)
         return (rig, press)
@@ -105,14 +105,33 @@ import Testing
                 let (rig, _) = open(size, words)
                 let fields = try await fields(rig), to = fields[0], from = fields[1]
                 let places = [to, from].map(place)
+                if words == Self.words[0] { print("WIDTHS \(ProcessInfo.processInfo.operatingSystemVersionString) \(rig.window.backingScaleFactor)x \(size.width): \(places.map(\.width)) pt \(to.font?.pointSize ?? 0)") } // temporary
                 #expect(to.font?.pointSize == from.font?.pointSize)
-                #expect(abs(places[0].width - places[1].width) < 0.5 && abs(places[0].minY - places[1].minY) < 0.5, "\(words)")
+                #expect(abs(places[0].width - places[1].width) < 0.5 && abs(places[0].minY - places[1].minY) < 0.5, "\(words) at \(size.width), \(rig.window.backingScaleFactor)x: \(places)")
                 #expect(abs(places[1].minX - places[0].maxX - 18 * scale) < 1 && abs(places[1].maxX - places[0].minX - 368 * scale) < 1)
                 // (Nor does the label under them move.)
                 seen.insert([try #require(to.font).pointSize] + (places + [place(fields[2])]).flatMap { [$0.minX, $0.width] }.map { $0.rounded() })
                 rig.gifts.close()
             }
             #expect(seen.count == 1, "\(size.width): \(seen)")
+        }
+    }
+
+    /// To the pixel, in windows of many sizes, on either kind of screen: each
+    /// edge goes on a whole pixel, and the two halves once didn't come out alike.
+    @Test(arguments: [1, 2] as [CGFloat]) func theHalvesAreTheSameToThePixel(pixels: CGFloat) async throws {
+        let (rig, _) = open(Self.large, Self.words[0], pixels: pixels)
+        let names = try await fields(rig).prefix(2)
+        #expect(rig.window.backingScaleFactor == pixels)
+        for width in stride(from: 900, through: 2560, by: 83) {
+            for height in [580, 720, 900, 1117, 1440] {
+                rig.window.setContentSize(CGSize(width: width, height: height))
+                rig.hosting.layoutSubtreeIfNeeded()
+                let places = names.map(place), s = min(CGFloat(width) / 1280, CGFloat(height) / 720)
+                #expect(places[0].width == places[1].width, "\(width) × \(height): \(places)")
+                // (And as wide as they should be, so they did follow the window.)
+                #expect(abs(places[0].width - 175 * s) <= 1 / pixels && abs(places[1].minX - places[0].maxX - 18 * s) <= 2 / pixels, "\(width) × \(height): \(places)")
+            }
         }
     }
 
