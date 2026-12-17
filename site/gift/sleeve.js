@@ -1,92 +1,137 @@
-// Draws big words (title.js lays them out) as lines of real text, each put in
-// its place in shares of the box's width, so a window of any size needs no
-// more than CSS. And sees to the fonts they're in.
-import { lay, WIDTHS } from './title.js';
+// Writes on a friend's record (handwriting.js says where every letter goes):
+// ink on the sleeve's card, and over it the same words as real text nobody
+// sees, for a screen reader and for selecting. And sees to the pens.
+import { face, sleeve, tidy } from './handwriting.js';
 
-const FACES = '"V33 Archivo", "V33 Noto", system-ui, sans-serif';
-const CHINESE = /[⺀-ヿ㐀-鿿豈-﫿＀-￯]|[\u{20000}-\u{3ffff}]/u;
+const FAMILIES = {
+  pen: '"V33 Pen"', han: '"V33 Pen Han", "V33 Pen"', hangul: '"V33 Pen Hangul", "V33 Pen"',
+  plain: 'system-ui, sans-serif', picture: 'system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',
+};
+const font = (face, size) => `${face === 'plain' ? '600 ' : ''}${size}px ${FAMILIES[face]}`;
+const INK = '#161314', ROUGH = { title: 0.0005, to: 0.00025, from: 0.00025, note: 0 };
 
-/// The fonts `text` needs. The Chinese one is big: it's only asked for when
-/// there's Chinese, and then only the parts of it that are used.
-let chinese;
-export async function fonts(text) {
-  if (CHINESE.test(text)) {
-    chinese ??= new Promise((done) => {
+/// The pens `text` needs. The Chinese and the Korean one are big: they're only
+/// asked for when they're used, and the Chinese one then only in the parts it's used in.
+let more;
+export async function pens(text) {
+  const used = new Map();
+  for (const letter of tidy(text)) { const by = face(letter); if (by in FAMILIES) used.set(by, (used.get(by) ?? '') + letter); }
+  if (used.has('han') || used.has('hangul')) {
+    more ??= new Promise((done) => {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = 'fonts/chinese.css';
+      link.href = 'fonts/pens.css';
       link.onload = link.onerror = done;
       document.head.append(link);
     });
-    await chinese;
+    await more;
   }
-  // (Big words are in capitals.)
-  const all = ['V33 Archivo', ...(chinese ? ['V33 Noto'] : [])].map((name) => document.fonts.load(`900 100px "${name}"`, text.toUpperCase()));
-  await Promise.allSettled(all);
+  const names = { pen: 'V33 Pen', han: 'V33 Pen Han', hangul: 'V33 Pen Hangul' };
+  await Promise.allSettled(Object.entries(names).filter(([by]) => used.has(by)).map(([by, name]) => document.fonts.load(`100px "${name}"`, used.get(by))));
 }
 
-/// Measures letters in `box`, where they're to be drawn.
-function measuring(box) {
-  const probe = document.createElement('span'), foot = document.createElement('i');
-  const ink = document.createElement('canvas').getContext('2d');
-  probe.className = 'line';
-  probe.style.fontSize = '200px';
-  box.append(probe);
-  ink.font = `900 200px ${FACES}`;
-  // Where a line's baseline is, from its top: a thing of no size stands on it.
-  foot.className = 'foot';
-  probe.append('H', foot);
-  const base = (foot.getBoundingClientRect().bottom - probe.getBoundingClientRect().top) / 200;
-  return {
-    base, done: () => probe.remove(),
-    measure(text) {
-      probe.textContent = text;
-      const widths = WIDTHS.map((width) => {
-        probe.style.fontStretch = width + '%';
-        return probe.getBoundingClientRect().width / 200;
-      });
-      const m = ink.measureText(text);
-      return {
-        widths, left: -m.actualBoundingBoxLeft / 200, right: (m.width - m.actualBoundingBoxRight) / 200,
-        top: m.actualBoundingBoxAscent / 200, bottom: m.actualBoundingBoxDescent / 200,
-      };
-    },
+let feel;
+/// What makes it ink, once they're here: what its edge catches on, and where
+/// the marker runs dry. → [grain, dry], null for one that never came.
+export function texture() {
+  feel ??= Promise.all(['grain.png', 'dry.png'].map((file) => new Promise((done) => {
+    const picture = new Image();
+    picture.onload = () => done(picture);
+    picture.onerror = () => done(null);
+    picture.src = file;
+  })));
+  return feel;
+}
+
+/// The card it's written on, in this record's shade.
+export function card(box, [red, green, blue]) {
+  box.style.backgroundColor = `rgb(${[red, green, blue].map((part) => Math.round(part * 255)).join(' ')})`;
+}
+
+function measuring() {
+  const context = document.createElement('canvas').getContext('2d'), known = new Map();
+  return (by, text) => {
+    const key = by + text;
+    if (!known.has(key)) {
+      context.font = font(by, 400);
+      const m = context.measureText(text);
+      known.set(key, { wide: m.width / 400, left: -m.actualBoundingBoxLeft / 400, right: m.actualBoundingBoxRight / 400, top: m.actualBoundingBoxAscent / 400, bottom: m.actualBoundingBoxDescent / 400 });
+    }
+    return known.get(key);
   };
 }
 
-/// Fills `box` with `text`: its width is the CSS length --wide, and it's
-/// `height` of that tall. If anything's missing in an old browser, it's
-/// simply there in big letters.
-export function draw(box, text, height, options) {
-  box.replaceChildren();
-  box.classList.toggle('plain', false);
-  try {
-    const { base, measure, done } = measuring(box);
-    const lines = lay(text, height, measure, options);
-    done();
-    const share = (value) => `calc(var(--wide) * ${value.toFixed(5)})`;
-    box.append(...lines.map((line) => {
-      const span = document.createElement('span');
-      span.className = 'line';
-      span.textContent = line.text;
-      Object.assign(span.style, {
-        left: share(line.x), top: share(line.y - base * line.size), fontSize: share(line.size),
-        fontStretch: line.width.toFixed(2) + '%', transform: `scaleX(${line.stretch.toFixed(4)})`,
-      });
-      return span;
-    }));
-  } catch {
-    box.textContent = text;
-    box.classList.toggle('plain', true);
+/// Puts the units on a canvas `side` pixels big, with a nib `more` broad.
+function ink(context, units, side, more = 0) {
+  context.fillStyle = context.strokeStyle = INK;
+  context.lineJoin = context.lineCap = 'round';
+  for (const one of units) {
+    const size = one.size * side;
+    context.setTransform(1, 0, 0, 1, one.x * side, one.y * side);
+    context.rotate(one.turn);
+    context.transform(one.across, 0, -one.lean * one.tall, one.tall, 0, 0);
+    context.font = font(one.face, size);
+    const left = -one.half * size;
+    context.fillText(one.text, left, 0);
+    const nib = one.nib + more * ROUGH[one.role];
+    if (one.nib > 0 && nib > 0) {
+      context.lineWidth = 2 * nib * side;
+      context.strokeText(one.text, left, 0);
+    }
   }
+  context.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-/// How long one line of `text` is in `element`'s own font, in ems: it's
-/// written as big as it fits (--ems, in the CSS).
-export function fit(element, text) {
-  element.textContent = text;
-  element.style.fontSize = '100px';
-  const wide = element.getBoundingClientRect().width / 100;
-  element.style.fontSize = '';
-  element.style.setProperty('--ems', (wide + 0.02).toFixed(3));
+/// Writes `words` on `box`, the sleeve: { title, to, from, note, bare }.
+/// If anything's missing in an old browser, the
+/// words are simply there, plain and in sight.
+export function draw(box, words, textures, pixels = Math.min(2400, Math.ceil(box.clientWidth * (globalThis.devicePixelRatio || 1)))) {
+  const said = document.createElement('div');
+  said.className = 'said';
+  try {
+    const { units, lines } = sleeve(words, measuring());
+    const page = document.createElement('canvas'), context = page.getContext('2d');
+    page.width = page.height = pixels;
+    page.ariaHidden = 'true';
+    const laid = (picture, size, how, strength = 1) => {
+      context.globalCompositeOperation = how;
+      context.globalAlpha = strength;
+      context.fillStyle = context.createPattern(picture, 'repeat');
+      context.scale(size * pixels / picture.naturalWidth, size * pixels / picture.naturalWidth);
+      context.fillRect(0, 0, picture.naturalWidth / size, picture.naturalWidth / size);
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1;
+    };
+    const [grain, dry] = textures ?? [];
+    if (grain) { // only here and there as broad as this…
+      ink(context, units.filter((one) => ROUGH[one.role] > 0), pixels, 1);
+      laid(grain, 0.25, 'destination-in');
+    }
+    ink(context, units, pixels, grain ? -1 : 0); // …everywhere as this
+    if (grain) laid(grain, 0.35, 'destination-out', 0.035);
+    const head = lines.filter((line) => line.role === 'title').at(-1), names = lines.find((line) => line.role !== 'title');
+    if (dry && head) {
+      context.save();
+      context.beginPath();
+      context.rect(0, 0, pixels, (names ? names.y - names.size : 1) * pixels);
+      context.clip();
+      laid(dry, 1, 'destination-out');
+      context.restore();
+    }
+    said.append(...lines.map((line) => {
+      const row = document.createElement('span');
+      row.className = 'written';
+      row.textContent = line.text + '\n';
+      const share = (value) => (value * 100).toFixed(3) + 'cqw';
+      Object.assign(row.style, { left: share(line.x), top: share(line.y - line.size), fontSize: share(line.size) });
+      return row;
+    }));
+    box.replaceChildren(page, said);
+    box.classList.toggle('plain', false);
+  } catch {
+    said.textContent = [words.title, words.to && `for ${words.to}`, words.note, words.from].filter(Boolean).join('\n');
+    box.replaceChildren(said);
+    box.classList.toggle('plain', true);
+  }
 }

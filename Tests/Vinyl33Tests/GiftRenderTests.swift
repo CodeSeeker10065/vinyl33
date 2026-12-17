@@ -290,13 +290,15 @@ struct GiftRenderTests {
             try await rig.settle(0.8)
             try await save(rig.camera(), "other-\(name)-opened")
         }
-        let rig = TourRig(size: Self.large)
-        try await rig.play()
-        rig.gifts.receive([try #require(URL(string: "vinyl33://gift#1.oops"))])
-        rig.gifts.start()
-        #expect(try await rig.wait { rig.gifts.arrival != nil })
-        try await rig.settle(0.8)
-        try await save(rig.camera(), "other-lost")
+        for (link, name) in [("1.oops", "lost"), ("7.abc.def", "newer")] {
+            let rig = TourRig(size: Self.large)
+            try await rig.play()
+            rig.gifts.receive([try #require(URL(string: "vinyl33://gift#" + link))])
+            rig.gifts.start()
+            #expect(try await rig.wait { rig.gifts.arrival != nil })
+            try await rig.settle(0.8)
+            try await save(rig.camera(), "other-\(name)")
+        }
     }
 
     private func land(_ rig: TourRig, _ gift: Gift = GiftSamples.mei) async throws -> MailerView {

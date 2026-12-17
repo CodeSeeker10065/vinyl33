@@ -1,6 +1,6 @@
-/* A record for a friend: its sleeve, black on orange, its name as big as the
-   sleeve; who it's for and from, the note, and the songs. No pictures but the
-   songs' covers. */
+/* A record for a friend, as the app shows it: its home-made sleeve, brown card
+   written on by hand, with the record looking out; beside it who it's from,
+   the app and the songs. Its card is one picture, the same for every record. */
 @font-face {
   font-family: "V33 Archivo"; src: url(fonts/archivo.woff2) format("woff2");
   font-weight: 500 900; font-stretch: 62% 125%; font-display: swap;
@@ -10,129 +10,128 @@
   font-weight: 500 900; font-stretch: 62% 125%; font-display: swap;
   unicode-range: U+100-17F, U+18F-1A1, U+1AF-1B0, U+1C4-1EB, U+1FA-21B, U+22A-237, U+300-338, U+1E24-1E25, U+1E62-1E6D, U+1E80-1E85, U+1E9E-1EF9, U+2116;
 }
+/* (The Chinese and the Korean pen are in fonts/pens.css, for when they're written with.) */
+@font-face { font-family: "V33 Pen"; src: url(fonts/pen.woff2) format("woff2"); }
 :root {
-  color-scheme: light;
-  --orange: #ff7d26; --black: #0b0b0b; --quiet: #595959;
-  --sleeve: min(100vw, 78vh);
-  --wide: var(--sleeve);
+  color-scheme: dark;
+  --orange: #ff7d26; --black: #0b0b0b; --night: #100705; --quiet: #bcb3ad;
+  /* The sleeve, how far its record is out, and the record's size: shares of the sleeve. */
+  --sleeve: min(100vw - 40px, 62vh, 440px); --out: .143; --disc: .92; --peek: 1.065;
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-/* (Small Chinese is in the reader's own font: V33 Noto is only named where it's big.) */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--night); }
 body {
-  margin: 0; min-height: 100vh; min-height: 100dvh; background: #fff; color: var(--black);
+  margin: 0; min-height: 100vh; min-height: 100dvh; color: #fff;
   font: 500 19px/1.36 "V33 Archivo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; overflow-wrap: anywhere;
+}
+/* The dark it's in: warm, as round the app's turntable. It stays as the page goes by. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: radial-gradient(70% 90% at 14% 4%, #2d261f, #2d261f00), radial-gradient(70% 90% at 92% 30%, #2a0a07, #2a0a0700), var(--night);
 }
 h1, p { margin: 0; }
 a { color: inherit; }
-a:focus-visible { outline: 3px solid var(--black); outline-offset: 3px; box-shadow: 0 0 0 3px #fff; }
-
-/* Big words (sleeve.js) */
-.big { position: relative; }
-.line { position: absolute; left: 0; top: 0; white-space: pre; font-family: "V33 Archivo", "V33 Noto", system-ui, sans-serif; font-weight: 900; line-height: 0; transform-origin: 0 0; }
-.foot { display: inline-block; width: 0; height: 0; }
-.plain { font: 900 calc(var(--wide) * .15)/.95 "V33 Archivo", system-ui, sans-serif; text-transform: uppercase; padding: 0 3%; }
+a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: 0 0 0 3px var(--black); }
 
 /* The record */
-.record { position: relative; width: var(--sleeve); height: var(--sleeve); margin: 0 auto; }
-.sleeve { position: absolute; inset: 0; overflow: hidden; background: var(--orange); }
-.top { position: absolute; left: 3%; right: 3%; top: 3.1%; display: flex; justify-content: space-between; align-items: baseline; gap: 1em; font-size: calc(var(--sleeve) * .033); font-weight: 700; line-height: 1; white-space: nowrap; }
-.top .long { font-size: .84em; }
-.sleeve .big { position: absolute; left: 0; right: 0; top: 8.5%; bottom: 0; }
-.disc { display: none; }
+#gift { overflow-x: clip; } /* (turning as it comes out, it would be wider than a phone) */
+.record { position: relative; width: calc(var(--sleeve) * var(--peek)); height: var(--sleeve); margin: 24px auto 0; }
+.sleeve {
+  position: relative; width: var(--sleeve); height: var(--sleeve); overflow: hidden; border-radius: calc(var(--sleeve) * .0045); container-type: inline-size;
+  background: #fff url(card.jpg) 0 0 / 100% 100%; background-blend-mode: multiply; color: #161314;
+  rotate: -2deg; box-shadow: 0 2px 4px #0007, 0 calc(var(--sleeve) * .028) calc(var(--sleeve) * .065) #000a;
+}
+.sleeve canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .95; }
+/* The same words over the ink, to select and to be read out. */
+.said { position: absolute; inset: 0; color: #0000; }
+.said::selection, .said ::selection { background: #ff7d2666; color: #0000; }
+.written { position: absolute; white-space: pre; line-height: 1; font-family: "V33 Pen", "V33 Pen Han", "V33 Pen Hangul", system-ui, sans-serif; font-weight: 400; }
+.plain .said { inset: 15% 12%; color: inherit; white-space: pre-line; font-size: 6cqw; line-height: 1.3; font-weight: 600; }
+.disc {
+  position: absolute; left: calc(var(--sleeve) * var(--out)); top: 2.3%; width: calc(var(--sleeve) * var(--disc)); height: calc(var(--sleeve) * var(--disc)); border-radius: 50%; container-type: inline-size;
+  background: conic-gradient(from 62deg, #fff0, #ffffff24 18deg, #fff0 40deg 180deg, #ffffff1a 198deg, #fff0 220deg), repeating-radial-gradient(circle closest-side, #0000 0 5.6%, #ffffff14 5.7% 5.9%, #0000 6%), #0d0d0d;
+  box-shadow: 0 10px 24px #000a;
+}
+.label {
+  position: absolute; inset: 30.5%; border-radius: 50%; background: var(--orange); color: var(--black); text-align: center; container-type: inline-size; rotate: 24deg;
+  box-shadow: 0 0 0 1px #0008;
+}
+.label b { position: absolute; left: 14%; right: 14%; bottom: 57.5%; font-size: 14cqw; font-weight: 900; line-height: .95; overflow-wrap: normal; word-break: normal; }
+.label p { position: relative; top: 60cqw; margin: 0 16%; font-size: 8.5cqw; font-weight: 600; line-height: 1.16; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The words */
-.right { max-width: 620px; margin: 0 auto; padding: 22px max(20px, env(safe-area-inset-right)) max(34px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
-h1 { font-size: 26px; font-weight: 800; line-height: 1.12; }
-.name { display: block; container-type: inline-size; --most: 128px; margin-bottom: 12px; }
-.name:has(> :empty) { display: none; }
-.name span {
-  display: inline-block; white-space: nowrap; font-family: "V33 Archivo", "V33 Noto", system-ui, sans-serif; font-weight: 900; line-height: .9; letter-spacing: -.035em; margin-left: -.035em;
-  font-size: min(var(--most), 100cqw / var(--ems, 8));
-}
-.title { display: block; text-wrap: balance; }
-.title.alone { font-size: 42px; font-weight: 900; line-height: 1; letter-spacing: -.02em; }
-.note { margin-top: 12px; white-space: pre-line; }
+.right { max-width: 620px; margin: 0 auto; padding: 30px max(20px, env(safe-area-inset-right)) max(34px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
+/* (Small as a long note gets there in pen, it's here again to be read.) */
+.note { margin-top: 10px; white-space: pre-line; color: #f3ece6; }
 
 /* The app, and YouTube Music as a quiet link by it */
-.app { margin: 22px 0 18px; container-type: inline-size; }
+.app { margin: 18px 0 18px; container-type: inline-size; }
 .pill {
-  display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 6px 18px; border: 3px solid var(--black);
+  display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 6px 18px; border: 3px solid #fff;
   font-size: 22px; font-weight: 900; line-height: 1.1; text-decoration: none; text-align: center;
 }
-.pill.dark { background: var(--black); color: #fff; min-height: 62px; font-size: min(25px, 7.4cqw); }
+.pill.main { background: var(--orange); border-color: var(--orange); color: var(--black); min-height: 62px; font-size: min(25px, 7.4cqw); }
 .others { display: flex; flex-direction: column; align-items: stretch; margin-top: 10px; }
 .listen { align-self: center; padding: 12px; font-size: 16px; color: var(--quiet); text-underline-offset: 3px; text-align: center; }
 .about { font-size: 16px; line-height: 1.35; color: var(--quiet); text-wrap: pretty; }
 
 .songs { list-style: none; margin: 0; padding: 0; }
 .songs a { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 0; text-decoration: none; }
-.cover { flex: none; width: 44px; height: 44px; overflow: hidden; background: radial-gradient(circle, var(--orange) 0 19%, #0b0b0b 20% 68%, #e4e4e4 69%); }
+.cover { flex: none; width: 44px; height: 44px; overflow: hidden; background: radial-gradient(circle, var(--orange) 0 19%, #0b0b0b 20% 68%, #3a302a 69%); }
 .cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .song { flex: 1; display: flex; flex-direction: column; line-height: 1.22; }
 .song b { font-weight: 800; font-size: 18px; }
 .song span { color: var(--quiet); font-size: 16px; }
 
 /* A link with no record in it */
-.lost { --wide: min(100vw - 44px, 620px, 110vh); min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; padding: 22px; background: var(--orange); }
-.lost > * { width: var(--wide); }
-.lost .big:not(:empty) { height: calc(var(--wide) * .56); }
-.lost h1 { font-size: calc(var(--wide) * .13); font-weight: 900; line-height: .95; text-transform: uppercase; }
-.lost h1.said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.lost p { font-size: 20px; font-weight: 600; }
+.lost { --sleeve: min(100vw - 56px, 420px, 58vh); min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; padding: 28px; }
+.lost p { max-width: 480px; font-size: 20px; font-weight: 600; text-align: center; text-wrap: balance; }
 
-/* On a computer: the sleeve as tall as the window, its record looking out;
-   beside it the words, the songs and, always in sight, the app. */
-@media (min-width: 640px) and (min-aspect-ratio: 6/5) {
-  :root { --sleeve: min(100vh, 62.5vw, 100vw - 360px); }
-  #gift { display: flex; align-items: flex-start; }
-  .record { position: sticky; top: 0; flex: none; margin: 0; }
-  .sleeve { box-shadow: 10px 0 26px #0005; }
-  .disc {
-    display: block; position: absolute; left: 22%; top: 5.75%; width: 88.5%; height: 88.5%; border-radius: 50%;
-    background: conic-gradient(from 62deg, #fff0, #ffffff26 18deg, #fff0 40deg 180deg, #ffffff1c 198deg, #fff0 220deg), repeating-radial-gradient(circle, #0000 0 1.5%, #ffffff12 1.6% 1.75%), #0d0d0d;
-    box-shadow: 6px 4px 22px #0006;
-  }
-  .right {
-    flex: 1; display: flex; flex-direction: column; min-height: 100vh; max-width: calc(540px + var(--sleeve) * .125); margin: 0;
-    padding: clamp(18px, 3.2vh, 44px) 24px 0 calc(var(--sleeve) * .125);
-  }
+/* Wider, but still tall: more of the record looks out. */
+@media (min-width: 600px) {
+  :root { --sleeve: min(64vw, 56vh); --out: .4558; --disc: .954; --peek: 1.41; }
+  .record { margin-top: 44px; }
+}
+/* On a computer, as in the app: the sleeve and its record, and beside them
+   the words, the app and the songs. The record stays as the songs go by. */
+@media (min-width: 700px) and (min-aspect-ratio: 6/5) {
+  :root { --sleeve: min(72vh, 40.6vw, (100vw - 410px) / 1.41); }
+  #gift { display: flex; align-items: flex-start; justify-content: center; gap: clamp(12px, 1.6vw, 40px); padding: 0 clamp(12px, 2vw, 60px); }
+  .record { position: sticky; top: calc(50vh - var(--sleeve) / 2 - 1vh); flex: none; margin: calc(50vh - var(--sleeve) / 2 - 1vh) 0; }
+  .right { flex: 0 1 clamp(350px, 27.4vw, 560px); display: flex; flex-direction: column; justify-content: center; min-height: 100vh; margin: 0; padding: clamp(18px, 5vh, 60px) 0; }
   h1 { font-size: 25px; }
-  .name { --most: clamp(84px, 11.7vw, 190px); }
-  .title.alone { font-size: 40px; }
-  .note { font-size: 17px; }
-  .songs { margin: 14px 0 12px; }
-  .songs a { min-height: 37px; padding: 3px 0; gap: 12px; }
-  .cover { width: 29px; height: 29px; }
-  .song { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 16px; }
-  .song b { font-size: 16px; flex: 0 1 auto; } .song span { flex: 0 1 auto; text-align: right; max-width: 50%; }
-  .app { margin: 16px 0 4px; }
+  .note { display: none; } /* (it's big enough on the sleeve) */
+  .app { margin: 14px 0 24px; }
+  .pill.main { min-height: 58px; }
   .others { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 10px; }
   .others .pill { min-height: 46px; font-size: 18px; padding: 4px 14px; }
-  .others .pill.dark { flex: 1 1 100%; min-height: 60px; font-size: min(24px, 7.4cqw); }
+  .others .pill.main { flex: 1 1 100%; min-height: 58px; font-size: min(24px, 7.4cqw); padding: 6px 18px; }
   .listen { align-self: auto; padding: 12px 0; font-size: 15px; }
   .about { font-size: 14.5px; margin-top: 8px; }
+  .songs a { min-height: 33px; padding: 3px 0; gap: 11px; }
+  .cover { width: 25px; height: 25px; }
+  .song { display: block; }
+  .song b { font-size: 16px; margin-right: 9px; } .song span { font-size: 16px; }
 }
-@media (min-width: 640px) and (min-aspect-ratio: 6/5) and (max-height: 699px) {
-  .name { --most: 96px; margin-bottom: 8px; }
-  .note { margin-top: 8px; font-size: 16px; line-height: 1.32; }
-}
-@media (min-width: 640px) and (min-aspect-ratio: 6/5) and (min-height: 700px) {
-  .songs { order: 1; }
-  .app { order: 2; position: sticky; bottom: 0; margin: auto 0 0; padding: 4px 0 max(20px, env(safe-area-inset-bottom)); background: #fff; }
-  .app::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 22px; background: linear-gradient(#fff0, #fff); pointer-events: none; }
+/* (A phone on its side: the sleeve's small again.) */
+@media (min-width: 700px) and (min-aspect-ratio: 6/5) and (max-height: 500px) {
+  .note { display: block; font-size: 17px; }
 }
 @media (min-width: 1500px) and (min-height: 900px) and (min-aspect-ratio: 6/5) {
-  h1 { font-size: 32px; } .note { font-size: 20px; }
-  .songs { margin: 22px 0; } .songs a { min-height: 46px; } .cover { width: 36px; height: 36px; }
-  .song b { font-size: 18px; } .song span { font-size: 17px; }
-  .others .pill { font-size: 20px; min-height: 52px; } .listen { font-size: 16px; } .about { font-size: 16px; }
+  h1 { font-size: 32px; }
+  .app { margin: 20px 0 32px; }
+  .pill.main, .others .pill.main { min-height: 68px; font-size: 28px; }
+  .others .pill { font-size: 21px; min-height: 54px; } .listen { font-size: 18px; } .about { font-size: 17px; }
+  .songs a { min-height: 42px; } .cover { width: 32px; height: 32px; }
+  .song b, .song span { font-size: 19px; }
 }
 @media (hover: hover) {
   .songs a:hover b { text-decoration: underline; text-underline-offset: 3px; }
-  .pill:hover { background: var(--orange); border-color: var(--orange); color: var(--black); }
-  .listen:hover { color: var(--black); }
+  .pill:hover { background: #fff; color: var(--black); }
+  .pill.main:hover { background: #ff9a55; border-color: #ff9a55; }
+  .listen:hover { color: #fff; }
 }
 
 /* The record comes a little way out, once. */

@@ -5,23 +5,28 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>gift/preview.jpg</title>
-<link rel="stylesheet" href="../site/gift/gift.css">
+<base href="../site/gift/">
+<link rel="stylesheet" href="gift.css">
 <style>
-  :root { --sleeve: 630px !important; }
-  body { width: 1200px; height: 630px; min-height: 0; overflow: hidden; display: flex; }
-  .disc { animation: none !important; left: 24% !important; }
-  .side { padding: 78px 0 0 118px; width: 560px; }
-  h1 { font-size: 74px; font-weight: 900; line-height: .94; letter-spacing: -.03em; }
-  .side p { margin-top: 30px; font-size: 33px; font-weight: 600; }
+  :root { --sleeve: 520px !important; --out: .4 !important; }
+  body { width: 1200px; height: 630px; min-height: 0; overflow: hidden; }
+  .record { position: absolute !important; left: 52px; top: 52px; margin: 0 !important; }
+  .disc { animation: none !important; }
+  .side { position: absolute; left: 790px; top: 160px; width: 380px; }
+  h1 { font-size: 63px !important; font-weight: 900; line-height: .96; letter-spacing: -.025em; text-wrap: initial; }
+  .side p { margin-top: 28px; font-size: 31px; font-weight: 600; color: var(--quiet); }
 </style>
 <div class="record">
-  <div class="disc"></div>
-  <div class="sleeve"><div class="top"><span>For you</span><span>One copy</span><span>33⅓</span></div><div class="big" id="big"></div></div>
+  <div class="disc"><div class="label"></div></div>
+  <div class="sleeve" id="sleeve"></div>
 </div>
 <div class="side"><h1>Someone pressed you a record</h1><p>Open it to see who</p></div>
 <script type="module">
-  import { draw, fonts } from '../site/gift/sleeve.js';
-  await fonts('A record for you');
-  draw(document.getElementById('big'), 'A record for you', 0.915);
+  import { card, draw, pens, texture } from './sleeve.js';
+  import { SHADES } from './handwriting.js';
+  const words = { title: 'A record for you', bare: true }, sleeve = document.getElementById('sleeve');
+  await pens(words.title);
+  card(sleeve, SHADES[1]);
+  draw(sleeve, words, await texture(), 1040);
 </script>
 </html>

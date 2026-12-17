@@ -559,11 +559,11 @@ private struct AlbumSleeve: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(.white.opacity(0.10), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: written == nil ? 6 : size * GiftSleeve.corner))
+        .overlay {
+            // (Plain card has no shiny edge.)
+            if written == nil { RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.10), lineWidth: 1) }
+        }
         .overlay {
             SleeveLikeHeart(status: like, sleeveSize: size, sleeveHovered: hovered,
                             onToggle: onToggleLike)

@@ -378,6 +378,16 @@ import WebKit
         }
     }
 
+    /// Nothing of the sleeve sticks out of the mailer, and its edge shows where the strip was.
+    @Test func theSleeveLiesInItsMailer() {
+        typealias Place = MailerView.Place
+        let half = Place.sleeve * Place.sleeveIn.size / 2, side = MailerCard.side / 2, strip = MailerCard.strip
+        let top = Place.sleeveIn.at.y - half - (Place.mailer.y - side)
+        #expect(Place.sleeveIn.at.y + half < Place.mailer.y + side)
+        #expect(half < side && Place.sleeveIn.at.x == Place.mailer.x)
+        #expect(top > strip.top && top < strip.top + strip.height)
+    }
+
     /// The buttons over the mailer get the clicks, and the deck under it none.
     @Test func clicksGoWhereTheyShould() async throws {
         let rig = TourRig(size: CGSize(width: 1280, height: 720), covers: 4, still: true)
@@ -393,8 +403,8 @@ import WebKit
             return rig.hosting.hitTest(rig.hosting.convert(point, to: rig.hosting.superview))
         }
         #expect(hit(92, 679) is MailerView) // the deck's play button
-        #expect(try #require(hit(880, 452)) is MailerView == false) // Play It
-        #expect(hit(1044, 452) is MailerView) // (nothing beside it)
+        #expect(try #require(hit(880, 329)) is MailerView == false) // Play It
+        #expect(hit(1044, 329) is MailerView) // (nothing beside it)
         rig.gifts.close()
         #expect(try await rig.wait { rig.gifts.isIdle })
     }
@@ -487,7 +497,7 @@ import WebKit
     }
 
     @Test func itsLabelStaysOnForTheWholeRecord() {
-        let songs = GiftSamples.mei.songs, face = GiftFace(card: GiftSamples.mei.card, songs: 8)
+        let songs = GiftSamples.mei.songs, face = GiftFace(card: GiftSamples.mei.card, songs: GiftSamples.mei.songs.map(\.videoId))
         #expect(rig.state.written == nil)
         rig.controller.playFromShelf(GiftSamples.mei.record())
         #expect(rig.state.written == face)
@@ -509,9 +519,9 @@ import WebKit
         let gift = Gift(card: GiftSamples.mei.card, songs: [GiftSamples.mei.songs[1]])
         rig.controller.playFromShelf(gift.record())
         on(gift.songs[0])
-        #expect(rig.state.written == GiftFace(card: gift.card, songs: 1))
+        #expect(rig.state.written == GiftFace(card: gift.card, songs: gift.songs.map(\.videoId)))
         on(gift.songs[0], at: 199.5)
-        #expect(rig.state.written == GiftFace(card: gift.card, songs: 1) && rig.controller.mixtape == nil)
+        #expect(rig.state.written == GiftFace(card: gift.card, songs: gift.songs.map(\.videoId)) && rig.controller.mixtape == nil)
         on(GiftSong(videoId: "BBBBBBBBBBB", title: "Something Else", artist: "Orbit Club"))
         #expect(rig.state.written == nil)
     }

@@ -1,50 +1,60 @@
 import SwiftUI
 
-// A one-off pressing: its sleeve and its label, black on orange, its name as
-// big as the sleeve. Drawn the same on the pressing screen, out of the
-// parcel, on the turntable and on the shelf.
+// A one-off pressing: its sleeve, plain brown card written on by hand, and
+// its label. Drawn the same on the pressing screen, out of the parcel, on the
+// turntable and on the shelf.
 
-/// The sleeve: who it's from and for along the top, and its name over all
-/// the rest. (Compared, not redrawn, where the deck turns beside it.)
+/// The sleeve: what it's called in marker, and under it in pen who it's for,
+/// the note and who it's from. (Compared, not redrawn, where the deck turns
+/// beside it.)
 struct GiftSleeve: View, @preconcurrency Equatable {
-    let face: GiftFace
+    let words: Handwriting.Words
+    let shade: Int
     let size: CGFloat
-    /// The top line begins this far in: clear of the window's own buttons.
-    var clear: CGFloat = 0
+    /// What VoiceOver says of it.
+    let spoken: String
 
-    /// How far down its name begins.
-    static let top = 0.085
+    @Environment(\.displayScale) private var scale
+
+    init(face: GiftFace, size: CGFloat) {
+        (words, shade, spoken, self.size) = (face.words, face.shade, face.spoken, size)
+    }
+
+    /// One that only says something: no record's.
+    init(saying title: String, size: CGFloat) {
+        (words, shade, spoken, self.size) = (.init(title: title, bare: true), 1, title, size)
+    }
+
+    static func == (a: GiftSleeve, b: GiftSleeve) -> Bool { a.words == b.words && a.shade == b.shade && a.size == b.size && a.spoken == b.spoken }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            GiftInk.orange
-            printed
-                .padding(.leading, max(size * 0.03, clear))
-                .padding(.trailing, size * 0.03)
-                .frame(width: size, height: size * 0.033)
-                .offset(y: size * 0.031)
-            BigWordsView(face.title, width: size, height: size * (1 - Self.top))
-                .offset(y: size * Self.top)
+            GiftCardStock(shade: shade).frame(width: size, height: size)
+            InkView(.sleeve(words), side: size, pixels: size * scale)
         }
-        .foregroundStyle(GiftInk.black)
         .frame(width: size, height: size, alignment: .topLeading)
-        .clipped()
-        .compositingGroup() // (a shadow is the whole sleeve's, not each letter's)
+        .clipShape(RoundedRectangle(cornerRadius: size * Self.corner))
+        .compositingGroup() // (a shadow is the whole sleeve's)
+        .accessibilityElement()
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(.isStaticText)
     }
 
-    private var printed: some View {
-        let words = size * 0.033
-        let room = size * 0.97 - max(size * 0.03, clear) - words * 8
-        let names = GiftFaces.shared.size(face.names, 700, fitting: room, upTo: words)
-        return HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(face.names).font(.gift(names, 700))
-            Spacer(minLength: 0)
-            Text(face.count).font(.gift(words, 700))
-            Spacer(minLength: 0)
-            Text("33⅓").font(.gift(words, 700))
+    static let corner = 0.0045
+}
+
+/// The card it's made of: one picture, in this record's shade.
+struct GiftCardStock: View {
+    let shade: Int
+
+    var body: some View {
+        let shade = Handwriting.shades[shade % Handwriting.shades.count]
+        let tint = Color(red: shade.red, green: shade.green, blue: shade.blue)
+        if let card = GiftPictures.card {
+            Image(decorative: card, scale: 1).resizable().interpolation(.high).colorMultiply(tint)
+        } else {
+            Color(red: 0.78, green: 0.63, blue: 0.47).colorMultiply(tint)
         }
-        .lineLimit(1)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

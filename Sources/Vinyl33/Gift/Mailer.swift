@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The parcel a record comes in, orange like its sleeve, whoever it's for
-// written right across it, in the pieces it opens into: the front, the flap
+// The parcel a record comes in, plain white paper, whoever it's for written
+// right across it, in the pieces it opens into: the front, the flap
 // above the tear strip, the strip and its red tab, and the back. All are
 // drawn once, into pictures (`MailerView`).
 
@@ -19,6 +19,10 @@ struct MailerCard: View {
 
     let piece: Piece
     let card: GiftCard
+    /// How big it's seen, for how sharp its ink is.
+    var seen = MailerCard.side
+
+    @Environment(\.displayScale) private var scale
 
     nonisolated static let side: CGFloat = 496
     nonisolated static let strip: (top: CGFloat, height: CGFloat) = (44, 30)
@@ -32,26 +36,27 @@ struct MailerCard: View {
         Group {
             switch piece {
             case .back:
-                // White inside, darker up under the edge it opens at.
-                Color.white
+                // The inside, darker up under the edge it opens at.
+                sheet.overlay(Color(white: 0.4).opacity(0.1))
                     .overlay {
-                        LinearGradient(stops: [.init(color: .black.opacity(0.2), location: 0.07), .init(color: .black.opacity(0.03), location: 0.13),
-                                               .init(color: .clear, location: 0.2)], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0.07), .init(color: .black.opacity(0.1), location: 0.13),
+                                               .init(color: .clear, location: 0.22)], startPoint: .top, endPoint: .bottom)
                     }
                     .clipShape(paper)
             case .strip:
-                GiftInk.orange
-                    .overlay(Color.black.opacity(0.07))
+                sheet
+                    .overlay(Color.black.opacity(0.03))
                     .overlay(alignment: .top) { perforation.offset(y: Self.strip.top) }
-                    .overlay(alignment: .top) { perforation.offset(y: Self.strip.top + Self.strip.height - 2) }
+                    .overlay(alignment: .top) { perforation.offset(y: Self.strip.top + Self.strip.height - 1) }
+                    .clipShape(paper)
                     .mask(alignment: .top) {
                         Rectangle().frame(height: Self.strip.height + 6).offset(y: Self.strip.top - 3)
                     }
             case .flap:
-                GiftInk.orange.clipShape(paper).clipShape(TornEdge(at: Self.strip.top + 3, keepsTop: true))
+                sheet.clipShape(paper).clipShape(TornEdge(at: Self.strip.top + 3, keepsTop: true))
             case .front:
-                GiftInk.orange
-                    .overlay(alignment: .topLeading) { printed }
+                sheet
+                    .overlay(alignment: .topLeading) { written }
                     .clipShape(paper)
                     .clipShape(TornEdge(at: Self.strip.top + Self.strip.height - 3, keepsTop: false))
             }
@@ -59,28 +64,30 @@ struct MailerCard: View {
         .frame(width: side, height: side)
     }
 
-    private var perforation: some View {
-        Line().stroke(GiftInk.black, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-            .frame(height: 2)
+    @ViewBuilder private var sheet: some View {
+        if let paper = GiftPictures.paper {
+            Image(decorative: paper, scale: 1).resizable().interpolation(.high)
+        } else {
+            Color(red: 0.91, green: 0.895, blue: 0.865)
+        }
     }
 
-    private var printed: some View {
-        let side = Self.side, inset: CGFloat = 16
-        let from = card.from.isEmpty ? "" : "from " + card.from
-        return ZStack(alignment: .topLeading) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(from).font(.gift(GiftFaces.shared.size(from, 800, fitting: 290, upTo: 24), 800))
-                Spacer()
-                Text("Do not bend").font(.gift(24, 800))
-            }
-            .lineLimit(1)
-            .frame(width: side - inset * 2)
-            .offset(x: inset, y: 90)
-            BigWordsView(card.to.isEmpty ? "You" : card.to, width: side - inset * 2, height: side - 130, most: 2, crop: 0.03, breaks: false)
-                .offset(x: inset, y: 130)
+    private var perforation: some View {
+        Line().stroke(Color(white: 0.3), style: StrokeStyle(lineWidth: 1.4, dash: [4, 3.5]))
+            .frame(height: 1.4)
+    }
+
+    private var written: some View {
+        ZStack(alignment: .topLeading) {
+            InkView(.mailer(to: card.to, from: card.from), side: Self.side, pixels: seen * scale)
+            Text("Do not bend")
+                .font(.gift(19, 800))
+                .foregroundStyle(GiftInk.black.opacity(0.85))
+                .fixedSize()
+                .frame(width: Self.side - 36, height: 30, alignment: .trailing)
+                .offset(x: 18, y: 88)
         }
-        .foregroundStyle(GiftInk.black)
-        .frame(width: side, height: side, alignment: .topLeading)
+        .frame(width: Self.side, height: Self.side, alignment: .topLeading)
     }
 
     /// "‹ Pull", the way it goes.
@@ -107,9 +114,9 @@ struct SealedMailer: View {
     var body: some View {
         let full = MailerCard.side
         ZStack {
-            MailerCard(piece: .front, card: card)
-            MailerCard(piece: .flap, card: card)
-            MailerCard(piece: .strip, card: card)
+            MailerCard(piece: .front, card: card, seen: side)
+            MailerCard(piece: .flap, card: card, seen: side)
+            MailerCard(piece: .strip, card: card, seen: side)
             MailerCard.Tab().position(MailerCard.tabCentre)
         }
         .frame(width: full, height: full)
@@ -125,11 +132,11 @@ struct LooseStrip: View {
     static let size = CGSize(width: 110, height: 36)
 
     var body: some View {
-        LinearGradient(stops: [.init(color: Color(red: 0.93, green: 0.75, blue: 0.6), location: 0),
-                               .init(color: Color(red: 1, green: 0.835, blue: 0.69), location: 0.35),
-                               .init(color: Color(red: 1, green: 0.88, blue: 0.77), location: 0.74),
-                               .init(color: Color(red: 0.9, green: 0.68, blue: 0.5), location: 0.91),
-                               .init(color: Color(red: 0.66, green: 0.4, blue: 0.2), location: 1)],
+        LinearGradient(stops: [.init(color: Color(red: 0.8, green: 0.785, blue: 0.755), location: 0),
+                               .init(color: Color(red: 0.9, green: 0.885, blue: 0.855), location: 0.35),
+                               .init(color: Color(red: 0.96, green: 0.945, blue: 0.915), location: 0.74),
+                               .init(color: Color(red: 0.76, green: 0.745, blue: 0.715), location: 0.91),
+                               .init(color: Color(red: 0.5, green: 0.485, blue: 0.455), location: 1)],
                        startPoint: .leading, endPoint: .trailing)
             .clipShape(Ragged())
             .frame(width: Self.size.width, height: Self.size.height)
@@ -240,42 +247,5 @@ struct PostageStamp: View {
             }
             return Path(rect).subtracting(bites)
         }
-    }
-}
-
-/// The note in with the record: a white card, whoever sent it along the foot.
-struct GiftNotePaper: View {
-    let card: GiftCard
-
-    static let size = CGSize(width: 350, height: 306)
-
-    var body: some View {
-        let words = card.note.isEmpty ? "For " + (card.to.isEmpty ? "you" : card.to) : card.note
-        let box = CGSize(width: 306, height: card.from.isEmpty ? 262 : 178)
-        let size = GiftFaces.shared.size(words, 600, fitting: box, upTo: 24, least: 10, spacing: 0.13)
-        ZStack(alignment: .topLeading) {
-            Color.white
-            if card.note.isEmpty, card.from.isEmpty {
-                // Nothing else to say: that, as big as it goes.
-                BigWordsView(words, width: Self.size.width - 28, height: Self.size.height - 20, most: 2, breaks: false)
-                    .offset(x: 14, y: 20)
-            } else {
-                Text(words)
-                    .font(.gift(size, 600))
-                    .lineSpacing(size * 0.13)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: box.width, height: box.height, alignment: .topLeading)
-                    .offset(x: 22, y: 20)
-            }
-            if !card.from.isEmpty {
-                BigWordsView(card.from, width: Self.size.width - 28, height: 92, most: 1, crop: 0.06, breaks: false)
-                    .offset(x: 14, y: Self.size.height - 92)
-            }
-        }
-        .foregroundStyle(GiftInk.black)
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .clipped()
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.5), radius: 15, y: 14)
     }
 }

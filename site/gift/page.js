@@ -1,7 +1,8 @@
 // Puts the record from the link on the page. Its words only ever go in as
 // text, and its video IDs (checked by link.js) only into addresses.
 import { read } from './link.js';
-import { draw, fit, fonts } from './sleeve.js';
+import { shade } from './handwriting.js';
+import { card, draw, pens, texture } from './sleeve.js';
 import { song, ways } from './ways.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,36 +30,47 @@ async function show() {
   // (As the app names one that has no name.)
   const label = gift.label || (gift.from ? `A record from ${gift.from}` : 'A record for you');
   document.title = (gift.to ? gift.to + ', ' : '') + pressed;
-  $('name').textContent = gift.to;
   $('title').textContent = pressed;
-  $('title').classList.toggle('alone', !gift.to);
   $('note').textContent = gift.note;
   $('note').hidden = !gift.note;
-  $('names').textContent = gift.from && gift.to ? `${gift.from} for ${gift.to}` : gift.from ? `From ${gift.from}` : `For ${gift.to || 'you'}`;
-  $('names').classList.toggle('long', $('names').textContent.length > 24);
-  $('count').textContent = count;
-  $('sleeve').ariaLabel = `${label}, ${count}`;
+  $('label').textContent = label;
+  $('label-to').textContent = gift.to && `for ${gift.to}`;
+  $('label-count').textContent = count;
   $('listen').href = song(gift.songs[0].id);
   $('about').textContent = offer.about;
   $('open').href = 'vinyl33://gift#' + payload; // (read: nothing but letters, digits, - _ and .)
   $('songs').replaceChildren(...gift.songs.map(row));
-  $('big').replaceChildren();
   $('lost').hidden = true;
   $('gift').hidden = false;
-  write(label + gift.to, () => {
-    draw($('big'), label, 0.915);
-    if (gift.to) fit($('name'), gift.to);
-  });
+  fit($('label'));
+  write($('sleeve'), { title: label, to: gift.to, from: gift.from, note: gift.note }, shade(gift.songs[0].id));
 }
 
-/// Draws once the fonts are in. When they're slow to come it's drawn without
-/// them meanwhile, and again when they're there.
-let turn = 0;
-async function write(text, put) {
-  const mine = ++turn, slow = setTimeout(() => { if (mine === turn) put(); }, 1500);
-  await fonts(text).catch(() => {});
+/// Writes on a sleeve once the pens are in. When they're slow to come it's
+/// written without them meanwhile, and again when they're there. In a window
+/// made bigger it's written again, as sharp.
+let turn = 0, again = () => {};
+async function write(sleeve, words, tint) {
+  const mine = ++turn, said = [words.title, words.to, words.from, words.note].join('');
+  let wide = 0;
+  const put = (textures) => { if (mine === turn) { wide = sleeve.clientWidth; draw(sleeve, words, textures); } };
+  card(sleeve, tint);
+  sleeve.replaceChildren();
+  again = () => {};
+  const slow = setTimeout(put, 2500);
+  const [, textures] = await Promise.all([pens(said).catch(() => {}), texture().catch(() => {})]);
   clearTimeout(slow);
-  if (mine === turn) put();
+  put(textures);
+  if (mine === turn) again = () => { if (sleeve.clientWidth > wide * 1.08) put(textures); };
+}
+
+/// As big as there's room for on the label, as the app has it.
+async function fit(words) {
+  await document.fonts?.load('900 20px "V33 Archivo"', words.textContent).catch(() => {});
+  const room = words.parentNode?.clientWidth * 0.31;
+  let size = 14;
+  const put = () => { words.style.fontSize = size.toFixed(1) + 'cqw'; };
+  for (put(); size > 5 && (words.offsetHeight > room || words.scrollWidth > words.clientWidth); put()) size -= 0.4;
 }
 
 function row({ id, title, artist }) {
@@ -90,21 +102,19 @@ function row({ id, title, artist }) {
 
 function lost(title, words) {
   document.title = title;
-  $('lost-title').textContent = title;
   $('lost-words').textContent = words;
   $('gift').hidden = true;
   $('lost').hidden = false;
-  write(title, () => {
-    draw($('lost-big'), title, 0.56, { crop: 0 });
-    $('lost-title').classList.toggle('said', true);
-  });
+  write($('lost-title'), { title, bare: true }, shade());
 }
 
 $('open').hidden = !offer.open;
 $('open').addEventListener('click', () => { $('about').textContent = offer.pressed; });
 $('get').textContent = offer.get.text;
 $('get').href = offer.get.href;
-$('get').classList.toggle('dark', !offer.open); // (one main button, whichever it is)
+$('get').classList.toggle('main', !offer.open); // (one main button, whichever it is)
 
 addEventListener('hashchange', show);
+let resized;
+addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => again(), 200); });
 show();

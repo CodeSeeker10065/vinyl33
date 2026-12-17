@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Pressing a record for a friend: its sleeve as tall as the window, its name
-/// growing as it's typed; beside it what's written on it, the songs that go
-/// with it, and one button.
+/// Pressing a record for a friend: its sleeve, the record looking out of it,
+/// written on as it's typed; beside it what's written, the songs that go with
+/// it, and one button.
 struct GiftPressView: View {
     @Bindable var press: GiftPress
     let onClose: () -> Void
@@ -14,22 +14,26 @@ struct GiftPressView: View {
     /// In the order Tab goes through them.
     private enum Field: Int, CaseIterable { case to, from, label, note }
 
-    /// Where everything goes in a window: as drawn at 1280 × 720, the sleeve
-    /// always filling the height.
+    /// Where everything goes in a window, as drawn at 1280 × 720: the whole
+    /// sleeve in sight, its record out of it to the right.
     struct Plan: Equatable {
-        let s, sleeve, disc, discX, column, x, top, bottom: CGFloat
+        let s, sleeve, disc, column, x, top, bottom: CGFloat
+        /// Their middles.
+        let sleeveAt, discAt: CGPoint
 
         init(_ size: CGSize) {
             s = min(size.width / 1280, size.height / 720)
             column = 368 * s
-            sleeve = min(size.height, size.width - column - 56)
-            let free = size.width - sleeve - column, drawn = 192 * s
-            // Room over on a wide window goes on both sides; a small one's
-            // record looks out less.
-            let right = free > drawn ? 34 * s + (free - drawn) / 2 : max(free * 34 / 192, 22)
-            x = size.width - right - column
-            disc = sleeve * 676 / 720
-            discX = sleeve + min(x - sleeve - 12, 128 * s) - disc
+            // As wide as the sleeve with its record, in sleeves.
+            let both: CGFloat = 1.268, sides = 46 * s + max(34 * s, 22), between = max(50 * s, 32)
+            sleeve = min(size.height * 0.861, (size.width - column - sides - between) / both)
+            // Room over on a wide window goes on both sides.
+            let over = max(size.width - sides - both * sleeve - between - column, 0) / 2
+            x = size.width - max(34 * s, 22) - over - column
+            disc = sleeve * 0.948
+            let left = 46 * s + over, middle = size.height * 0.515
+            sleeveAt = CGPoint(x: left + sleeve / 2, y: middle)
+            discAt = CGPoint(x: left + both * sleeve - disc / 2, y: middle)
             top = max(60 * s, 54)
             bottom = max(26 * s, 18)
         }
@@ -37,7 +41,8 @@ struct GiftPressView: View {
 
     private var face: GiftFace {
         let going = press.gift.songs.count
-        return GiftFace(card: press.gift.card, songs: going > 0 ? going : press.tracks.count)
+        let shade = Handwriting.shade(press.gift.songs.first?.videoId ?? "")
+        return GiftFace(card: press.gift.card, songs: going > 0 ? going : press.tracks.count, shade: shade)
     }
 
     var body: some View {
@@ -51,15 +56,17 @@ struct GiftPressView: View {
                     .onTapGesture { focus = nil }
 
                 RecordDiscFace(title: "", artist: "", diameter: plan.disc)
-                    .offset(x: plan.discX, y: (geo.size.height - plan.disc) / 2)
+                    .shadow(color: .black.opacity(0.5), radius: 12 * s, x: 4 * s, y: 6 * s)
+                    .position(plan.discAt)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                GiftSleeve(face: face, size: plan.sleeve, clear: 84)
+                GiftSleeve(face: face, size: plan.sleeve)
                     .equatable()
-                    .shadow(color: .black.opacity(0.66), radius: 17 * s, x: 14 * s)
-                    .offset(y: (geo.size.height - plan.sleeve) / 2)
+                    .shadow(color: .black.opacity(0.6), radius: 20 * s, x: 8 * s, y: 12 * s)
+                    .rotationEffect(.degrees(-1.2))
+                    .position(plan.sleeveAt)
                     .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                    .accessibilityHidden(true) // (the fields say it)
                 words(s)
                     .padding(.top, plan.top)
                     .padding(.bottom, plan.bottom)

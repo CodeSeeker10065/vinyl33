@@ -90,16 +90,26 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   again, and this way it never has them in its hands. Ones kept in `shelf.json` by earlier builds move
   over when the shelf is loaded, and leave it only once they're saved.
 - Tests never use the real shelf: `ShelfStore.shared` is in memory in a test run.
-- The big words on a friend's record are laid out by `Gift/BigWords.swift` in the app and
-  `site/gift/title.js` on the web page: the same rules, so a record looks the same in both. Change
-  both together. They're tested with the same titles and what comes out,
-  `Tests/Vinyl33Tests/Fixtures/big_words.json`; after a change that's meant, write it again with
-  `WRITE_BIG_WORDS=1 node --test Tests/site/big-words.test.mjs`, then `swift test --filter BigWords`
+- What's written on a friend's record is laid out by `Gift/Handwriting.swift` in the app and
+  `site/gift/handwriting.js` on the web page: the same rules and the same wobble (chance, but the same
+  each time for the same words), so a record looks the same in both. Change both together. They're
+  tested with the same words and where every letter comes out, `Tests/Vinyl33Tests/Fixtures/handwriting.json`;
+  after a change that's meant, write it again with
+  `WRITE_HANDWRITING=1 node --test Tests/site/handwriting.test.mjs`, then `swift test --filter Handwriting`
   says whether the app agrees.
-- Their fonts, Archivo and Noto Sans SC Black, are in `Resources/Fonts` (the app) and
-  `site/gift/fonts` (the page, in parts: one with Chinese in it loads only the parts it needs), each
-  with its licence (SIL OFL 1.1). `scripts/gift-fonts.py` made them from the originals: where those
-  are is at its top. They're renamed ("V33 …") so a font someone has installed is never taken for them.
+- `Gift/SleeveInk.swift` (the page: `site/gift/sleeve.js`) puts it in ink, each thing once at each size, and
+  keeps it. `InkView` has that done off the main thread; only the parcel, whose pieces are pictures before
+  anything moves, is drawn at once (`inksAtOnce`). The words themselves are what VoiceOver reads, and on the
+  page they lie over the ink as real text.
+- The pens are fonts, in `Resources/Fonts` (the app) and `site/gift/fonts` (the page, in parts: only the
+  ones with a letter that's written are loaded), each with its licence (SIL OFL 1.1): Nothing You Could Do
+  for Latin, JasonHandwriting7 for Chinese, Nanum Pen Script for Korean. Archivo is the label's, the buttons' and
+  the page's. `scripts/gift-fonts.py` made them from the originals: where those are is at its top. They're
+  renamed ("V33 …") so a font someone has installed is never taken for them. A name or a title one of whose
+  letters no pen has is all in the system's font, never mixed.
+- The card, the mailer's paper, the ink's grain and the marker's dry streaks are four small pictures
+  `scripts/gift-card.py` makes out of nothing but numbers, in `Resources/Gift` and `site/gift`. A record's card is the one
+  picture in one of a few shades, which its first song decides.
 - How the parcel's strip tears is one function of how far it's torn, `StripPose` in
   `Gift/MailerView.swift`: a drag and a click both go through it.
 - An incoming link is never trusted: its size is capped before and after unpacking, video IDs must

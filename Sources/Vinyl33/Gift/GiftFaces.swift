@@ -1,30 +1,30 @@
 import AppKit
 import SwiftUI
 
-/// What a friend's record is printed with: black on orange, and two fonts.
+/// What goes with a friend's record: orange for its label and what to press,
+/// and one font. (What's written on it is in `SleevePens`.)
 enum GiftInk {
     static let orange = Color(red: 1, green: 0.49, blue: 0.149)
     static let black = Color(red: 0.043, green: 0.043, blue: 0.043)
-    /// The parcel's tab: deeper than the orange it's on.
+    /// The parcel's tab.
     static let red = Color(red: 0.769, green: 0.071, blue: 0.165)
     /// Small words on the dark.
     static let pale = Color.white.opacity(0.66)
 }
 
-/// The fonts of a friend's record: Archivo, whose letters come in any width,
-/// and for the big Chinese words Noto Sans SC Black. (Small Chinese is in the
-/// Mac's own font.) Both come with the app (`scripts/gift-fonts.py` cut them
-/// down to what's used).
+/// The font of a friend's record: Archivo, for what's printed. It comes with
+/// the app (`scripts/gift-fonts.py` cut it down to what's used); what it
+/// hasn't got, Chinese say, is in the Mac's own font.
 ///
-/// They're read from the app's own files, and neither installed nor looked
+/// It's read from the app's own file, and neither installed nor looked
 /// up by name: for a font that isn't there, `NSFont(name:)` may offer to
-/// download it, and the app stands still meanwhile. If a file can't be read
+/// download it, and the app stands still meanwhile. If the file can't be read
 /// the Mac's own font takes its place.
 @MainActor
 final class GiftFaces {
     static let shared = GiftFaces(folder: folder)
 
-    static var folder: URL? {
+    nonisolated static var folder: URL? {
         #if DEBUG
         // (The tests have no app around them.)
         if Bundle.main.bundleIdentifier != "com.tohjingwei.vinyl33" {
@@ -35,17 +35,11 @@ final class GiftFaces {
     }
 
     private let latin: CTFontDescriptor?
-    private let chinese: CTFontDescriptor?
-    /// Both are there.
-    var isWhole: Bool { latin != nil && chinese != nil }
+    var isWhole: Bool { latin != nil }
 
     init(folder: URL?) {
-        func read(_ name: String) -> CTFontDescriptor? {
-            guard let url = folder?.appendingPathComponent(name) else { return nil }
-            return (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first
-        }
-        latin = read("V33Archivo.ttf")
-        chinese = read("V33NotoSansSC-Black.ttf")
+        let url = folder?.appendingPathComponent("V33Archivo.ttf")
+        latin = url.flatMap { (CTFontManagerCreateFontDescriptorsFromURL($0 as CFURL) as? [CTFontDescriptor])?.first }
     }
 
     private struct Key: Hashable { var size, weight, width: CGFloat }
@@ -63,23 +57,11 @@ final class GiftFaces {
 
     private func make(_ size: CGFloat, _ weight: CGFloat, _ width: CGFloat) -> NSFont {
         let own = Self.system(size, weight, width)
-        guard let latin else {
-            guard let chinese, isBig(size, weight) else { return own }
-            let list = [chinese]
-            let descriptor = CTFontDescriptorCreateCopyWithAttributes(own.fontDescriptor, [kCTFontCascadeListAttribute: list] as CFDictionary)
-            return CTFontCreateWithFontDescriptor(descriptor, size, nil)
-        }
-        // What Archivo hasn't got: big Chinese from Noto, anything else from the Mac.
-        var others: [CTFontDescriptor] = []
-        if let chinese, isBig(size, weight) { others.append(chinese) }
-        others.append(own.fontDescriptor)
+        guard let latin else { return own }
         let design: [Int: CGFloat] = [Self.axis("wght"): weight, Self.axis("wdth"): width]
-        let attributes: [CFString: Any] = [kCTFontVariationAttribute: design, kCTFontCascadeListAttribute: others]
+        let attributes: [CFString: Any] = [kCTFontVariationAttribute: design, kCTFontCascadeListAttribute: [own.fontDescriptor]]
         return CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithAttributes(latin, attributes as CFDictionary), size, nil)
     }
-
-    /// Small, Chinese this heavy closes up: the Mac's own is clearer.
-    private func isBig(_ size: CGFloat, _ weight: CGFloat) -> Bool { weight >= 800 && size >= 18 }
 
     private static func axis(_ name: String) -> Int { name.utf8.reduce(0) { $0 << 8 | Int($1) } }
 
@@ -95,16 +77,6 @@ final class GiftFaces {
     func size(_ words: String, _ weight: CGFloat, fitting width: CGFloat, upTo most: CGFloat) -> CGFloat {
         let needed = (words as NSString).size(withAttributes: [.font: font(most, weight)]).width
         return needed > width ? most * width / needed : most
-    }
-
-    /// One line at that size whatever's in it: its letters narrower when
-    /// there's more, as far as they go.
-    func narrowed(_ words: String, _ size: CGFloat, _ weight: CGFloat, fitting room: CGFloat) -> NSFont {
-        func length(_ width: CGFloat) -> CGFloat { (words as NSString).size(withAttributes: [.font: font(size, weight, width: width)]).width }
-        let normal = length(100)
-        guard normal > room else { return font(size, weight) }
-        let narrow = length(62), share = (room - narrow) / max(normal - narrow, 0.01)
-        return font(size, weight, width: 62 + (38 * min(max(share, 0), 1)).rounded(.down))
     }
 
     /// The same for words that take as many lines as there's room for, with
@@ -130,27 +102,32 @@ extension Font {
     @MainActor static func gift(_ size: CGFloat, _ weight: CGFloat = 600) -> Font { Font(GiftFaces.shared.font(size, weight)) }
 }
 
-/// A record pressed for a friend, as it looks: what was written on it, and
-/// how many songs it has.
+/// A record pressed for a friend, as it looks: what was written on it, how
+/// many songs it has, and which shade its card is.
 struct GiftFace: Equatable, Sendable {
     var card: GiftCard
     var songs: Int
+    var shade = 0
 
-    /// The big words: what it's called. One with no name says who it's from.
+    /// What it's called. One with no name says who it's from.
     var title: String { card.shelfTitle }
     var count: String { songs == 1 ? "1 song" : "\(songs) songs" }
-    /// Along the top of its sleeve.
-    var names: String {
-        switch (card.from.isEmpty, card.to.isEmpty) {
-        case (false, false): "\(card.from) for \(card.to)"
-        case (false, true): "From \(card.from)"
-        case (true, false): "For \(card.to)"
-        case (true, true): "For you"
-        }
+    var words: Handwriting.Words { .init(title: title, to: card.to, from: card.from, note: card.note) }
+
+    /// What VoiceOver reads of it, in the order it's written.
+    var spoken: String {
+        let to = card.to.isEmpty ? "" : "for \(card.to)", from = card.from.isEmpty ? "" : "from \(card.from)"
+        return [title, to, card.note, from, count].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+extension GiftFace {
+    init(card: GiftCard, songs: [String]) {
+        self.init(card: card, songs: songs.count, shade: Handwriting.shade(songs.first ?? ""))
     }
 }
 
 extension ShelfRecord {
     /// A friend's record as it looks; nil for any other.
-    var face: GiftFace? { gift.map { GiftFace(card: $0, songs: songs.count) } }
+    var face: GiftFace? { gift.map { GiftFace(card: $0, songs: songs.map { $0.videoId ?? "" }) } }
 }
