@@ -1,12 +1,13 @@
 import SwiftUI
 
-// The cardboard mailer a record comes in, in the pieces it opens into: the
-// front, the flap above the tear strip, the strip and its red tab, and the
-// back. All are drawn once, into pictures (`MailerView`).
+// The parcel a record comes in, orange like its sleeve, whoever it's for
+// written right across it, in the pieces it opens into: the front, the flap
+// above the tear strip, the strip and its red tab, and the back. All are
+// drawn once, into pictures (`MailerView`).
 
 struct MailerCard: View {
     enum Piece {
-        /// Everything under the strip, with the address, stamp and postmark.
+        /// Everything under the strip, with who it's for and from.
         case front
         /// What's above the strip: it comes away.
         case flap
@@ -27,79 +28,59 @@ struct MailerCard: View {
 
     var body: some View {
         let side = Self.side
+        let paper = RoundedRectangle(cornerRadius: 4)
         Group {
             switch piece {
             case .back:
-                Cardboard(inside: true)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                // White inside, darker up under the edge it opens at.
+                Color.white
+                    .overlay {
+                        LinearGradient(stops: [.init(color: .black.opacity(0.2), location: 0.07), .init(color: .black.opacity(0.03), location: 0.13),
+                                               .init(color: .clear, location: 0.2)], startPoint: .top, endPoint: .bottom)
+                    }
+                    .clipShape(paper)
             case .strip:
-                Cardboard(tone: 0.82)
+                GiftInk.orange
+                    .overlay(Color.black.opacity(0.07))
                     .overlay(alignment: .top) { perforation.offset(y: Self.strip.top) }
                     .overlay(alignment: .top) { perforation.offset(y: Self.strip.top + Self.strip.height - 2) }
                     .mask(alignment: .top) {
                         Rectangle().frame(height: Self.strip.height + 6).offset(y: Self.strip.top - 3)
                     }
             case .flap:
-                whole.clipShape(TornEdge(at: Self.strip.top + 3, keepsTop: true))
+                GiftInk.orange.clipShape(paper).clipShape(TornEdge(at: Self.strip.top + 3, keepsTop: true))
             case .front:
-                whole
+                GiftInk.orange
                     .overlay(alignment: .topLeading) { printed }
+                    .clipShape(paper)
                     .clipShape(TornEdge(at: Self.strip.top + Self.strip.height - 3, keepsTop: false))
             }
         }
         .frame(width: side, height: side)
     }
 
-    private var whole: some View {
-        Cardboard()
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.13), lineWidth: 1.5))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-    }
-
     private var perforation: some View {
-        Line().stroke(Color(red: 0.486, green: 0.325, blue: 0.153), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+        Line().stroke(GiftInk.black, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
             .frame(height: 2)
     }
 
     private var printed: some View {
-        ZStack(alignment: .topLeading) {
-            RubberStamp(text: "DO NOT\nBEND", size: 19)
-                .rotationEffect(.degrees(-7))
-                .offset(x: 44, y: 118)
-            PostageStamp(width: 104)
-                .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
-                .offset(x: Self.side - 34 - 104, y: 104)
-            Postmark()
-                .stroke(Color(red: 0.165, green: 0.102, blue: 0.063).opacity(0.62),
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .frame(width: 190, height: 90)
-                .offset(x: Self.side - 96 - 190, y: 120)
-            address
-                .rotationEffect(.degrees(-1.5))
-                .offset(x: 44, y: 268)
-        }
-        .frame(width: Self.side, height: Self.side, alignment: .topLeading)
-    }
-
-    private var address: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(card.to.isEmpty ? "You" : card.to)
-                .font(Handwriting.font(38))
-                .minimumScaleFactor(0.5)
-            if !card.from.isEmpty {
-                Text("from " + card.from)
-                    .font(Handwriting.font(23))
-                    .minimumScaleFactor(0.6)
-                    .opacity(0.86)
+        let side = Self.side, inset: CGFloat = 16
+        let from = card.from.isEmpty ? "" : "from " + card.from
+        return ZStack(alignment: .topLeading) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(from).font(.gift(GiftFaces.shared.size(from, 800, fitting: 290, upTo: 24), 800))
+                Spacer()
+                Text("Do not bend").font(.gift(24, 800))
             }
+            .lineLimit(1)
+            .frame(width: side - inset * 2)
+            .offset(x: inset, y: 90)
+            BigWordsView(card.to.isEmpty ? "You" : card.to, width: side - inset * 2, height: side - 130, most: 2, crop: 0.03, breaks: false)
+                .offset(x: inset, y: 130)
         }
-        .lineLimit(1)
-        .foregroundStyle(Handwriting.ink)
-        .padding(.horizontal, 24)
-        .padding(.top, 20)
-        .frame(width: 300, height: 160, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 4).fill(Color(red: 0.984, green: 0.973, blue: 0.937))
-            .shadow(color: .black.opacity(0.27), radius: 2.5, y: 2))
+        .foregroundStyle(GiftInk.black)
+        .frame(width: side, height: side, alignment: .topLeading)
     }
 
     /// "‹ Pull", the way it goes.
@@ -107,15 +88,12 @@ struct MailerCard: View {
         var body: some View {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left").font(.system(size: 11, weight: .heavy))
-                Text("Pull").font(.system(size: 15, weight: .bold))
+                Text("Pull").font(.gift(15, 800))
             }
-                .foregroundStyle(.white)
-                .frame(width: MailerCard.tabSize.width, height: MailerCard.tabSize.height)
-                .background(RoundedRectangle(cornerRadius: 5)
-                    .fill(LinearGradient(colors: [Color(red: 0.83, green: 0.29, blue: 0.21), Color(red: 0.745, green: 0.22, blue: 0.16)],
-                                         startPoint: .top, endPoint: .bottom)))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.14), lineWidth: 1))
-                .shadow(color: .black.opacity(0.4), radius: 5, y: 4)
+            .foregroundStyle(.white)
+            .frame(width: MailerCard.tabSize.width, height: MailerCard.tabSize.height)
+            .background(RoundedRectangle(cornerRadius: 3).fill(GiftInk.red))
+            .shadow(color: .black.opacity(0.35), radius: 5, y: 4)
         }
     }
 }
@@ -141,25 +119,18 @@ struct SealedMailer: View {
 }
 
 /// The strip's other side, as it's seen once it's torn off and doubles back
-/// over itself behind the tab: plain card, turning away from the light where
+/// over itself behind the tab: pale, turning away from the light where
 /// it folds (at its right), its edges ragged.
 struct LooseStrip: View {
     static let size = CGSize(width: 110, height: 36)
 
     var body: some View {
-        LinearGradient(stops: [.init(color: Color(red: 0.70, green: 0.545, blue: 0.36), location: 0),
-                               .init(color: Color(red: 0.80, green: 0.65, blue: 0.455), location: 0.35),
-                               .init(color: Color(red: 0.90, green: 0.765, blue: 0.575), location: 0.74),
-                               .init(color: Color(red: 0.72, green: 0.555, blue: 0.365), location: 0.91),
-                               .init(color: Color(red: 0.40, green: 0.275, blue: 0.15), location: 1)],
+        LinearGradient(stops: [.init(color: Color(red: 0.93, green: 0.75, blue: 0.6), location: 0),
+                               .init(color: Color(red: 1, green: 0.835, blue: 0.69), location: 0.35),
+                               .init(color: Color(red: 1, green: 0.88, blue: 0.77), location: 0.74),
+                               .init(color: Color(red: 0.9, green: 0.68, blue: 0.5), location: 0.91),
+                               .init(color: Color(red: 0.66, green: 0.4, blue: 0.2), location: 1)],
                        startPoint: .leading, endPoint: .trailing)
-            .overlay {
-                Canvas { context, size in
-                    var flutes = Path()
-                    for x in stride(from: 3, to: size.width, by: 5) { flutes.addRect(CGRect(x: x, y: 0, width: 1, height: size.height)) }
-                    context.fill(flutes, with: .color(.black.opacity(0.05)))
-                }
-            }
             .clipShape(Ragged())
             .frame(width: Self.size.width, height: Self.size.height)
     }
@@ -198,31 +169,6 @@ private struct Line: Shape {
     }
 }
 
-/// Corrugated card: its flutes just showing through.
-private struct Cardboard: View {
-    var tone = 1.0
-    var inside = false
-
-    var body: some View {
-        ZStack {
-            LinearGradient(stops: [.init(color: Color(red: 0.79, green: 0.62, blue: 0.416), location: 0),
-                                   .init(color: Color(red: 0.725, green: 0.545, blue: 0.337), location: 0.6),
-                                   .init(color: Color(red: 0.678, green: 0.498, blue: 0.294), location: 1)],
-                           startPoint: UnitPoint(x: 0.07, y: 0.25), endPoint: UnitPoint(x: 0.93, y: 0.75))
-            Canvas { context, size in
-                var flutes = Path()
-                for x in stride(from: 6, to: size.width, by: 7) { flutes.addRect(CGRect(x: x, y: 0, width: 1, height: size.height)) }
-                context.fill(flutes, with: .color(.black.opacity(0.045)))
-            }
-            if inside {
-                Color.black.opacity(0.42)
-                LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.25))
-            }
-            Color.black.opacity((1 - tone) * 0.9)
-        }
-    }
-}
-
 /// What's left along the strip once it's torn out: a little uneven, the same
 /// every time.
 private struct TornEdge: Shape {
@@ -250,7 +196,7 @@ private struct TornEdge: Shape {
 
 /// A 33⅓ stamp: a little record on red, its edge perforated.
 struct PostageStamp: View {
-    /// 104 on the mailer; tiny on the shelf's "Send to a Friend".
+    /// (Tiny, on the shelf's "Send to a Friend".)
     let width: CGFloat
 
     var body: some View {
@@ -297,55 +243,39 @@ struct PostageStamp: View {
     }
 }
 
-/// Cancelled: two rings and three wavy lines.
-private struct Postmark: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            for r in [36.0, 25] { path.addEllipse(in: CGRect(x: 44 - r, y: 44 - r, width: r * 2, height: r * 2)) }
-            for (x, y) in [(84.0, 22.0), (86, 44), (84, 66)] {
-                path.move(to: CGPoint(x: x, y: y))
-                for i in 0..<4 {
-                    let from = x + Double(i) * 26
-                    path.addQuadCurve(to: CGPoint(x: from + 26, y: y), control: CGPoint(x: from + 13, y: y + (i % 2 == 0 ? -10 : 10)))
-                }
-            }
-        }
-    }
-}
-
-/// The note in with the record, by hand on a piece of paper.
+/// The note in with the record: a white card, whoever sent it along the foot.
 struct GiftNotePaper: View {
     let card: GiftCard
 
-    static let size = CGSize(width: 350, height: 270)
+    static let size = CGSize(width: 350, height: 306)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !card.note.isEmpty {
-                Text(card.note)
-                    .font(Handwriting.font(27))
-                    .lineSpacing(3)
-                    .minimumScaleFactor(0.45)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let words = card.note.isEmpty ? "For " + (card.to.isEmpty ? "you" : card.to) : card.note
+        let box = CGSize(width: 306, height: card.from.isEmpty ? 262 : 178)
+        let size = GiftFaces.shared.size(words, 600, fitting: box, upTo: 24, least: 10, spacing: 0.13)
+        ZStack(alignment: .topLeading) {
+            Color.white
+            if card.note.isEmpty, card.from.isEmpty {
+                // Nothing else to say: that, as big as it goes.
+                BigWordsView(words, width: Self.size.width - 28, height: Self.size.height - 20, most: 2, breaks: false)
+                    .offset(x: 14, y: 20)
             } else {
-                Text("For " + (card.to.isEmpty ? "you" : card.to))
-                    .font(Handwriting.font(27))
+                Text(words)
+                    .font(.gift(size, 600))
+                    .lineSpacing(size * 0.13)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: box.width, height: box.height, alignment: .topLeading)
+                    .offset(x: 22, y: 20)
             }
             if !card.from.isEmpty {
-                Text(card.from)
-                    .font(Handwriting.font(27))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .layoutPriority(1)
+                BigWordsView(card.from, width: Self.size.width - 28, height: 92, most: 1, crop: 0.06, breaks: false)
+                    .offset(x: 14, y: Self.size.height - 92)
             }
         }
-        .foregroundStyle(Handwriting.ink)
-        .padding(EdgeInsets(top: 34, leading: 34, bottom: 24, trailing: 34))
+        .foregroundStyle(GiftInk.black)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 2)
-            .fill(LinearGradient(colors: [Color(red: 1, green: 0.992, blue: 0.957), Color(red: 0.965, green: 0.937, blue: 0.859)],
-                                 startPoint: UnitPoint(x: 0.4, y: 0), endPoint: UnitPoint(x: 0.6, y: 1)))
-            .shadow(color: .black.opacity(0.5), radius: 15, y: 12))
+        .clipped()
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.5), radius: 15, y: 14)
     }
 }

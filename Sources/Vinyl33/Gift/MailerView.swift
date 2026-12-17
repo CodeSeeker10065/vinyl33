@@ -64,7 +64,7 @@ final class MailerView: NSView {
     // The pictures.
     private let back = CALayer(), front = CALayer(), flap = CALayer(), strip = CALayer(), tab = CALayer()
     private let loose = CALayer(), shade = CALayer()
-    private let inside = CALayer(), disc = CALayer(), cover = CALayer(), note = CALayer()
+    private let disc = CALayer(), cover = CALayer(), note = CALayer()
     /// What's left of the strip: it comes off from the right.
     private let stripLeft = CALayer()
     /// What's in the hand: the tab, the strip that's come off with it, and
@@ -85,10 +85,12 @@ final class MailerView: NSView {
         static let design = CGSize(width: 1280, height: 720)
         static let mailer = CGPoint(x: 640, y: 344)
         static let sleeve: CGFloat = 410, disc: CGFloat = 392
+        /// Down in the parcel: the opening shows its white inside.
+        static let sleeveIn = CGPoint(x: 640, y: 384)
         static let sleeveOut = (at: CGPoint(x: 325, y: 345), tilt: -2.0)
         static let discOut = (x: CGFloat(196), turn: 24.0)
         static let noteIn = (at: CGPoint(x: 741, y: 276), tilt: -6.0)
-        static let noteOut = (at: CGPoint(x: 1001, y: 236), tilt: 2.0)
+        static let noteOut = (at: CGPoint(x: 1001, y: 245), tilt: 2.0)
         /// Let go past this much of the way, it's torn right off.
         static let enough: CGFloat = 1 / 3
         /// The middle of the strip's left end: the last of it to come off.
@@ -121,7 +123,7 @@ final class MailerView: NSView {
         for layer in [dim, stage] { root.addSublayer(layer) }
         for layer in [behind, sleeve, note, before] { stage.addSublayer(layer) }
         behind.addSublayer(back)
-        for layer in [inside, disc, cover] { sleeve.addSublayer(layer) }
+        for layer in [disc, cover] { sleeve.addSublayer(layer) }
         for layer in [front, flap, strip, inHand] { before.addSublayer(layer) }
         for layer in [shade, loose, tab] { inHand.addSublayer(layer) }
         stripLeft.backgroundColor = .black
@@ -129,7 +131,8 @@ final class MailerView: NSView {
         loose.anchorPoint = CGPoint(x: 1, y: 0.5) // its fold
         flap.anchorPoint = CGPoint(x: 0, y: (MailerCard.strip.top + MailerCard.strip.height / 2) / MailerCard.side)
         for layer in [flap, inHand] { layer.position = Place.stripEnd }
-        for layer in [behind, before, sleeve] { layer.position = Place.mailer }
+        for layer in [behind, before] { layer.position = Place.mailer }
+        sleeve.position = Place.sleeveIn
         (dim.opacity, sleeve.opacity, note.opacity) = (0, 0, 0)
         arrival.onPull = { [weak self] in self?.open() }
         arrival.onLeave = { [weak self] in self?.leave() }
@@ -197,7 +200,8 @@ final class MailerView: NSView {
     /// Every piece into a picture, sharp at this window's size.
     private func draw() {
         let sharp = scale * (window?.backingScaleFactor ?? 2)
-        guard let card = arrival.gift?.card, abs(sharp - drawnAt) > 0.01 else { return }
+        guard let gift = arrival.gift, abs(sharp - drawnAt) > 0.01 else { return }
+        let card = gift.card, face = GiftFace(card: card, songs: gift.songs.count)
         drawnAt = sharp
         Self.quietly {
             picture(MailerCard(piece: .back, card: card).shadow(color: .black.opacity(0.7), radius: 25, y: 24), in: back, room: 90)
@@ -207,10 +211,9 @@ final class MailerView: NSView {
             picture(MailerCard.Tab(), in: tab, room: 16)
             picture(LooseStrip(), in: loose)
             picture(Capsule().fill(.black.opacity(0.5)).frame(width: LooseStrip.size.width, height: 26).blur(radius: 7), in: shade, room: 22)
-            picture(WhiteSleeveInside(size: Place.sleeve).shadow(color: .black.opacity(0.62), radius: 16, y: 17), in: inside, room: 60)
-            picture(RecordDiscFace(title: "", artist: "", diameter: Place.disc, written: card)
+            picture(RecordDiscFace(title: "", artist: "", diameter: Place.disc, written: face)
                 .shadow(color: .black.opacity(0.4), radius: 8, x: 3, y: 5), in: disc, room: 30)
-            picture(WhiteSleeve(card: card, size: Place.sleeve, inside: false), in: cover)
+            picture(GiftSleeve(face: face, size: Place.sleeve).shadow(color: .black.opacity(0.6), radius: 15, y: 14), in: cover, room: 60)
             picture(GiftNotePaper(card: card), in: note, room: 50)
             stripLeft.bounds = strip.bounds
             placeStrip()

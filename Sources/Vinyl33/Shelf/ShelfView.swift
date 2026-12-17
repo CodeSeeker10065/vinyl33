@@ -44,7 +44,7 @@ struct ShelfView: View {
                 if !store.shown.isEmpty {
                     spines(cabinet)
                 } else {
-                    emptyMessage
+                    emptyMessage(cabinet.spineHeight)
                         .frame(width: min(cabinet.interior.width - 80, 460))
                         .position(x: cabinet.interior.midX,
                                   y: cabinet.spineBase - cabinet.spineHeight / 2)
@@ -399,7 +399,7 @@ struct ShelfView: View {
             }
             if !gift.note.isEmpty {
                 Text(gift.note)
-                    .font(Handwriting.font(15))
+                    .font(.gift(13.5, 500))
                     .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(4)
                     .minimumScaleFactor(0.8)
@@ -600,19 +600,22 @@ struct ShelfView: View {
     }
 
     @ViewBuilder
-    private var emptyMessage: some View {
+    private func emptyMessage(_ height: CGFloat) -> some View {
         switch store.source {
         case .library: libraryEmptyMessage
-        case .friends: friendsEmptyMessage
+        case .friends: friendsEmptyMessage(height)
         case .mine: mineEmptyMessage
         }
     }
 
-    private var friendsEmptyMessage: some View {
-        VStack(spacing: 10) {
-            Text("Nothing in the post yet.")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.7))
+    private func friendsEmptyMessage(_ height: CGFloat) -> some View {
+        let words = min(height * 0.48, 168)
+        return VStack(spacing: 10) {
+            BigWordsView("Nothing in the post yet", width: words / 0.56, height: words, crop: 0, color: GiftInk.orange)
+                .accessibilityHidden(false)
+                .accessibilityElement()
+                .accessibilityLabel("Nothing in the post yet.")
+                .padding(.bottom, 10)
             Text("When a friend sends you a record, it's kept here by itself, with their note. To send one, pull a record off your shelf and press Send to a Friend.")
                 .font(.system(size: 13.5))
                 .foregroundStyle(.white.opacity(0.42))
@@ -1065,7 +1068,9 @@ private struct SpineView: View {
         let ink = mixtape || color.isLight ? Color(white: 0.07).opacity(0.85) : Color.white.opacity(0.9)
         let fontSize = min(width * 0.5, 14)
         return ZStack {
-            if mixtape {
+            if record.gift != nil {
+                GiftInk.orange
+            } else if mixtape {
                 Color(white: 0.88)
                 HStack(spacing: 0) {
                     Color(nsColor: color.nsColor).frame(width: 3)
@@ -1106,14 +1111,15 @@ private struct SpineView: View {
 
     /// Reads top to bottom, as spines do.
     private func lettering(ink: Color, fontSize: CGFloat, width: CGFloat, height: CGFloat) -> some View {
-        HStack(spacing: fontSize * 0.8) {
+        // Short spines leave the artist a little more room.
+        let room = height * (height < 280 ? 0.5 : 0.58)
+        return HStack(spacing: fontSize * 0.8) {
             Text(record.title)
-                .font(record.gift != nil ? Handwriting.font(fontSize * 1.1) : record.kind == .mixtape
+                .font(record.gift != nil ? Font(GiftFaces.shared.narrowed(record.title, fontSize * 1.08, 900, fitting: room - 1)) : record.kind == .mixtape
                       ? .system(size: fontSize, weight: .semibold).italic()
                       : .system(size: fontSize, weight: .bold))
                 .lineLimit(1)
-                // Short spines leave the artist a little more room.
-                .frame(maxWidth: height * (height < 280 ? 0.5 : 0.58), alignment: .leading)
+                .frame(maxWidth: room, alignment: .leading)
                 .layoutPriority(1)
             if !spineByline.isEmpty {
                 // In full, cut short with room to read, or not at all (the
@@ -1133,7 +1139,7 @@ private struct SpineView: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(record.gift == nil ? ink : Handwriting.ink)
+        .foregroundStyle(record.gift == nil ? ink : GiftInk.black)
         .padding(.horizontal, 12)
         .frame(width: height, height: width)
         .rotationEffect(.degrees(90))
@@ -1143,7 +1149,7 @@ private struct SpineView: View {
     /// The small print down the spine: the artist; a mixtape says so.
     private var spineByline: String {
         if let from = record.sender { return "FROM " + from.uppercased() }
-        if record.kind == .mixtape { return (record.gift == nil ? "MIXTAPE" : "WHITE LABEL") + " · \(record.songs.count)" }
+        if record.kind == .mixtape { return (record.gift == nil ? "MIXTAPE" : "FROM A FRIEND") + " · \(record.songs.count)" }
         return record.artist.uppercased()
     }
 
@@ -1241,10 +1247,9 @@ private struct PulledRecord: View {
     var body: some View {
         let item = record.record
         return ZStack {
-            if record.gift != nil { WhiteSleeveInside(size: size) }
             Group {
-                if let gift = record.gift {
-                    RecordDiscFace(title: "", artist: "", diameter: size * 0.96, written: gift)
+                if let face = record.face {
+                    RecordDiscFace(title: "", artist: "", diameter: size * 0.96, written: face)
                 } else {
                     VinylDisc(item: item, diameter: size * 0.96)
                 }
@@ -1260,8 +1265,8 @@ private struct PulledRecord: View {
 
     @ViewBuilder
     private func front(_ item: QueueItem) -> some View {
-        if let gift = record.gift {
-            WhiteSleeve(card: gift, size: size, inside: false)
+        if let face = record.face {
+            GiftSleeve(face: face, size: size)
         } else {
             SleeveFront(item: item, size: size)
         }
@@ -1378,8 +1383,8 @@ private struct TippedSleeve: View {
 
     var body: some View {
         Group {
-            if let gift = record.gift {
-                WhiteSleeve(card: gift, size: side)
+            if let face = record.face {
+                GiftSleeve(face: face, size: side)
             } else {
                 SleeveFront(item: record.record, size: side)
             }

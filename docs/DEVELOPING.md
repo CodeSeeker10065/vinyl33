@@ -38,7 +38,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 # the welcome tour, offscreen (every stop, three window sizes): VINYL33_TOUR_RENDER=<folder> swift test --filter TourRender
 #   what it costs: VINYL33_TOUR_COST=1 swift test --filter TourCost
 #   to have it come by itself again: defaults write com.tohjingwei.vinyl33 welcomeTour due, then open the app and play a song
-# a record going to a friend, offscreen (the keep button's menu, pressing it, the mailer, the opening frame by frame, playing, on the shelf, From friends):
+# a record going to a friend, offscreen (the keep button's menu, pressing it, the parcel, the opening frame by frame, the hardest titles, playing, on the shelf, From friends):
 #   VINYL33_GIFT_RENDER=<folder> swift test --no-parallel --filter GiftRender
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
 # everything that shows lyrics, with timed and with plain ones, and the swap between them, offscreen: VINYL33_LYRICS_RENDER=<folder> swift test --filter LyricsRender
@@ -65,7 +65,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   Actions (`.github/workflows/ci.yml`: `swift build` + `swift test`, and the web page's tests with Node).
   If a test hangs, the log's last line names it and the next step prints what it was doing.
 - Never ask for a font with `NSFont(name:)` to see whether it's there: macOS offers to download one of its own that isn't there, and
-  the app stands still until that's answered. `Handwriting.installed` looks in the list of installed ones.
+  the app stands still until that's answered. The fonts of a friend's record are read from the app's own files (`Gift/GiftFaces.swift`).
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
 - `Player/LyricsFinder.swift` decides which lyrics show and when (YouTube Music's tab and LRCLIB are
@@ -90,7 +90,17 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   again, and this way it never has them in its hands. Ones kept in `shelf.json` by earlier builds move
   over when the shelf is loaded, and leave it only once they're saved.
 - Tests never use the real shelf: `ShelfStore.shared` is in memory in a test run.
-- How the mailer's strip tears is one function of how far it's torn, `StripPose` in
+- The big words on a friend's record are laid out by `Gift/BigWords.swift` in the app and
+  `site/gift/title.js` on the web page: the same rules, so a record looks the same in both. Change
+  both together. They're tested with the same titles and what comes out,
+  `Tests/Vinyl33Tests/Fixtures/big_words.json`; after a change that's meant, write it again with
+  `WRITE_BIG_WORDS=1 node --test Tests/site/big-words.test.mjs`, then `swift test --filter BigWords`
+  says whether the app agrees.
+- Their fonts, Archivo and Noto Sans SC Black, are in `Resources/Fonts` (the app) and
+  `site/gift/fonts` (the page, in parts: one with Chinese in it loads only the parts it needs), each
+  with its licence (SIL OFL 1.1). `scripts/gift-fonts.py` made them from the originals: where those
+  are is at its top. They're renamed ("V33 …") so a font someone has installed is never taken for them.
+- How the parcel's strip tears is one function of how far it's torn, `StripPose` in
   `Gift/MailerView.swift`: a drag and a click both go through it.
 - An incoming link is never trusted: its size is capped before and after unpacking, video IDs must
   be exactly YouTube's shape, and text is trimmed and only ever shown as text.
@@ -108,7 +118,8 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   `http://localhost:8000/gift/#<data>`. `.github/workflows/pages.yml` puts it on GitHub Pages from
   `main`, once Pages is turned on (Settings → Pages → Source: **GitHub Actions**); until then it
   does nothing, and the links the app makes have no page to open.
-- `site/gift/preview.jpg`, the picture chat apps show, is `scripts/gift-preview.html` at 1200 × 630.
+- `site/gift/preview.jpg`, the picture chat apps show, is `scripts/gift-preview.html` at 1200 × 630
+  (from a web server at the repository's root).
 
 ## Credits
 

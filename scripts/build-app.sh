@@ -23,6 +23,7 @@ if [[ -f Resources/AppIcon.icns ]]; then
     cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 fi
 cp -R Resources/WhatsNew "$APP/Contents/Resources/WhatsNew" # the What's New crate's notes and pictures
+cp -R Resources/Fonts "$APP/Contents/Resources/Fonts" # what a friend's record is printed with, and their licences
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 codesign --force --sign - --identifier com.tohjingwei.vinyl33 "$APP"

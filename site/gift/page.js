@@ -1,6 +1,7 @@
 // Puts the record from the link on the page. Its words only ever go in as
 // text, and its video IDs (checked by link.js) only into addresses.
 import { read } from './link.js';
+import { draw, fit, fonts } from './sleeve.js';
 import { song, ways } from './ways.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,22 +25,40 @@ async function show() {
   if (payload !== location.hash.slice(1)) return; // (another was opened meanwhile)
 
   const from = gift.from || (gift.to ? 'someone' : 'Someone');
-  const title = `${gift.to ? gift.to + ', ' : ''}${from} pressed you a record`;
-  document.title = title;
-  $('title').textContent = title;
+  const pressed = `${from} pressed you a record`, count = gift.songs.length === 1 ? '1 song' : `${gift.songs.length} songs`;
+  // (As the app names one that has no name.)
+  const label = gift.label || (gift.from ? `A record from ${gift.from}` : 'A record for you');
+  document.title = (gift.to ? gift.to + ', ' : '') + pressed;
+  $('name').textContent = gift.to;
+  $('title').textContent = pressed;
+  $('title').classList.toggle('alone', !gift.to);
   $('note').textContent = gift.note;
   $('note').hidden = !gift.note;
-  $('label').textContent = gift.label;
-  $('label').classList.toggle('long', [...gift.label].length > 22);
-  $('for').textContent = gift.to && 'for ' + gift.to;
-  $('stamp').textContent = `Pressed for ${gift.to || 'you'} · 1 of 1`;
-  $('stamp').classList.toggle('long', [...gift.to].length > 9);
+  $('names').textContent = gift.from && gift.to ? `${gift.from} for ${gift.to}` : gift.from ? `From ${gift.from}` : `For ${gift.to || 'you'}`;
+  $('names').classList.toggle('long', $('names').textContent.length > 24);
+  $('count').textContent = count;
+  $('sleeve').ariaLabel = `${label}, ${count}`;
   $('listen').href = song(gift.songs[0].id);
   $('about').textContent = offer.about;
   $('open').href = 'vinyl33://gift#' + payload; // (read: nothing but letters, digits, - _ and .)
   $('songs').replaceChildren(...gift.songs.map(row));
+  $('big').replaceChildren();
   $('lost').hidden = true;
   $('gift').hidden = false;
+  write(label + gift.to, () => {
+    draw($('big'), label, 0.915);
+    if (gift.to) fit($('name'), gift.to);
+  });
+}
+
+/// Draws once the fonts are in. When they're slow to come it's drawn without
+/// them meanwhile, and again when they're there.
+let turn = 0;
+async function write(text, put) {
+  const mine = ++turn, slow = setTimeout(() => { if (mine === turn) put(); }, 1500);
+  await fonts(text).catch(() => {});
+  clearTimeout(slow);
+  if (mine === turn) put();
 }
 
 function row({ id, title, artist }) {
@@ -75,6 +94,10 @@ function lost(title, words) {
   $('lost-words').textContent = words;
   $('gift').hidden = true;
   $('lost').hidden = false;
+  write(title, () => {
+    draw($('lost-big'), title, 0.56, { crop: 0 });
+    $('lost-title').classList.toggle('said', true);
+  });
 }
 
 $('open').hidden = !offer.open;

@@ -14,9 +14,9 @@ final class PlayerState {
     var videoId: String?
     var artworkURL: URL?
     var artwork: NSImage?
-    /// The mixtape playing was pressed by a friend: its white label is on
+    /// The mixtape playing was pressed by a friend: its own label is on
     /// the record for all of its songs.
-    var written: GiftCard?
+    var written: GiftFace?
     var isPlaying = false
     /// When playback last stopped (paused, ended, nothing loaded); nil
     /// while playing. The album wall waits on it.

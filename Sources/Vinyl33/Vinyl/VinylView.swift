@@ -530,8 +530,8 @@ struct BackgroundView: View {
 private struct AlbumSleeve: View {
     let artwork: NSImage?
     let size: CGFloat
-    /// The record was pressed by a friend: its plain white sleeve.
-    var written: GiftCard?
+    /// The record was pressed by a friend: its own sleeve.
+    var written: GiftFace?
     /// Liked: a heart in silver paint pen low on the cover's right; with
     /// the pointer on the sleeve, a sketch of it to click.
     var like: PlayerState.LikeStatus = .unavailable
@@ -543,7 +543,7 @@ private struct AlbumSleeve: View {
         let _ = CratePerf.shared.countSleeve()
         Group {
             if let written {
-                WhiteSleeve(card: written, size: size).equatable()
+                GiftSleeve(face: written, size: size).equatable()
             } else if let artwork {
                 Image(nsImage: artwork)
                     .resizable()

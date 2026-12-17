@@ -1,25 +1,27 @@
 <!DOCTYPE html>
 <!-- The picture chat apps show for a friend's record, site/gift/preview.jpg: this page at 1200 × 630,
-     saved as a JPEG. The same for everyone (who it's for is never sent to the web host). -->
+     saved as a JPEG (from a web server at the repository's root: `python3 -m http.server`, then
+     /scripts/gift-preview.html). The same for everyone: who it's for is never sent to the web host. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>gift/preview.jpg</title>
 <link rel="stylesheet" href="../site/gift/gift.css">
 <style>
-  :root { --sleeve: 440px !important; }
-  body { width: 1200px; height: 630px; min-height: 0; overflow: hidden; position: relative; }
-  .record { position: absolute; left: 70px; top: 95px; margin: 0; rotate: -2deg; }
-  .disc, .sheen { animation: none; }
-  .name { font-size: 27px; }
-  h1 { position: absolute; left: 762px; top: 158px; width: 400px; font-size: 64px; line-height: 1.03; text-wrap: wrap; }
-  p { position: absolute; left: 764px; top: 450px; font: 700 34px/1.2 var(--hand); color: var(--pen); rotate: -2deg; }
+  :root { --sleeve: 630px !important; }
+  body { width: 1200px; height: 630px; min-height: 0; overflow: hidden; display: flex; }
+  .disc { animation: none !important; left: 24% !important; }
+  .side { padding: 78px 0 0 118px; width: 560px; }
+  h1 { font-size: 74px; font-weight: 900; line-height: .94; letter-spacing: -.03em; }
+  .side p { margin-top: 30px; font-size: 33px; font-weight: 600; }
 </style>
 <div class="record">
-  <div class="inside"></div>
-  <div class="disc"><div class="label"><span class="name">Made for you</span><span class="for">one copy</span></div></div>
-  <div class="sheen"></div>
-  <div class="sleeve"><span class="stamp">Pressed for you · 1 of 1</span></div>
+  <div class="disc"></div>
+  <div class="sleeve"><div class="top"><span>For you</span><span>One copy</span><span>33⅓</span></div><div class="big" id="big"></div></div>
 </div>
-<h1>Someone pressed you a record</h1>
-<p>Open it to see who</p>
+<div class="side"><h1>Someone pressed you a record</h1><p>Open it to see who</p></div>
+<script type="module">
+  import { draw, fonts } from '../site/gift/sleeve.js';
+  await fonts('A record for you');
+  draw(document.getElementById('big'), 'A record for you', 0.915);
+</script>
 </html>

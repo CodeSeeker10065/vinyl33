@@ -3,7 +3,7 @@
 //   node --test Tests/site/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { read, Unreadable } from '../../site/gift/link.js';
 import { onAMac, song, ways } from '../../site/gift/ways.js';
 
@@ -25,7 +25,7 @@ for (const { name, payload, why } of bad) {
 }
 
 test('the page only ever puts text in as text', () => {
-  const page = file('site/gift/page.js') + file('site/gift/link.js') + file('site/gift/ways.js');
+  const page = ['page', 'link', 'ways', 'title', 'sleeve'].map((name) => file(`site/gift/${name}.js`)).join('\n');
   for (const way of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'Function(', 'setAttribute', 'srcdoc', 'DOMParser', 'fetch(', 'XMLHttpRequest', 'sendBeacon']) {
     assert.ok(!page.includes(way), way);
   }
@@ -34,10 +34,16 @@ test('the page only ever puts text in as text', () => {
 test('nothing on the page comes from anywhere else', () => {
   const html = file('site/gift/index.html');
   const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)[1];
-  assert.match(policy, /^default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:\/\/i\.ytimg\.com; /);
+  assert.match(policy, /^default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:\/\/i\.ytimg\.com; font-src 'self'; /);
   assert.ok(!/unsafe|\*/.test(policy));
   assert.ok(!/<script(?![^>]* src="page\.js")/.test(html) && !/<style|\sstyle=|\son[a-z]+=/i.test(html));
-  assert.ok(!/@import|url\(/.test(file('site/gift/gift.css')));
+  // The only files the styles name are the fonts beside them.
+  const fonts = readdirSync(new URL('../../site/gift/fonts/', import.meta.url));
+  for (const [css, folder] of [['gift.css', 'fonts/'], ['fonts/chinese.css', '']]) {
+    const style = file('site/gift/' + css), named = [...style.matchAll(/url\(([^)]*)\)/g)].map((match) => match[1]);
+    assert.ok(named.length > 0 && !/@import|https?:/.test(style), css);
+    for (const name of named) assert.ok(name.startsWith(folder) && fonts.includes(name.slice(folder.length)), name);
+  }
 });
 
 // In Safari a new tab takes over the page's own referrer policy. With
@@ -86,24 +92,27 @@ test('only a Mac is asked to open the app', () => {
 
 // The page itself, with just enough of a browser under it.
 let copy = 0;
-async function open(browser) {
+async function open(browser, fontless = false) {
   const element = () => {
     const classes = new Set(), on = {};
     return {
       classes, on, kids: [], classList: { toggle(name, is) { if (is) classes.add(name); else classes.delete(name); } },
-      append(...kids) { this.kids.push(...kids); }, addEventListener(what, then) { on[what] = then; },
-      replaceChildren(...rows) { this.rows = rows; },
+      style: { setProperty(name, value) { this[name] = value; } }, getBoundingClientRect: () => ({ top: 0, bottom: 67, width: 100 }), remove() {},
+      getContext: () => ({ measureText: (text) => ({ width: text.length * 100, actualBoundingBoxLeft: -4, actualBoundingBoxRight: text.length * 100 - 4, actualBoundingBoxAscent: 137, actualBoundingBoxDescent: 0 }) }),
+      append(...kids) { this.kids.push(...kids); for (const kid of kids) kid.onload?.(); }, addEventListener(what, then) { on[what] = then; },
+      replaceChildren(...rows) { this.rows = rows; this.kids = rows; },
     };
   };
-  const parts = new Map(), page = {};
+  const parts = new Map(), page = {}, asked = [], head = element();
   const part = (id) => { if (!parts.has(id)) parts.set(id, element()); return parts.get(id); };
   Object.defineProperty(globalThis, 'navigator', { value: browser, configurable: true });
   Object.assign(globalThis, {
-    document: { getElementById: part, createElement: element }, Image: function () { return element(); }, location: { hash: '' },
+    document: { getElementById: part, createElement: element, head, fonts: fontless ? undefined : { load: async (font) => { asked.push(font); } } }, Image: function () { return element(); }, location: { hash: '' },
     addEventListener: (_, show) => { page.show = show; },
   });
   await import(`../../site/gift/page.js?${++copy}`);
-  return { part, show: async (payload) => { location.hash = '#' + payload; await page.show(); } };
+  const settle = () => new Promise((done) => setTimeout(done, 5));
+  return { part, asked, head, show: async (payload) => { location.hash = '#' + payload; await page.show(); await settle(); } };
 }
 
 test('the page says what was sent', async () => {
@@ -146,4 +155,48 @@ test('YouTube Music is a quiet link, not a button', () => {
   assert.match(html, /<a class="listen" id="listen"[^>]*>Listen on YouTube Music<\/a>/);
   assert.match(html, /<a class="pill dark" id="open" hidden>/);
   assert.equal(html.match(/pill dark/g).length, 1);
+});
+
+test('the sleeve has its name in big lines, and is said once', async () => {
+  const { part, show } = await open(browsers.mac);
+  for (const { payload, gift } of good) {
+    await show(payload);
+    const label = gift.card.label || (gift.card.from ? `A record from ${gift.card.from}` : 'A record for you');
+    const count = gift.songs.length === 1 ? '1 song' : `${gift.songs.length} songs`;
+    const lines = part('big').kids.filter((kid) => kid.className === 'line').map((kid) => kid.textContent);
+    assert.equal(lines.join('').replace(/[\s-]/g, ''), label.toUpperCase().replace(/[\s-]/g, ''));
+    assert.equal(part('sleeve').ariaLabel, `${label}, ${count}`);
+    assert.equal(part('name').textContent, gift.card.to);
+  }
+  assert.match(file('site/gift/index.html'), /id="sleeve" role="img"/);
+});
+
+test('the Chinese font is only asked for when there is Chinese', async () => {
+  const { head, asked } = await open(browsers.mac);
+  await new Promise((done) => setTimeout(done, 5));
+  asked.length = 0;
+  const { fonts } = await import('../../site/gift/sleeve.js?fresh');
+  await fonts('Één liedje für 33⅓ 🎉');
+  assert.deepEqual([head.kids.length, asked], [0, ['900 100px "V33 Archivo"']]);
+  for (const text of ['深夜巴士', 'Mei 的 mix', 'ねこ', '𠮷']) await fonts(text);
+  assert.deepEqual(head.kids.map((link) => link.href), ['fonts/chinese.css']); // once
+  assert.ok(asked.includes('900 100px "V33 Noto"'));
+});
+
+test('without fonts, or any way to measure, the record is still there', async () => {
+  const { part, show } = await open(browsers.mac, true);
+  part('big').append = () => { throw new Error('old browser'); };
+  await show(good[0].payload);
+  assert.equal(part('gift').hidden, false);
+  assert.equal(part('big').textContent, good[0].gift.card.label);
+  assert.ok(part('big').classes.has('plain'));
+});
+
+test('a lost record says so, big and plainly', async () => {
+  const { part, show } = await open(browsers.iphone);
+  await show(bad.find(({ why }) => why === 'newer').payload);
+  assert.equal(part('lost').hidden, false);
+  assert.equal(part('gift').hidden, true);
+  assert.equal(part('lost-title').textContent, 'Pressed by a newer Vinyl 33⅓');
+  assert.ok(part('lost-big').kids.length > 0);
 });

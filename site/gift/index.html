@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Nothing but this folder's own files, and YouTube's cover pictures. The record is in the
      address after the #, which a browser keeps to itself: page.js puts it here as plain text. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com; font-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
 <!-- No <meta name="referrer" content="no-referrer"> here: in Safari a new tab opened from this page
      takes it over, YouTube Music's own calls then say "Origin: null", and to anyone signed in it
      answers "Oops, something went wrong". Each link and picture says no-referrer for itself. -->
 <meta name="robots" content="noindex">
 <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
-<meta name="theme-color" content="#f7f2e8">
+<meta name="theme-color" content="#ff7d26">
 <title>Someone pressed you a record</title>
 <meta name="description" content="One copy. Open it to see who it's from.">
 <meta property="og:type" content="website">
@@ -22,38 +22,39 @@
 <meta property="og:image" content="https://codeseeker10065.github.io/vinyl33/gift/preview.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A handwritten white-label record half out of its plain white sleeve">
+<meta property="og:image:alt" content="An orange record sleeve with A RECORD FOR YOU across it in huge black letters">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="gift.css">
 <script type="module" src="page.js"></script>
 </head>
 <body>
 <main id="gift" hidden>
-  <div class="left">
-    <div class="record" aria-hidden="true">
-      <div class="inside"></div>
-      <div class="disc"><div class="label"><span class="name" id="label"></span><span class="for" id="for"></span></div></div>
-      <div class="sheen"></div>
-      <div class="sleeve"><span class="stamp" id="stamp"></span></div>
-    </div>
-    <div class="app">
-      <p class="buttons"><a class="pill dark" id="open" hidden>Open in Vinyl 33⅓</a>
-      <a class="pill" id="get" target="_blank" rel="noopener noreferrer"></a></p>
-      <p class="about" id="about" role="status"></p>
-      <p><a class="listen" id="listen" target="_blank" rel="noopener noreferrer">Listen on YouTube Music</a></p>
+  <div class="record">
+    <div class="disc" aria-hidden="true"></div>
+    <div class="sleeve" id="sleeve" role="img">
+      <div class="top"><span id="names"></span><span id="count"></span><span>33⅓</span></div>
+      <div class="big" id="big"></div>
     </div>
   </div>
   <div class="right">
     <div class="words">
-      <h1 id="title"></h1>
+      <h1><span class="name"><span id="name"></span></span> <span class="title" id="title"></span></h1>
       <p class="note" id="note" dir="auto"></p>
+    </div>
+    <div class="app">
+      <p><a class="pill dark" id="open" hidden>Open in Vinyl 33⅓</a></p>
+      <p class="others"><a class="pill" id="get" target="_blank" rel="noopener noreferrer"></a>
+      <a class="listen" id="listen" target="_blank" rel="noopener noreferrer">Listen on YouTube Music</a></p>
+      <p class="about" id="about" role="status"></p>
     </div>
     <ol class="songs" id="songs"></ol>
   </div>
 </main>
 <main id="lost" class="lost" hidden>
   <h1 id="lost-title"></h1>
+  <div class="big" id="lost-big" aria-hidden="true"></div>
   <p id="lost-words"></p>
 </main>
 <noscript><main class="lost"><h1>Someone pressed you a record</h1><p>This page needs JavaScript to read the record from its link. Nothing is sent anywhere.</p></main></noscript>
