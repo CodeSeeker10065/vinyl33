@@ -13,6 +13,14 @@ struct ShelfTrack: Codable, Equatable, Sendable {
     /// The music video YTM listed the track by, when `videoId` is the song
     /// found in its place.
     var musicVideoId: String? = nil
+
+    /// Listed by its music video: its song in its place.
+    mutating func swap(for song: String) {
+        guard song != videoId else { return }
+        musicVideoId = videoId
+        videoId = song
+        videoType = "MUSIC_VIDEO_TYPE_ATV"
+    }
 }
 
 /// What's on the shelf: a song, a whole album, or a mixtape (a copy of
@@ -123,7 +131,8 @@ struct ShelfRecord: Codable, Equatable, Identifiable, Sendable {
         return Album(id: collectionId, title: title, artist: artist,
                      meta: ["Album", "\(tracks.count) songs"],
                      tracks: tracks.map { AlbumTrack(title: $0.title, duration: $0.duration,
-                                                     videoId: $0.videoId, videoType: $0.videoType) },
+                                                     videoId: $0.videoId, videoType: $0.videoType,
+                                                     musicVideoId: $0.musicVideoId) },
                      cover: artworkURL, playlistId: playlistId)
     }
 
@@ -293,8 +302,9 @@ final class ShelfStore {
 
     /// An album's tracks with each one YTM lists by its music video
     /// swapped for its song (when search finds it); true if any was.
-    static func songTracks(_ tracks: [ShelfTrack], album: Album,
-                           artist: String) async -> ([ShelfTrack], Bool) {
+    static func songTracks(_ tracks: [ShelfTrack], album: Album, artist: String,
+                           find: @escaping SongFinder = { await AlbumLookup.songVersion(title: $0, artist: $1) })
+        async -> ([ShelfTrack], Bool) {
         var tracks = tracks
         var swapped = false
         await withTaskGroup(of: (Int, String?).self) { group in
@@ -304,19 +314,20 @@ final class ShelfStore {
                 tracks[index].videoType = type
                 guard track.musicVideoId == nil, AlbumLookup.isMusicVideo(type) else { continue }
                 group.addTask {
-                    (index, await AlbumLookup.songVersion(title: track.title, artist: artist))
+                    (index, await find(track.title, artist))
                 }
             }
             for await (index, song) in group {
                 guard let song, song != tracks[index].videoId else { continue }
-                tracks[index].musicVideoId = tracks[index].videoId
-                tracks[index].videoId = song
-                tracks[index].videoType = "MUSIC_VIDEO_TYPE_ATV"
+                tracks[index].swap(for: song)
                 swapped = true
             }
         }
         return (tracks, swapped)
     }
+
+    /// A track's song (title, artist), for one listed by its music video.
+    typealias SongFinder = @Sendable (String, String) async -> String?
 
     private func mark(_ record: ShelfRecord, _ change: (inout ShelfRecord) -> Void) {
         guard persistent, let index = records.firstIndex(where: { $0.id == record.id }) else { return }

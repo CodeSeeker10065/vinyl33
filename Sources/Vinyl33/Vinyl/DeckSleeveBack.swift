@@ -245,9 +245,9 @@ struct DeckSleeveBack: View {
         let fontSize = max(size * (tracks.count > 20 ? 0.022 : tracks.count > 14 ? 0.024 : 0.026), 10)
         let half = (tracks.count + 1) / 2
         let columns = HStack(alignment: .top, spacing: size * 0.05) {
-            side("SIDE A", tracks: Array(tracks.enumerated().prefix(half)),
+            side("SIDE A", of: album, tracks: Array(tracks.enumerated().prefix(half)),
                  current: current, fontSize: fontSize)
-            side("SIDE B", tracks: Array(tracks.enumerated().dropFirst(half)),
+            side("SIDE B", of: album, tracks: Array(tracks.enumerated().dropFirst(half)),
                  current: current, fontSize: fontSize)
         }
         return ViewThatFits(in: .vertical) {
@@ -260,7 +260,7 @@ struct DeckSleeveBack: View {
         }
     }
 
-    private func side(_ name: String, tracks: [(offset: Int, element: AlbumTrack)],
+    private func side(_ name: String, of album: Album, tracks: [(offset: Int, element: AlbumTrack)],
                       current: Int?, fontSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: fontSize * 0.3) {
             Text(name)
@@ -271,7 +271,7 @@ struct DeckSleeveBack: View {
             ForEach(tracks, id: \.offset) { index, track in
                 TrackRow(number: index + 1, track: track, isCurrent: index == current,
                          liked: state.likeStatus == .like, fontSize: fontSize,
-                         onPlay: { _ in commands.playAlbumTrack(track, artist: state.artist) })
+                         onPlay: { _ in commands.playAlbumTrack(index, of: album, artist: state.artist) })
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)

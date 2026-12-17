@@ -46,10 +46,16 @@ running underneath, so the music never stops.
   flips to YouTube Music's search results so you can pick what to play.
 - **Back of the sleeve**: click the deck's sleeve to flip it over and read
   the back cover: the album the song comes from, its tracklist split into
-  side A and side B, the playing song marked. Click a track to play it. The
+  side A and side B, the playing song marked. Click a track to play it. If
+  it's in what's playing already (the album, a playlist, a mixtape), the app
+  jumps to it there: what follows stays as it was, and so do shuffle and
+  repeat. If it isn't (you had put on just the one song), the album plays on
+  from it. The
   album is looked up only when you flip the sleeve, by asking YouTube Music
   (its own web API, anonymously; only the song's ID is sent) which album the
-  song belongs to.
+  song belongs to. (For an album YouTube Music lists by its music videos, the
+  songs themselves are found by its search, as on the shelf: their titles and
+  the artist are sent.)
 - **Up next crate**: the deck's **Up next** button opens YouTube Music's
   queue (autoplay included) as a record bin seen from above. Scroll (or
   ↑/↓) to flip through: flipped records tip toward you backs-up, the open

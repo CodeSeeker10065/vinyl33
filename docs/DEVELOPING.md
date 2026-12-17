@@ -51,6 +51,11 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   `Sources/Vinyl33/Web/YTMusicJS.swift` — if YouTube Music's DOM changes,
   that's the file to fix. Its `probe` (the YouTube Music changed note's
   check) names the parts it looks for; keep its selectors in step.
+- A `watchEndpoint` with only a video id makes YouTube Music start a new queue: that song, then its own
+  picks, with shuffle and repeat off. With an album's list id as well it queues the whole album, that song
+  first to play. Given the endpoint of an item already in the queue (its `index` is YouTube Music's own
+  number for the item) it jumps to it and nothing else changes. `SleevePick.swift` decides which song of the queue a
+  click on the back of the sleeve means; `SleevePickTests` has the stand-in page it's all tried on.
 - Passkeys can't work in the app: macOS allows another site's passkeys only in web browsers approved by
   Apple (the restricted `com.apple.developer.web-browser.public-key-credential` entitlement), and an ad-hoc
   signed app can't carry it. Google offered them anyway, then showed a "check Bluetooth" page when macOS

@@ -14,9 +14,19 @@ struct MixtapeRun {
     var lastDuration: TimeInterval = 0
     /// A friend's: what's on its sleeve and its label.
     var written: GiftFace? = nil
+    /// Tracks listed by their music videos are still to be swapped for
+    /// their songs (an album put on from the back of its sleeve).
+    var findsSongs = false
     var startedAt = Date.now
 
     var current: ShelfTrack { tracks[index] }
+
+    var songs: [QueuedSong] {
+        tracks.enumerated().map { spot, track in
+            QueuedSong(ids: [track.videoId, track.musicVideoId].compactMap { $0 }, title: track.title,
+                       artist: track.artist, current: spot == index)
+        }
+    }
 }
 
 extension PlayerController {
@@ -81,13 +91,93 @@ extension PlayerController {
     private func playMixtapeSong() {
         guard let run = mixtape else { return }
         let song = run.current
-        playSong(title: song.title, artist: song.artist, videoId: song.videoId, keepMixtape: true)
+        let asSong = run.findsSongs && song.musicVideoId == nil && AlbumLookup.isMusicVideo(song.videoType)
+        playSong(title: song.title, artist: song.artist, videoId: song.videoId, asSong: asSong, keepMixtape: true) { [weak self] found in
+            guard asSong, let self, var playing = self.mixtape, playing.recordId == run.recordId,
+                  playing.tracks.indices.contains(run.index), playing.tracks[run.index] == song else { return }
+            playing.tracks[run.index].swap(for: found)
+            self.mixtape = playing
+        }
+    }
+
+    // MARK: From the back of the sleeve
+
+    /// A song clicked on the back of the sleeve. Already in what's playing
+    /// (YTM's queue, or a record the app plays in its own order): jump to
+    /// it, and all the rest stays as it is. Otherwise the album goes on from
+    /// that song. (A song by itself would be a queue of its own, with
+    /// YouTube's picks after it instead of the album.)
+    func playAlbumTrack(_ index: Int, of album: Album, artist: String) {
+        guard album.tracks.indices.contains(index),
+              album.tracks[index].videoId.map(Self.isValidVideoId) == true else { return }
+        if let run = mixtape,
+           let spot = SleevePick.spot(of: index, in: album, artist: artist, among: run.songs) {
+            if spot != run.index {
+                mixtapeJump(to: spot)
+            } else if !run.starting, !state.isPlaying {
+                playPause()
+            }
+            return
+        }
+        mixtape = nil
+        commandTask?.cancel()
+        commandTask = Task { [bridge, weak self] in
+            let songs = await bridge.fetchPlaying()
+            guard !Task.isCancelled else { return }
+            if let spot = SleevePick.spot(of: index, in: album, artist: artist, among: songs) {
+                if songs[spot].current { // it came on by itself just now
+                    if self?.state.isPlaying == false { self?.playPause() }
+                    return
+                }
+                let jumped = await bridge.jump(to: songs[spot])
+                guard !Task.isCancelled else { return }
+                if jumped {
+                    await self?.settleAfterJump()
+                    return
+                }
+            }
+            self?.playAlbum(album, from: index)
+        }
+    }
+
+    /// An album from one of its songs on: through YTM's list of it, or, as
+    /// the shelf does when that would play music videos, by hand.
+    private func playAlbum(_ album: Album, from index: Int) {
+        let track = album.tracks[index]
+        if album.listPlaysSongs {
+            playSong(title: track.title, artist: album.artist, videoId: track.videoId,
+                     playlistId: album.playlistId, videoType: track.videoType)
+            return
+        }
+        let playable = album.tracks.indices.filter { album.tracks[$0].videoId.map(Self.isValidVideoId) == true }
+        let tracks = playable.map { spot in
+            let track = album.tracks[spot]
+            return ShelfTrack(title: track.title, artist: album.artist, videoId: track.videoId, duration: track.duration,
+                              videoType: track.videoType, musicVideoId: track.musicVideoId)
+        }
+        let recordId = "album:" + album.id
+        mixtape = MixtapeRun(recordId: recordId, tracks: tracks, index: playable.firstIndex(of: index) ?? 0, findsSongs: true)
+        playMixtapeSong()
+        // The others' songs, once this one has been put on.
+        Task { [weak self, findSong, commandTask] in
+            await commandTask?.value
+            guard let run = self?.mixtape, run.recordId == recordId, run.findsSongs else { return }
+            let (songs, _) = await ShelfStore.songTracks(run.tracks, album: album, artist: album.artist, find: findSong)
+            guard let self, var playing = self.mixtape, playing.recordId == recordId, playing.findsSongs,
+                  playing.tracks.count == songs.count else { return }
+            // (One found meanwhile, by playing it, stays as it is.)
+            for (spot, song) in songs.enumerated() where playing.tracks[spot].musicVideoId == nil {
+                playing.tracks[spot] = song
+            }
+            playing.findsSongs = false
+            self.mixtape = playing
+        }
     }
 
     /// Next / previous on a mixtape: its own next song. False when no
     /// mixtape is playing (or it has run out going back).
     func mixtapeStep(by step: Int) -> Bool {
-        guard var run = mixtape else { return false }
+        guard let run = mixtape else { return false }
         let index = run.index + step
         guard run.tracks.indices.contains(index) else {
             if step > 0 { // past the end: YTM carries on as usual
@@ -96,13 +186,18 @@ extension PlayerController {
             }
             return step > 0 ? false : true
         }
+        mixtapeJump(to: index)
+        return true
+    }
+
+    private func mixtapeJump(to index: Int) {
+        guard var run = mixtape, run.tracks.indices.contains(index) else { return }
         run.index = index
         run.starting = true
         run.startedAt = .now
         run.lastPosition = 0
         mixtape = run
         playMixtapeSong()
-        return true
     }
 
     /// Called on every poll: keeps a mixtape going, or lets it go when the

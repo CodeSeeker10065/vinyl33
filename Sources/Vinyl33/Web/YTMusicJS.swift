@@ -564,6 +564,80 @@ enum YTMusicJS {
     };
     """
 
+    // MARK: Jumping within the queue (a song clicked on the back of the sleeve)
+
+    /// A store item's song, with its other version's when it has a
+    /// Song/Video switch, and YTM's own number for the item: it stays with
+    /// the item, and YTM's router jumps to the item that has it.
+    private static let queueSongFunctions = """
+    \(queueStoreFunctions)
+    const vinylSongs = it => {
+      const w = it && it.playlistPanelVideoWrapperRenderer;
+      return (w ? [w.primaryRenderer].concat((w.counterpart || []).map(c => c && c.counterpartRenderer)) : [it])
+        .map(r => r && r.playlistPanelVideoRenderer).filter(Boolean);
+    };
+    const vinylWatch = r => (r && r.navigationEndpoint && r.navigationEndpoint.watchEndpoint) || {};
+    const vinylNumber = it => { const n = vinylWatch(vinylSongs(it)[0]).index; return typeof n === 'number' ? n : -1; };
+    const vinylNumbered = n => (vinylStoreItems(vinylQueueStore()) || []).find(it => vinylNumber(it) === n);
+    """
+
+    /// Every song of the queue but autoplay's, as JSON [{key, ids, title,
+    /// artist, current}] (QueuedSong). From YTM's store, which has all of a
+    /// long queue (its panel shows 250 at most); else from the panel.
+    static let playing = """
+    (() => {
+      \(queueSongFunctions)
+      \(queueItemsFunction)
+      const text = t => !t ? '' : (t.simpleText || (t.runs || []).map(r => r.text).join(''));
+      const idOf = r => (r && (r.videoId || vinylWatch(r).videoId)) || '';
+      const song = (key, all, current) => ({
+        key: key, ids: all.map(idOf).filter(Boolean), title: text(all[0] && all[0].title),
+        artist: text(all[0] && (all[0].shortBylineText || all[0].longBylineText)).split('\\u2022')[0].trim(),
+        current: current
+      });
+      const items = vinylStoreItems(vinylQueueStore());
+      if (items && items.every(it => vinylNumber(it) !== -1)) {
+        return JSON.stringify(items.map(it => {
+          const all = vinylSongs(it);
+          return song('@' + vinylNumber(it), all, !!all[0].selected);
+        }));
+      }
+      return JSON.stringify(vinylQueueItems().filter(it => !it.el.closest('#automix-contents')).map(it => {
+        const all = [it.data || { videoId: it.videoId }];
+        if (it.wrapperData) { all.push(...vinylSongs({ playlistPanelVideoWrapperRenderer: it.wrapperData })); }
+        return song(it.key, all, it.el.hasAttribute('selected') || !!all[0].selected);
+      }));
+    })();
+    """
+
+    /// Jump to the item with this number, through YTM's own router: given an
+    /// item's endpoint it moves to that item, and the queue, shuffle and
+    /// repeat stay as they are.
+    static func jumpInQueue(to number: Int) -> String {
+        """
+        (() => {
+          \(queueSongFunctions)
+          const it = vinylNumbered(\(number));
+          const from = document.querySelector('ytmusic-player-bar') || document.querySelector('ytmusic-app');
+          if (!it || !from) { return '0'; }
+          from.dispatchEvent(new CustomEvent('yt-navigate', {
+            bubbles: true, composed: true, detail: { endpoint: vinylSongs(it)[0].navigationEndpoint }
+          }));
+          return '1';
+        })();
+        """
+    }
+
+    static func isSelectedInQueue(_ number: Int) -> String {
+        """
+        (() => {
+          \(queueSongFunctions)
+          const it = vinylNumbered(\(number));
+          return it && vinylSongs(it)[0].selected ? '1' : '0';
+        })();
+        """
+    }
+
     /// Move a queued song so it sits right before `beforeKey` ('' = the end
     /// of the listener's queue, before autoplay). Checks the result in the
     /// store and corrects once if the move landed one off. '1' moved,
