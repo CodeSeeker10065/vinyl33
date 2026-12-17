@@ -97,14 +97,15 @@ import Testing
     }
 
     /// Who it's for and from: half the row each, in one size, whatever is written.
-    @Test func theNamesKeepTheirSizeAndTheirHalves() async throws {
+    @Test(arguments: [nil, 1, 2] as [CGFloat?]) func theNamesKeepTheirSizeAndTheirHalves(pixels: CGFloat?) async throws {
         for size in [Self.large, Self.small, Self.full] {
             let scale = min(size.width / 1280, size.height / 720)
             var seen: Set<[CGFloat]> = []
             for words in Self.words + [["", "", "Rain", ""], ["", "WWWWWWWWWWWWWWWW", "Rain", ""]] {
-                let (rig, _) = open(size, words)
+                let (rig, _) = open(size, words, pixels: pixels)
                 let fields = try await fields(rig), to = fields[0], from = fields[1]
                 let places = [to, from].map(place)
+                if words == Self.words[0] { print("WIDTHS \(ProcessInfo.processInfo.operatingSystemVersionString) \(rig.window.backingScaleFactor)x \(size.width): \(places)") } // temporary
                 #expect(to.font?.pointSize == from.font?.pointSize)
                 #expect(abs(places[0].width - places[1].width) < 0.5 && abs(places[0].minY - places[1].minY) < 0.5, "\(words) at \(size.width), \(rig.window.backingScaleFactor)x: \(places)")
                 #expect(abs(places[1].minX - places[0].maxX - 18 * scale) < 1 && abs(places[1].maxX - places[0].minX - 368 * scale) < 1)
@@ -128,8 +129,9 @@ import Testing
                 rig.hosting.layoutSubtreeIfNeeded()
                 let places = names.map(place), s = min(CGFloat(width) / 1280, CGFloat(height) / 720)
                 #expect(places[0].width == places[1].width, "\(width) × \(height): \(places)")
-                // (And as wide as they should be, so they did follow the window.)
-                #expect(abs(places[0].width - 175 * s) <= 1 / pixels && abs(places[1].minX - places[0].maxX - 18 * s) <= 2 / pixels, "\(width) × \(height): \(places)")
+                // (And they and what's between them are as wide as they should be, give or take a pixel.)
+                let pixel = 1 / pixels + 0.001
+                #expect(abs(places[0].width - 175 * s) <= pixel && abs(places[1].minX - places[0].maxX - 18 * s) <= pixel, "\(width) × \(height): \(places)")
             }
         }
     }

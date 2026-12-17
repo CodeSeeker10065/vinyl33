@@ -41,11 +41,13 @@ struct GiftPressView: View {
 
         /// Half the row, for who it's for or from, on a screen of so many pixels
         /// to a point. Every edge goes on a whole pixel, so of two halves of
-        /// 236¼ one can come out a pixel wider than the other. Halves that are
-        /// whole pixels can't; what's over goes between them.
+        /// 236¼ one can come out a pixel wider than the other. Then both are as
+        /// wide as the one that leaves what's between them nearer what it should be.
         func half(pixels: CGFloat) -> CGFloat {
-            let half = (column - 18 * s) / 2
-            return (((x + half) * pixels).rounded() - (x * pixels).rounded()) / pixels
+            func edge(_ at: CGFloat) -> CGFloat { (at * pixels).rounded() / pixels }
+            let between = 18 * s, half = (column - between) / 2, end = x + column
+            let to = edge(x + half) - edge(x), from = edge(end) - edge(end - half)
+            return edge(end - half) - edge(x + half) > between ? max(to, from) : min(to, from)
         }
     }
 
