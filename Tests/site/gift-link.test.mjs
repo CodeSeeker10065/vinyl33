@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { read, Unreadable } from '../../site/gift/link.js';
-import { onAMac, song, ways } from '../../site/gift/ways.js';
+import { hint, onAMac, song, ways } from '../../site/gift/ways.js';
 
 const file = (path) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const { good, bad } = JSON.parse(file('Tests/Vinyl33Tests/Fixtures/gift_links.json'));
@@ -99,6 +99,25 @@ test('only a Mac is asked to open the app', () => {
     assert.match(about, /free/);
     if (open) assert.match(pressed, /Get the newest/); else assert.match(about, /Mac app/);
   }
+});
+
+test('above the songs it says what pressing one does, in the words of what it is pressed with', async () => {
+  const taps = ['iphone', 'ipad', 'android'];
+  for (const [name, browser] of Object.entries(browsers)) {
+    const press = taps.includes(name) ? 'Tap' : 'Click';
+    assert.equal(hint(browser, 8), `${press} a song to hear it on YouTube Music`, name);
+    assert.equal(hint(browser, 1), `${press} the song to hear it on YouTube Music`, name);
+  }
+  assert.match(hint({ platform: '', userAgent: 'Mozilla/5.0 (Linux; Android 16) Mobile', maxTouchPoints: 5 }, 2), /^Tap a /);
+  assert.match(hint({ platform: 'Win32', maxTouchPoints: 10 }, 2), /^Click a /); // (a laptop you can also touch)
+  const { part, show } = await open(browsers.iphone);
+  for (const { payload, gift } of good) {
+    await show(payload);
+    assert.equal(part('hint').textContent, hint(browsers.iphone, gift.songs.length));
+  }
+  // Plain words, right above the songs, and not there on a page with none.
+  const html = file('site/gift/index.html');
+  assert.match(html, /<p class="hint" id="hint"><\/p>\s*<ol class="songs" id="songs"><\/ol>\s*<\/div>\s*<\/main>\s*<main id="lost"/);
 });
 
 // The page itself, with just enough of a browser under it.

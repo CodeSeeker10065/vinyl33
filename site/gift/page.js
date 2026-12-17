@@ -3,7 +3,7 @@
 import { read } from './link.js';
 import { shade } from './handwriting.js';
 import { card, draw, pens, texture } from './sleeve.js';
-import { song, ways } from './ways.js';
+import { hint, song, ways } from './ways.js';
 
 const $ = (id) => document.getElementById(id);
 const offer = ways(navigator);
@@ -38,6 +38,7 @@ async function show() {
   $('label-count').textContent = count;
   $('about').textContent = offer.about;
   $('open').href = 'vinyl33://gift#' + payload; // (read: nothing but letters, digits, - _ and .)
+  $('hint').textContent = hint(navigator, gift.songs.length);
   $('songs').replaceChildren(...gift.songs.map(row));
   $('lost').hidden = true;
   $('gift').hidden = false;

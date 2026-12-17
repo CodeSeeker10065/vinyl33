@@ -67,14 +67,16 @@ h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
 .note { margin-top: 10px; white-space: pre-line; color: #f3ece6; }
 
 /* The app */
-.app { margin: 18px 0 18px; container-type: inline-size; }
+.app { margin: 18px 0 26px; container-type: inline-size; }
 .pill {
   display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 6px 18px; border: 3px solid #fff;
   font-size: 22px; font-weight: 900; line-height: 1.1; text-decoration: none; text-align: center;
 }
 .pill.main { background: var(--orange); border-color: var(--orange); color: var(--black); min-height: 62px; font-size: min(25px, 7.4cqw); }
 .get { margin-top: 10px; }
-.about { margin-top: 12px; font-size: 16px; line-height: 1.35; color: var(--quiet); text-wrap: pretty; }
+.about, .hint { font-size: 16px; line-height: 1.35; color: var(--quiet); text-wrap: pretty; }
+.about { margin-top: 12px; }
+.hint { margin-bottom: 4px; } /* (close to the songs: it's about them) */
 
 .songs { list-style: none; margin: 0; padding: 0; }
 .songs a { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 0; text-decoration: none; }
@@ -106,7 +108,7 @@ h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
   .pill.main { min-height: 58px; }
   .get .pill { min-height: 46px; font-size: 18px; padding: 4px 14px; }
   .get .pill.main { min-height: 58px; font-size: min(24px, 7.4cqw); padding: 6px 18px; }
-  .about { font-size: 14.5px; margin-top: 8px; }
+  .about, .hint { font-size: 14.5px; } .about { margin-top: 8px; }
   .songs a { min-height: 33px; padding: 3px 0; gap: 11px; }
   .cover { width: 25px; height: 25px; }
   .song { display: block; }
@@ -120,7 +122,7 @@ h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
   h1 { font-size: 32px; }
   .app { margin: 20px 0 32px; }
   .pill.main, .get .pill.main { min-height: 68px; font-size: 28px; }
-  .get .pill { font-size: 21px; min-height: 54px; } .about { font-size: 17px; }
+  .get .pill { font-size: 21px; min-height: 54px; } .about, .hint { font-size: 17px; }
   .songs a { min-height: 42px; } .cover { width: 32px; height: 32px; }
   .song b, .song span { font-size: 19px; }
 }

@@ -220,7 +220,7 @@ running underneath, so the music never stops.
     on, or to **Open the parcel again**. **Take off shelf** deletes it, and asks first. A parcel you
     closed without opening stands in the row as its little white mailer: click it to open it.
   - **Without it**, the link is a web page, dark like the app, with the same sleeve written the same way, and the songs,
-    each a link to YouTube Music. It works on a phone, where the note is there in plain type as well.
+    each a link to YouTube Music (a small line above them says so). It works on a phone, where the note is there in plain type as well.
   - Everything is in the link itself, after the `#`, which browsers don't send to
     the web host: no server, no account, and nobody else is told who sent what. (Anyone
     who has the link can read it.) The page loads nothing but its own files and

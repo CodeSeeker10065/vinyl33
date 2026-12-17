@@ -125,6 +125,8 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 - What the page offers is decided in `site/gift/ways.js`: on a Mac, **Open in Vinyl 33⅓** (a page can't
   tell whether the app is there, so a line under it always says what to do if not); anywhere else,
   what the app is and where to get it.
+- The small line above the songs says **Tap** on a phone or a tablet and **Click** anywhere else (`hint`, also in
+  `ways.js`).
 - Only each song's own row leads to YouTube Music. There's no link for the whole record, on purpose: an
   address on YouTube Music takes one song or a list that's there already, so a mixtape's could only play its first
   song, or lead to YouTube instead.
