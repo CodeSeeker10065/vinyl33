@@ -8,8 +8,10 @@ import { HAN, HANGUL, MARKS, PEN } from './pens.js';
 
 export const RULES = {
   left: 0.135, width: 0.655, gap: 0.052,
-  title: { width: 0.582, height: 0.262, most: 0.2153, lead: 0.9, nib: 0.00729, thick: 0.036, wild: 0.75, slope: 0.012, lines: 4 },
-  names: { size: 0.0694, nib: 0.00156, wild: 0.85 },
+  title: { width: 0.582, height: 0.262, most: 0.2153, lead: 0.9, nib: 0.00729, thick: 0.036, wild: 0.75, slope: 0.012, lines: 4, long: 30 }, // (longer, it's "A record from …" and a long name: its words are kept as a name's are)
+  // (One with more code points than `short` goes over a few lines, `height` high together, rather than get
+  // small on one. A word in it longer than `word`, in ems, may be broken.)
+  names: { size: 0.0694, nib: 0.00156, wild: 0.85, short: 16, height: 0.165, word: 15 },
   note: { size: 0.043, lead: 1.05, nib: 0.00083, wild: 0.75, most: 0.5 },
   space: 0.3,
 };
@@ -64,11 +66,23 @@ export function face(letter) {
   }
   return SIGN.test(letter) ? 'picture' : null;
 }
+/// From one line of a long name to the next. (Korean letters stand taller.)
+const nameLead = (name) => (isHan(name) || /[가-힣]/.test(name) ? 1.12 : 1);
 const lacks = (text) => letters(text).some((letter) => letter !== ' ' && letter !== '\n' && !face(letter));
 /// Chinese, Japanese: can be broken between any two letters.
 const wide = (letter) => { const code = letter.codePointAt(0); return (code > 0x2e7f && code < 0xac00) || (code >= 0xf900 && code < 0x1f000) || (code >= 0x20000 && code < 0x32400); };
 export const isHan = (text) => letters(text).some(wide);
 const CLOSING = /^[，。、！？：；）」』》〉】…～ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ]/u, OPENING = /[（「『《〈【]$/u;
+
+/// What a name may be broken into: its words; a double one after its hyphen;
+/// and letters only where a whole line wouldn't take the word.
+function nameParts(word, measure, plain) {
+  const all = letters(word);
+  if (isHan(word)) return runs(all);
+  const parts = [[]];
+  for (const letter of all) { parts.at(-1).push(letter); if (letter === '-') parts.push([]); }
+  return parts.filter((part) => part.length).flatMap((part) => (long(part.join(''), measure, plain) > RULES.names.word ? part.map((letter) => [letter]) : [part]));
+}
 
 /// → [{ text, face }]: single letters where a pen has them, else whole
 /// stretches in the device's own font. `plain`: all of it is.
@@ -110,8 +124,8 @@ export function long(text, measure, plain) {
 // A few lines in one hand
 
 /// → { units, left, right, top, bottom }: each letter where it's set down, the first line standing on 0,
-/// and where the ink is. A unit's turned and leant about the middle of its foot, at x, y.
-export function write(lines, { role, size, nib, wild, measure, lead = 1, slope = 0, plain = false, right = null }) {
+/// and where the ink is. `before`: what the first one begins with in the pen, `plain` or not. A unit's turned and leant about the middle of its foot, at x, y.
+export function write(lines, { role, size, nib, wild, measure, lead = 1, slope = 0, plain = false, before = '', right = null }) {
   const units = [], box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
   let down = 0, count = 0;
   lines.forEach((text, row) => {
@@ -119,7 +133,8 @@ export function write(lines, { role, size, nib, wild, measure, lead = 1, slope =
     if (row > 0) down += lead * size * (1 + pitch * 0.02 * wild);
     let at = 0, walk = 0;
     const line = [];
-    for (const piece of pieces(text, plain)) {
+    const start = row === 0 ? before : '';
+    for (const piece of [...pieces(start, false), ...pieces(text.slice(start.length), plain)]) {
       const n = chance(`${role}/${count}/${piece.text}`);
       count += piece.text.length;
       if (!piece.face) { at += RULES.space * size * (1 + n() * 0.14 * wild); continue; }
@@ -157,15 +172,17 @@ function move(block, x, y, box = block) {
 const SMALL = new Set(['the', 'a', 'an', 'for', 'of', 'to', 'in', 'on', 'and', 'my']);
 const LONGEST = 12; // a longer word may be broken
 
-/// → { lines, size }: the lines that let it be written biggest.
-export function breaks(text, width, height, measure, most = RULES.title.most) {
-  const plain = lacks(text), asia = isHan(text), lead = asia ? 1 : RULES.title.lead;
+/// → { lines, size }: the lines that let it be written biggest. `before`: it's
+/// a name, after this ("for "), which it stays on a line with.
+export function breaks(text, width, height, measure, most = RULES.title.most, before = null) {
+  const plain = lacks(text), asia = isHan(text), lead = before !== null ? nameLead(text) : asia ? 1 : RULES.title.lead;
   const parts = []; // { text, gap: a space before it, cost: of breaking there }
+  const name = before === null ? null : before ? 1 : 0; // (the word it begins with)
   text.split(' ').forEach((word, i) => {
-    const all = letters(word), inner = isHan(word) ? runs(all) : all.length > LONGEST ? all.map((letter) => [letter]) : [all];
+    const all = letters(word), inner = name !== null ? nameParts(word, measure, plain) : isHan(word) ? runs(all) : all.length > LONGEST ? all.map((letter) => [letter]) : [all];
     inner.forEach((part, k) => {
       const one = part.join('');
-      parts.push({ text: one, gap: i > 0 && k === 0, cost: k === 0 ? 1 : !isHan(word) ? 0.6 : CLOSING.test(one) || OPENING.test(inner[k - 1].join('')) ? 0.3 : text.includes(' ') ? 0.8 : 1 });
+      parts.push({ text: one, gap: i > 0 && k === 0, cost: k === 0 ? (i > 0 && i === name ? 0 : 1) : !isHan(word) ? (name === null ? 0.6 : 0.9) : CLOSING.test(one) || OPENING.test(inner[k - 1].join('')) ? 0.3 : text.includes(' ') ? 0.8 : 1 });
     });
   });
   const n = parts.length, wides = parts.map((part) => long(part.text, measure, plain)), tall = (rows) => 1.02 + (rows - 1) * lead;
@@ -252,7 +269,17 @@ export function sleeve(words, measure) {
   };
   // Names and note first: the title has what they leave.
   const N = R.names;
+  // A long name's lines.
+  const spread = (before, who) => ([...who].length > N.short
+    ? breaks(before + who, R.width * 0.96, N.height, measure, N.size * (isHan(who) ? 0.95 : 1), before) : null);
+  const toLines = name ? spread('for ', to) : null, fromLines = words.bare ? null : spread(note ? '' : 'from ', from);
   const signed = (before, who, role, y, options = {}) => {
+    const name = role === 'to' ? toLines : fromLines;
+    if (name) {
+      const plain = lacks(who), { lines: rows, size } = name, lead = nameLead(who);
+      const block = write(rows, { role, size, nib: N.nib * Math.pow(size / N.size, 0.6), wild: N.wild, lead, measure, ...options, plain, before: plain ? before : '' });
+      return { block: move(block, 0, y), rows, size, full: Math.max(...rows.map((row) => long(row, measure, plain))) * size, lead: size * lead };
+    }
     const plain = lacks(who), full = long(before, measure) + long(who, measure, plain);
     const size = Math.min(N.size * (isHan(who) ? 0.95 : 1), R.width * 0.96 / Math.max(full, 0.1)), nib = N.nib * Math.pow(size / N.size, 0.6);
     const rest = { role, size, nib, wild: N.wild, measure, ...options };
@@ -262,15 +289,16 @@ export function sleeve(words, measure) {
       block = { units: [...block.units, ...after.units], left: block.left, right: after.right, top: Math.min(block.top, after.top), bottom: Math.max(block.bottom, after.bottom) };
     }
     move(block, 0, y);
-    return { block, size, full: full * size };
+    return { block, rows: [before + who], size, full: full * size, lead: 0 };
   };
   const pack = (shrink) => {
     blocks.length = 0; lines.length = 0;
     let y = 0;
     const flush = (block) => move(block, R.left - block.left, 0);
     if (name) {
-      const { block, size } = signed('for ', to || 'you', 'to', 0);
-      add('to', flush(block), [name], size, [0]);
+      const { block, rows, size, lead } = signed('for ', to || 'you', 'to', 0);
+      add('to', flush(block), rows, size, rows.map((_, i) => i * lead));
+      y = (rows.length - 1) * lead;
     }
     if (note) {
       const asia = isHan(note), size = R.note.size * (asia ? 1.16 : /[가-힣]/.test(note) ? 1.12 : 1) * shrink, lead = R.note.lead * (asia ? 1.1 : 1);
@@ -282,16 +310,17 @@ export function sleeve(words, measure) {
       y += (rows.length - 1) * size * lead;
       if (from && !words.bare) {
         const probe = signed('', from, 'from', 0), last = wides.at(-1), above = wides.at(-2) ?? 0;
-        const beside = last + probe.full + size * 1.1 < R.width && above + probe.full * 0.9 < R.width;
+        const beside = probe.rows.length === 1 && last + probe.full + size * 1.1 < R.width && above + probe.full * 0.9 < R.width;
         y += beside ? probe.size * 0.16 : probe.size * 0.84 + size * 0.26;
+        if (fromLines) y += last * 0.04 + probe.size * (nameLead(from) - 1) * 1.5; // (a long one goes uphill under all of the note's last line)
         const right = R.left + Math.min(R.width, Math.max(Math.max(...wides, probe.full) + size * 0.4, beside ? last + probe.full + size * 1.1 : 0));
-        const { block, size: own } = signed('', from, 'from', y, { slope: 0.04, right });
-        add('from', block, [from], own, [y]);
+        const { block, rows: own, size: big, lead: step } = signed('', from, 'from', y, { slope: 0.04, right });
+        add('from', block, own, big, own.map((_, i) => y + i * step));
       }
     } else if (from && !words.bare && !said.includes('from ' + from.toLowerCase())) {
       y += name ? N.size * 0.98 : 0;
-      const { block, size } = signed('from ', from, 'from', y);
-      add('from', flush(block), ['from ' + from], size, [y]);
+      const { block, rows, size, lead } = signed('from ', from, 'from', y);
+      add('from', flush(block), rows, size, rows.map((_, i) => y + i * lead));
     }
     return blocks.length ? { top: Math.min(...blocks.map((b) => b.top)), bottom: Math.max(...blocks.map((b) => b.bottom)) } : null;
   };
@@ -301,8 +330,9 @@ export function sleeve(words, measure) {
   const T = R.title, asia = isHan(title);
   let head = null;
   if (title) {
-    const { lines: rows, size } = breaks(title, T.width, Math.min(T.height * (words.bare ? 1.6 : 1), 1 - 1.7 * R.left - tall - gap), measure, T.most * (asia ? 0.92 : 1));
-    const lead = asia ? 1 : T.lead;
+    const isLong = [...title].length > T.long;
+    const { lines: rows, size } = breaks(title, T.width, Math.min(T.height * (words.bare ? 1.6 : 1), 1 - 1.7 * R.left - tall - gap), measure, T.most * (asia ? 0.92 : 1), isLong ? '' : null);
+    const lead = isLong ? nameLead(title) : asia ? 1 : T.lead;
     head = write(rows, { role: 'title', size, nib: Math.min(T.nib, size * T.thick), wild: T.wild, slope: T.slope, lead, measure, plain: lacks(title) });
     move(head, R.left - head.left, 0);
     add('title', head, rows, size, rows.map((_, i) => i * size * lead));

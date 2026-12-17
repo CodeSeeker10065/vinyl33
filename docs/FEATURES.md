@@ -199,7 +199,8 @@ running underneath, so the music never stops.
   (remembered for next time), what it's called (it starts as the song's, album's or mixtape's name) and a short note, and they're
   on the sleeve as you type them: its name in black marker, and under it, in pen, who it's for, your note and your name. No two
   letters are quite the same, and the same record always looks the same. Chinese and Korean are written by hand too; a name in
-  an alphabet the pens don't have is in the Mac's own letters. **Press It and Copy the
+  an alphabet the pens don't have is in the Mac's own letters. A name can be as long as it is (up to 60 letters): a long one goes over two or
+  three lines. **Press It and Copy the
   Link** puts a link on the clipboard to paste into any chat. A record takes up
   to 30 songs (fewer if their names are very long, so the link gets through chat
   apps); the screen says plainly how many go, and why if it isn't all of them (they

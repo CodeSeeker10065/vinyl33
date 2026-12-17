@@ -50,6 +50,19 @@ import WebKit
         #expect(gaps.told == "2 of its 10 songs couldn't be found on YouTube Music, so 8 go.")
         let both = GiftSamples.press(GiftSamples.long(38), missing: [2])
         #expect(both.told == "Only the first 30 of its 38 songs fit in a link. 1 of those couldn't be found on YouTube Music, so 29 go.")
+        // Long names take room from the songs: it still adds up, and one that
+        // isn't found past the last that fits isn't counted.
+        var wordy = GiftSamples.long(38)
+        for index in wordy.songs.indices { wordy.songs[index].title = GiftSamples.han(12, index) }
+        let names = GiftSamples.press(wordy, missing: [2, 29])
+        let before = names.gift.songs.count
+        (names.to, names.from, names.note) = (GiftSamples.han(60, 101), GiftSamples.han(60, 102), GiftSamples.han(140, 103))
+        let going = names.gift.songs.count, all = wordy.songs
+        #expect(before == 28 && going > 3 && going < 28)
+        #expect(names.gift.songs.last == all[going]) // (one before it wasn't found)
+        #expect(names.told == "Only the first \(going + 1) of its 38 songs fit in a link. 1 of those couldn't be found on YouTube Music, so \(going) go.")
+        (names.to, names.from, names.note) = ("", "", "")
+        #expect(names.gift.songs.count == before && names.notFound == 2)
         let none = GiftSamples.press(GiftSamples.long(2), missing: [0, 1])
         #expect(!none.canPress)
         none.press()

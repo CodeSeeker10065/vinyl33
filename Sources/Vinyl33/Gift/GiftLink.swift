@@ -59,8 +59,14 @@ enum GiftLink {
     /// As many of its songs, from the first on, as a link can carry.
     static func fitted(_ gift: Gift) -> Gift {
         var gift = gift.tidied()
-        while gift.songs.count > 1, link(for: gift).utf8.count > longest { gift.songs.removeLast() }
-        return gift
+        func isTooLong() -> Bool { link(for: gift).utf8.count > longest }
+        while gift.songs.count > 1, isTooLong() { gift.songs.removeLast() }
+        // (Every real name fits beside one song. Two with heaps of accents on
+        // each letter may not: the longer one loses its end.)
+        while isTooLong(), !(gift.card.to + gift.card.from).isEmpty {
+            if gift.card.to.utf8.count > gift.card.from.utf8.count { gift.card.to.removeLast() } else { gift.card.from.removeLast() }
+        }
+        return gift.tidied()
     }
 
     // MARK: In

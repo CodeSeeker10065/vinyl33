@@ -102,6 +102,10 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   after a change that's meant, write it again with
   `WRITE_HANDWRITING=1 node --test Tests/site/handwriting.test.mjs`, then `swift test --filter Handwriting`
   says whether the app agrees.
+- A name (to, from) may have 60 letters as they're seen (`Gift.Room.name`, and `NAME` in `link.js`), only so a
+  link can't carry a book in one. One of more than 16 Unicode scalars goes over a few lines (`Handwriting.Names`);
+  up to that it's on one line, exactly as it was when 16 was the most. 1.1.14 and older cut a longer one to 16
+  when they read it, and show the rest of the record as it is.
 - `Gift/SleeveInk.swift` (the page: `site/gift/sleeve.js`) puts it in ink, each thing once at each size, and
   keeps it. `InkView` has that done off the main thread; only the parcel, whose pieces are pictures before
   anything moves, is drawn at once (`inksAtOnce`). The words themselves are what VoiceOver reads, and on the

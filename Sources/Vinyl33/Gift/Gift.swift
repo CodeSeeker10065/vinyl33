@@ -29,7 +29,12 @@ struct Gift: Equatable, Sendable {
     /// How long each thing written may be (in Unicode scalars, so a letter
     /// can't hide a thousand accents).
     enum Room {
-        static let label = 30, name = 16, note = 140, title = 80, artist = 60
+        static let label = 30, note = 140, title = 80, artist = 60
+        /// A name may be as long as names are. This is only so a link can't
+        /// carry a book in one, in letters as they're seen: 👩‍👩‍👧 is one.
+        static let name = 60
+        /// The most scalars one of its letters is made of.
+        static let letter = 16
         /// Lines in a note.
         static let noteLines = 6
     }
@@ -37,8 +42,8 @@ struct Gift: Equatable, Sendable {
     /// Everything trimmed and cut to fit; songs without a real video or a
     /// title are left out, and any past the last there's room for.
     func tidied() -> Gift {
-        Gift(card: GiftCard(label: Self.tidy(card.label, Room.label), to: Self.tidy(card.to, Room.name),
-                            from: Self.tidy(card.from, Room.name), note: Self.tidyNote(card.note)),
+        Gift(card: GiftCard(label: Self.tidy(card.label, Room.label), to: Self.tidyName(card.to),
+                            from: Self.tidyName(card.from), note: Self.tidyNote(card.note)),
              songs: Array(songs.compactMap { song in
                  let title = Self.tidy(song.title, Room.title)
                  guard Self.isVideoId(song.videoId), !title.isEmpty else { return nil }
@@ -78,6 +83,9 @@ struct Gift: Equatable, Sendable {
         cut(words(text.unicodeScalars), room)
     }
 
+    /// The same, a name.
+    static func tidyName(_ text: String) -> String { cutName(words(text.unicodeScalars)) }
+
     /// The same, but a note keeps its line breaks.
     static func tidyNote(_ text: String) -> String {
         let plain = String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 != "\r" }))
@@ -99,6 +107,12 @@ struct Gift: Equatable, Sendable {
             }
         }
         return String(out).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// A name with no more letters than there's room for.
+    static func cutName(_ text: String) -> String {
+        let fits = text.prefix(Room.name).prefix { $0.unicodeScalars.count <= Room.letter }
+        return fits.endIndex == text.endIndex ? text : fits.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Never through the middle of a character.

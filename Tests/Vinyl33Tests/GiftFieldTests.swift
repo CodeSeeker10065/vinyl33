@@ -12,7 +12,8 @@ import Testing
         ["Grandma Rosalind", "Everyone at home", "The very last night bus home", "One\nTwo\nThree\nFour\nFive, the last line of a long list\nSix"],
         ["小美", "莉娜", "夜班车上听的歌", "下雨的那一周存下来的。\n关灯，从第一首听起。"],
         ["할머니", "서연이와 민준이", "심야 버스에서 듣는 노래", "비 오던 그 주에 모은 노래들."],
-        ["WWWWWWWWWWWWWWWW", "夜夜夜夜夜夜夜夜夜夜夜夜夜夜夜夜", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", ""]
+        ["WWWWWWWWWWWWWWWW", "夜夜夜夜夜夜夜夜夜夜夜夜夜夜夜夜", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", ""],
+        [String(repeating: "W", count: 60), String(repeating: "夜", count: 60), "Rain", "Hi."]
     ]
 
     private func open(_ size: CGSize, _ words: [String]) -> (TourRig, GiftPress) {
@@ -56,8 +57,8 @@ import Testing
                 for field in fields { // each with the keys in turn
                     rig.window.makeFirstResponder(field)
                     rig.hosting.layoutSubtreeIfNeeded()
-                    for (index, other) in fields.enumerated() { // (the two longest names scroll)
-                        #expect(try isWhole(other, scrolls: index < 2 && words == Self.words.last), "\(other.stringValue) at \(size.width), \(other.frame)")
+                    for (index, other) in fields.enumerated() { // (the longest names scroll)
+                        #expect(try isWhole(other, scrolls: index < 2 && Self.words.suffix(2).contains(words)), "\(other.stringValue) at \(size.width), \(other.frame)")
                     }
                 }
                 rig.gifts.close()
@@ -87,9 +88,12 @@ import Testing
         editor.selectAll(nil)
         editor.insertText("Grandma Rosalind", replacementRange: editor.selectedRange())
         #expect(press.to == "Grandma Rosalind" && to.currentEditor() != nil)
-        // Only so much fits.
-        try typing(to).insertText(" of Nowhere", replacementRange: NSRange(location: 16, length: 0))
-        #expect(press.to == "Grandma Rosalind" && to.stringValue == press.to)
+        // As long as it is.
+        try typing(to).insertText(" of Lighthouse Road", replacementRange: NSRange(location: 16, length: 0))
+        #expect(press.to == "Grandma Rosalind of Lighthouse Road" && to.stringValue == press.to)
+        // (But not a book.)
+        try typing(to).insertText(String(repeating: "!", count: 100), replacementRange: NSRange(location: 35, length: 0))
+        #expect(press.to == "Grandma Rosalind of Lighthouse Road" + String(repeating: "!", count: 25) && to.stringValue == press.to)
     }
 
     /// Who it's for and from: half the row each, in one size, whatever is written.
@@ -138,12 +142,12 @@ import Testing
     @Test func aLongerNameScrolls() async throws {
         let (rig, press) = open(Self.large, ["", "", "Rain", ""])
         let to = try await fields(rig)[0]
-        for letter in "WWWWWWWWWWWWWWWW" {
+        for letter in "Alexandra Konstantinopolskaya and the Northern Lighthouse Cr" {
             let editor = try typing(to)
             editor.insertText(String(letter), replacementRange: editor.selectedRange())
         }
         rig.hosting.layoutSubtreeIfNeeded()
-        #expect(press.to.count == 16)
+        #expect(press.to.count == 60)
         let editor = try typing(to), layout = try #require(editor.layoutManager), container = try #require(editor.textContainer)
         layout.ensureLayout(for: container)
         let words = layout.usedRect(for: container).width, clip = try #require(editor.superview as? NSClipView)

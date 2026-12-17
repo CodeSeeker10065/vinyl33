@@ -151,8 +151,8 @@
    "gift": {
     "card": {
      "label": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
-     "to": "TTTTTTTTTTTTTTTT",
-     "from": "FFFFFFFFFFFFFFFF",
+     "to": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+     "from": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
     },
     "songs": [
@@ -166,12 +166,69 @@
   },
   {
    "name": "never through a character",
-   "payload": "1.q6jADT7Mn7jyUUMvglrOVYkKDq8808jFxeWTX64QkpmSyumbWJSTr-CWmZecAQA.AAAAAAAAAA0",
+   "payload": "1.q6jAAw6vPNNYwVVJPgAZUMX1Yf7ElY8aehHU8lGRUZFRkVERUkW4uHzyyxVCMlNSOX0Ti3LyFdwy85IzAA.AAAAAAAAAA0",
    "gift": {
     "card": {
-     "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "to": "yyyyyyyyyyyyyyy",
-     "from": "",
+     "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "to": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyé́",
+     "from": "👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧",
+     "note": ""
+    },
+    "songs": [
+     {
+      "videoId": "AAAAAAAAAA0",
+      "title": "Low Tide",
+      "artist": "Marlo Finch"
+     }
+    ]
+   }
+  },
+  {
+   "name": "long names",
+   "payload": "1.88tMzyhRSCot5nLMSa1IzEspSlTwzs8rLknMK8nMyy_IzynOTqxMVMhPUyjJSFXwyy8CUkV5Cj4gfRn5pcWpCkH5iVxP9vY_nbPi2dbtL5u6nm7of9m37vmslqdLpj1d2fZ0Ug-I0brmZVPLszmdL2dNebq4ESj7csb-p8tXvOhof9bZABQHirzYNJmLyye_XCEkMyWV0zexKCdfwS0zLzkDAA.AAAAAAAAAA0",
+   "gift": {
+    "card": {
+     "label": "Night bus",
+     "to": "Alexandra Konstantinopolskaya of the Northern Lighthouse Roa",
+     "from": "住在海邊小鎮的外婆和外公還有隔壁的阿姨與所有的貓",
+     "note": ""
+    },
+    "songs": [
+     {
+      "videoId": "AAAAAAAAAA0",
+      "title": "Low Tide",
+      "artist": "Marlo Finch"
+     }
+    ]
+   }
+  },
+  {
+   "name": "long names, in letters as they are seen",
+   "payload": "1.88tMzyhRSCot5no7dcHrFTted3e8mdmgAOS8mdryelPLm-UNCq-273i9bM2rzQsU3szaAGQpvO6f-bplyZu5MxRer1rxevICBaDcm2kT38zd8nrykleb9yi82jAVqB2oF8h_M33Cq009XB_m92_5vKBxORAvAuKlQLwOyt8_KjcqhynXvgmI9wHxBiDennemg4vLJ79cISQzJZXTN7EoJ1_BLTMvOQMA.AAAAAAAAAA0",
+   "gift": {
+    "card": {
+     "label": "Night bus",
+     "to": "할머니와 할아버지 그리고 우리 동네의 모든 고양이들과 강아지들에게",
+     "from": "🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🏴󠁧󠁢󠁥󠁮󠁧󠁿🇲🇾🇰🇷n̈",
+     "note": ""
+    },
+    "songs": [
+     {
+      "videoId": "AAAAAAAAAA0",
+      "title": "Low Tide",
+      "artist": "Marlo Finch"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a letter with a thousand accents ends a name",
+   "payload": "1.88tMzyhRSCot5vJNzUw80zgKR-EoHIWjcBSOwqEOk7h8UvMSubh88ssVQjJTUjl9E4ty8hXcMvOSMwA.AAAAAAAAAA0",
+   "gift": {
+    "card": {
+     "label": "Night bus",
+     "to": "Mei",
+     "from": "Lena",
      "note": ""
     },
     "songs": [

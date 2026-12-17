@@ -221,6 +221,50 @@ struct GiftRenderTests {
         }
     }
 
+    /// The longest names, everywhere they're seen.
+    @Test func longNames() async throws {
+        defer { ShelfStore.shared.stage([], order: .artist) }
+        for (name, to, from) in GiftSamples.longNames {
+            let chinese = name.hasPrefix("zh"), korean = name.hasPrefix("ko")
+            var gift = chinese ? GiftSamples.chinese : GiftSamples.mei
+            if korean { (gift.card.label, gift.card.note) = ("심야 버스에서 듣는 노래", "비 오던 그 주에 모아 둔 노래야. 불 끄고 들어 줘.") }
+            (gift.card.to, gift.card.from) = (to, from)
+            #expect(gift == gift.tidied())
+
+            let pressing = TourRig(size: Self.large), press = GiftSamples.press(gift)
+            try await pressing.play()
+            (press.label, press.to, press.from, press.note) = (gift.card.label, to, from, gift.card.note)
+            pressing.gifts.press(press)
+            try await pressing.settle(0.8)
+            try await save(pressing.camera(), "long/pressing-\(name)")
+            press.press()
+            try await pressing.settle(0.6)
+            try await save(pressing.camera(), "long/copied-\(name)")
+
+            let coming = TourRig(size: Self.large)
+            _ = try await land(coming, gift)
+            try await save(coming.camera(), "long/mailer-\(name)")
+            coming.gifts.arrival?.pull()
+            #expect(try await coming.wait { coming.gifts.arrival?.stage == .open })
+            try await coming.settle(1)
+            try await save(coming.camera(), "long/opened-\(name)")
+        }
+        // On the shelf, among ordinary ones.
+        let friends = GiftSamples.friends(), longs = GiftSamples.longNames.enumerated().map { index, one in
+            var gift = GiftSamples.long(index + 2)
+            let label = ["Songs for the night bus", "深夜巴士", "심야 버스에서 듣는 노래"][index / 3]
+            gift.card = GiftCard(label: index == 2 ? "" : label, to: one.to, from: one.from, note: GiftSamples.mei.card.note)
+            var record = gift.record(at: .now.addingTimeInterval(-Double(index) * 86_400))
+            record.sealed = index == 5 ? true : nil
+            return record
+        }
+        for (size, name) in [(Self.large, "1280x720"), (Self.small, "900x580")] {
+            ShelfStore.shared.stage([], friends: longs + friends, order: .recent, source: .friends)
+            try await openShelf(size, as: "long/shelf-\(name)")
+            for index in [1, 2, 8] { try await openShelf(size, pulling: longs[index].id, as: "long/pulled-\(GiftSamples.longNames[index].name)-\(name)") }
+        }
+    }
+
     /// The hardest names, on the pressing screen; and a full screen.
     @Test func hardTitles() async throws {
         let titles = ["Hi", "Pneumonoultramicroscopicsilico", "The very last night bus home 2", "夜班车上听的歌", "Mei 的深夜巴士 mix", "Party 🎉 time",

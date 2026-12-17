@@ -59,10 +59,12 @@ a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: 0 0 
 }
 .label b { position: absolute; left: 14%; right: 14%; bottom: 57.5%; font-size: 14cqw; font-weight: 900; line-height: .95; overflow-wrap: normal; word-break: normal; }
 .label p { position: relative; top: 60cqw; margin: 0 16%; font-size: 8.5cqw; font-weight: 600; line-height: 1.16; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.label p.long { white-space: normal; text-wrap: balance; overflow-wrap: normal; } /* (on a few lines, not small on one) */
 
 /* The words */
 .right { max-width: 620px; margin: 0 auto; padding: 30px max(20px, env(safe-area-inset-right)) max(34px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
 h1 { font-size: 26px; font-weight: 800; line-height: 1.12; text-wrap: balance; }
+h1.korean { word-break: keep-all; } /* (its words stay whole; Chinese breaks anywhere) */
 /* (Small as a long note gets there in pen, it's here again to be read.) */
 .note { margin-top: 10px; white-space: pre-line; color: #f3ece6; }
 

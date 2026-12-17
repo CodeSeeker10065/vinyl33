@@ -1,7 +1,7 @@
 // Puts the record from the link on the page. Its words only ever go in as
 // text, and its video IDs (checked by link.js) only into addresses.
 import { read } from './link.js';
-import { shade } from './handwriting.js';
+import { RULES, shade } from './handwriting.js';
 import { card, draw, pens, texture } from './sleeve.js';
 import { hint, song, ways } from './ways.js';
 
@@ -31,6 +31,7 @@ async function show() {
   const label = gift.label || (gift.from ? `A record from ${gift.from}` : 'A record for you');
   document.title = (gift.to ? gift.to + ', ' : '') + pressed;
   $('title').textContent = pressed;
+  $('title').classList.toggle('korean', /[가-힣]/.test(pressed));
   $('note').textContent = gift.note;
   $('note').hidden = !gift.note;
   $('label').textContent = label;
@@ -42,7 +43,9 @@ async function show() {
   $('songs').replaceChildren(...gift.songs.map(row));
   $('lost').hidden = true;
   $('gift').hidden = false;
-  fit($('label'));
+  $('label-to').classList.toggle('long', [...gift.to].length > RULES.names.short);
+  fit($('label'), 14, 0.31);
+  fit($('label-to'), 8.5, 0.145);
   write($('sleeve'), { title: label, to: gift.to, from: gift.from, note: gift.note }, shade(gift.songs[0].id));
 }
 
@@ -65,12 +68,14 @@ async function write(sleeve, words, tint) {
 }
 
 /// As big as there's room for on the label, as the app has it.
-async function fit(words) {
+async function fit(words, most, share) {
   await document.fonts?.load('900 20px "V33 Archivo"', words.textContent).catch(() => {});
-  const room = words.parentNode?.clientWidth * 0.31;
-  let size = 14;
+  const room = words.parentNode?.clientWidth * share;
+  let size = most;
+  words.style.overflowWrap = '';
   const put = () => { words.style.fontSize = size.toFixed(1) + 'cqw'; };
-  for (put(); size > 5 && (words.offsetHeight > room || words.scrollWidth > words.clientWidth); put()) size -= 0.4;
+  for (put(); size > most * 0.35 && (words.offsetHeight > room || words.scrollWidth > words.clientWidth); put()) size -= most / 35;
+  if (size <= most * 0.35) words.style.overflowWrap = 'anywhere'; // (one endless word)
 }
 
 function row({ id, title, artist }) {

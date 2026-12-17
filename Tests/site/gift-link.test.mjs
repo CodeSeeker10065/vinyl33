@@ -164,6 +164,32 @@ test('the page says what was sent', async () => {
   }
 });
 
+test('a long name is there whole', async () => {
+  const { part, show } = await open(browsers.mac);
+  const long = good.filter(({ gift }) => [...gift.card.to].length > 16), short = good.filter(({ gift }) => gift.card.to && [...gift.card.to].length <= 16);
+  assert.ok(long.length > 3 && short.length > 3);
+  for (const { payload, gift: { card } } of [...long, ...short]) {
+    await show(payload);
+    assert.equal(part('title').textContent, `${card.from || 'someone'} pressed you a record`);
+    assert.equal(part('label-to').textContent, `for ${card.to}`);
+    assert.equal(part('label-to').classes.has('long'), [...card.to].length > 16);
+    assert.equal(part('title').classes.has('korean'), /[가-힣]/.test(card.from));
+    const letters = (text) => text.replace(/\s/g, '').normalize('NFC');
+    assert.ok(letters(said(part('sleeve')).join('')).includes('for' + letters(card.to)));
+  }
+});
+
+// A letter is what's seen, in an older browser too.
+test('a name has room for 60 letters, however they are counted', async () => {
+  const { payload, gift } = good.find(({ name }) => name === 'never through a character');
+  const { Segmenter } = Intl;
+  try {
+    Intl.Segmenter = undefined;
+    assert.deepEqual(await read(payload).then(({ to, from }) => [to, from]), [gift.card.to, gift.card.from]);
+  } finally { Intl.Segmenter = Segmenter; }
+  assert.equal([...new Segmenter('en').segment(gift.card.from)].length, 60);
+});
+
 test('on a Mac the main button opens the app, and pressing it is never a dead end', async () => {
   const { part, show } = await open(browsers.mac);
   await show(good[0].payload);

@@ -68,7 +68,8 @@ struct GiftLabel: View, @preconcurrency Equatable {
     var body: some View {
         let d = diameter, title = d * 0.14
         let box = CGSize(width: d * 0.72, height: d * 0.31)
-        let size = GiftFaces.shared.size(face.title, 900, fitting: box, upTo: title, spacing: -0.17)
+        let size = GiftFaces.shared.size(face.title, 900, fitting: box, upTo: title, spacing: -0.17,
+                                          whole: face.title.unicodeScalars.count > Handwriting.Title.long)
         let small = d * 0.085
         ZStack {
             Circle().fill(GiftInk.orange)
@@ -82,11 +83,19 @@ struct GiftLabel: View, @preconcurrency Equatable {
             VStack(spacing: 0) {
                 if !face.card.to.isEmpty {
                     let to = "for " + face.card.to
-                    Text(to).font(.gift(GiftFaces.shared.size(to, 600, fitting: d * 0.66, upTo: small), 600))
+                    if face.card.to.unicodeScalars.count > Handwriting.Names.short {
+                        // (On a few lines, not small on one.)
+                        Text(to)
+                            .font(.gift(GiftFaces.shared.size(to, 600, fitting: CGSize(width: d * 0.66, height: d * 0.145), upTo: small, least: small * 0.3, whole: true), 600))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: d * 0.68)
+                    } else {
+                        Text(to).font(.gift(GiftFaces.shared.size(to, 600, fitting: d * 0.66, upTo: small), 600)).lineLimit(1)
+                    }
                 }
-                Text(face.count).font(.gift(small, 600))
+                Text(face.count).font(.gift(small, 600)).lineLimit(1)
             }
-            .lineLimit(1)
             .frame(width: d * 0.74, height: d * 0.24, alignment: .top)
             .offset(y: d * (0.6 + 0.12 - 0.5))
         }
