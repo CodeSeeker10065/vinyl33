@@ -21,11 +21,11 @@ main {
 h1 { font: 800 clamp(31px, 8.6vw, 44px)/1.06 var(--serif); letter-spacing: -.02em; margin: 0; text-wrap: balance; }
 p { margin: 0; }
 a { color: inherit; }
-a:focus-visible, summary:focus-visible { outline: 3px solid #d9682f; outline-offset: 3px; border-radius: 8px; }
+a:focus-visible { outline: 3px solid #d9682f; outline-offset: 3px; border-radius: 8px; }
 
-/* On a phone it's one column: the record, the words, play, the songs. */
+/* On a phone it's one column: the record, the words, the app, the songs. */
 .left, .right { display: contents; }
-.record { order: 1; } .words { order: 2; } .play { order: 3; } .songs { order: 4; } .mac { order: 5; }
+.record { order: 1; } .words { order: 2; } .app { order: 3; } .songs { order: 4; }
 
 /* The record */
 .record { position: relative; width: calc(var(--sleeve) * 1.434); height: var(--sleeve); margin: 0 auto 8px; }
@@ -68,7 +68,13 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #d9682f; outline-off
   background: #0000001a; font-weight: 600; font-size: 18px; text-decoration: none; text-align: center;
 }
 .pill.dark { background: var(--ink); color: #f9f3ea; font-weight: 700; }
-.play .pill { width: 100%; }
+
+/* The app, and YouTube Music as a quiet link under it */
+.app { text-align: center; color: var(--quiet); }
+.buttons { display: flex; flex-wrap: wrap; gap: 12px; color: var(--ink); }
+.buttons .pill { flex: 1 1 auto; }
+.about { margin-top: 12px; font-size: 16px; text-wrap: pretty; }
+.listen { display: inline-block; padding: 12px; text-decoration-color: #0003; text-underline-offset: 4px; }
 
 .songs { list-style: none; margin: 0; padding: 0; }
 .songs a { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 7px 0; border-bottom: 1px solid #0000001a; text-decoration: none; }
@@ -77,11 +83,6 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #d9682f; outline-off
 .song { flex: 1; display: flex; flex-direction: column; }
 .song b { font-weight: 600; }
 .song span { color: var(--quiet); font-size: 15px; }
-
-.mac { color: var(--quiet); text-align: center; }
-.mac summary { cursor: pointer; display: inline-block; padding: 12px; text-decoration: underline; text-decoration-color: #0003; text-underline-offset: 4px; list-style: none; }
-.mac summary::-webkit-details-marker { display: none; }
-.mac p { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; padding: 8px 0; color: var(--ink); }
 
 .lost { max-width: 500px; min-height: 100vh; min-height: 100dvh; justify-content: center; gap: 14px; }
 .lost p { font-size: 19px; color: var(--quiet); }
@@ -100,13 +101,11 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #d9682f; outline-off
   .cover { width: 34px; height: 34px; }
   .song { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 18px; }
   .song b { flex: 0 1 auto; } .song span { flex: 0 1 auto; text-align: right; max-width: 50%; }
-  .play .pill { width: auto; }
-  .mac { text-align: left; }
-  .mac p { justify-content: flex-start; padding: 0; }
-  .mac .pill { font-size: 16px; padding: 8px 20px; min-height: 48px; }
+  .app { text-align: left; }
+  .buttons .pill { flex: none; font-size: 17px; padding: 8px 22px; }
+  .listen { padding: 12px 0; }
 }
 @media (min-width: 760px) and (hover: hover) {
-  .mac summary { display: none; }
   .songs a:hover b { text-decoration: underline; text-underline-offset: 3px; }
   .pill:hover { filter: brightness(.94); } .pill.dark:hover { filter: brightness(1.35); }
 }
