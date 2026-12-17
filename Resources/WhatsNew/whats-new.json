@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "1.1.14",
+      "features": [
+        {
+          "title": "A sleeve written by hand",
+          "text": "A record for a friend comes in plain brown card, with the title, your names and your note written straight on it.",
+          "picture": "sleeve.jpg"
+        }
+      ]
+    },
+    {
       "version": "1.1.13",
       "features": [
         {
