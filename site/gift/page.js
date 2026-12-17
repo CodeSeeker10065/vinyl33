@@ -36,7 +36,6 @@ async function show() {
   $('label').textContent = label;
   $('label-to').textContent = gift.to && `for ${gift.to}`;
   $('label-count').textContent = count;
-  $('listen').href = song(gift.songs[0].id);
   $('about').textContent = offer.about;
   $('open').href = 'vinyl33://gift#' + payload; // (read: nothing but letters, digits, - _ and .)
   $('songs').replaceChildren(...gift.songs.map(row));

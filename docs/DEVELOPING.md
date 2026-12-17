@@ -120,6 +120,9 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 - What the page offers is decided in `site/gift/ways.js`: on a Mac, **Open in Vinyl 33⅓** (a page can't
   tell whether the app is there, so a line under it always says what to do if not); anywhere else,
   what the app is and where to get it.
+- Only each song's own row leads to YouTube Music. There's no link for the whole record, on purpose: an
+  address on YouTube Music takes one song or a list that's there already, so a mixtape's could only play its first
+  song, or lead to YouTube instead.
 - The page must not have `<meta name="referrer" content="no-referrer">`. In Safari a new tab opened
   from such a page takes the policy over: YouTube Music's own calls then say `Origin: null`, and it
   refuses those from anyone signed in ("Oops, something went wrong"). Each link and picture says

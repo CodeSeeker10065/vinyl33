@@ -69,7 +69,7 @@ test('the page has no referrer policy a new tab could take over', () => {
 test('instead each link and picture keeps the page to itself', () => {
   const html = file('site/gift/index.html').replace(/<!--[^]*?-->/g, ''), page = file('site/gift/page.js');
   const links = html.match(/<a\s[^>]*>/g).filter((link) => !link.includes('id="open"')); // (that one is the app's own)
-  assert.equal(links.length, 2);
+  assert.equal(links.length, 1);
   for (const link of links) assert.match(link, /target="_blank" rel="noopener noreferrer"/);
   assert.match(page, /link\.rel = 'noopener noreferrer';/);
   assert.ok(page.indexOf("picture.referrerPolicy = 'no-referrer'") > 0);
@@ -138,8 +138,9 @@ test('the page says what was sent', async () => {
   for (const { payload, gift } of good) {
     await show(payload);
     const addresses = gift.songs.map(({ videoId }) => 'https://music.youtube.com/watch?v=' + videoId);
-    assert.equal(part('listen').href, addresses[0]);
-    assert.deepEqual(part('songs').rows.map((row) => row.kids[0].href), addresses);
+    const links = part('songs').rows.map((row) => row.kids[0]);
+    assert.deepEqual(links.map((link) => link.href), addresses);
+    for (const link of links) assert.deepEqual([link.target, link.rel], ['_blank', 'noopener noreferrer']);
     assert.ok(part('title').textContent.endsWith('pressed you a record'));
   }
 });
@@ -166,9 +167,26 @@ test('anywhere else the main button is the app’s own page', async () => {
   }
 });
 
-test('YouTube Music is a quiet link, not a button', () => {
+// One for a whole mixtape could only play its first song, or lead to YouTube.
+test('no link claims to play the whole record: only its songs lead to YouTube Music', async () => {
+  const html = file('site/gift/index.html').replace(/<!--[^]*?-->/g, '');
+  const own = html.match(/<a\s[^>]*>/g).map((link) => link.match(/id="(\w+)"/)[1]);
+  assert.deepEqual(own, ['open', 'get']);
+  const all = html + ['page.js', 'ways.js', 'gift.css'].map((name) => file('site/gift/' + name)).join('\n');
+  assert.ok(!/listen on|id="listen"|\.listen\b|\('listen'\)|www\.youtube\.com|watch_videos|[?&]list=/i.test(all));
+  for (const browser of Object.values(browsers)) {
+    const { part, show } = await open(browser);
+    for (const { payload, gift } of good) {
+      await show(payload);
+      assert.doesNotMatch(part('get').href, /youtube/);
+      if (!part('open').hidden) assert.match(part('open').href, /^vinyl33:/);
+      assert.deepEqual(part('songs').rows.map((row) => new URL(row.kids[0].href).searchParams.get('v')), gift.songs.map(({ videoId }) => videoId));
+    }
+  }
+});
+
+test('there is one main button', () => {
   const html = file('site/gift/index.html');
-  assert.match(html, /<a class="listen" id="listen"[^>]*>Listen on YouTube Music<\/a>/);
   assert.match(html, /<a class="pill main" id="open" hidden>/);
   assert.equal(html.match(/pill main/g).length, 1);
 });
