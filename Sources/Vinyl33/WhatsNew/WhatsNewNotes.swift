@@ -190,7 +190,8 @@ struct WhatsNewMemory {
 
     static let settings = [
         "vinylHistory", "seenRecords", "likeHeartHintSeen", "shelfSortOrder", "shelfSource",
-        "coloredVinyl", "vinylLooks", "vinylRareStayRare", "vinylStyle", "syncedLyricsEnabled",
+        "coloredVinyl", "vinylLooks", "vinylRareStayRare", "vinylStyle", "vinylLookMode", "vinylOneLook",
+        "syncedLyricsEnabled",
         "autoFlipToDeck", "miniShowsLyrics", "pollingInterval", "checkForUpdatesAutomatically",
         "dismissedUpdateVersion", "panelScale.mini", "panelScale.pill", "panelScale.notch",
         "panelTopLeft.mini", "panelTopLeft.pill",

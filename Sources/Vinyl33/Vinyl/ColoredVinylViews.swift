@@ -20,6 +20,8 @@ struct PressingReader<Content: View>: View {
     @AppStorage(Settings.coloredVinylKey) private var colored = true
     @AppStorage(Settings.vinylLooksKey) private var looksChoice = ""
     @AppStorage(Settings.vinylRareStayRareKey) private var rareStayRare = true
+    @AppStorage(Settings.vinylLookModeKey) private var lookMode = VinylLookMode.mix.rawValue
+    @AppStorage(Settings.vinylOneLookKey) private var oneLook = VinylLookChoice.defaultOne.rawValue
     @State private var shown: VinylPressing?
 
     var body: some View {
@@ -29,7 +31,10 @@ struct PressingReader<Content: View>: View {
             .task(id: taskID) { await prepare() }
     }
 
-    private var mix: Set<VinylLook> { VinylLook.mix(from: looksChoice) }
+    /// The ticked mix, or the one look every record is pressed in.
+    private var mix: Set<VinylLook> {
+        VinylLookChoice(mode: lookMode, ticked: looksChoice, one: oneLook).looks
+    }
 
     private var picture: NSImage? {
         switch source {
@@ -62,7 +67,7 @@ struct PressingReader<Content: View>: View {
         case .image(let image): image.map { "\(UInt(bitPattern: ObjectIdentifier($0)))" } ?? "-"
         case .artwork(let artwork): artwork
         }
-        return "\(colored)|\(looksChoice)|\(rareStayRare)|\(cover)|\(title)"
+        return "\(colored)|\(lookMode)|\(oneLook)|\(looksChoice)|\(rareStayRare)|\(cover)|\(title)"
     }
 
     private func prepare() async {

@@ -63,12 +63,34 @@ final class Settings {
     /// Rare pressings (glow, glitter…) stay rare in the mix, like a real
     /// collection; off: every look in the mix equally often.
     nonisolated static let vinylRareStayRareKey = "vinylRareStayRare"
+    /// Mix (a look from the ticked ones per song) or One look (every record
+    /// in `vinylOneLookKey`'s look); the ticks are kept either way.
+    nonisolated static let vinylLookModeKey = "vinylLookMode"
+    /// The look of One look (a VinylLook raw value).
+    nonisolated static let vinylOneLookKey = "vinylOneLook"
     /// The old single choice ("auto" or one look), carried over once.
     private static let legacyVinylStyleKey = "vinylStyle"
 
     var vinylLooks: Set<VinylLook> {
         get { VinylLook.mix(from: defaults.string(forKey: Self.vinylLooksKey) ?? "") }
         set { defaults.set(VinylLook.mixString(newValue), forKey: Self.vinylLooksKey) }
+    }
+
+    /// Everything View ▸ Vinyl Looks is set to; only what changed is written.
+    var vinylLookChoice: VinylLookChoice {
+        get {
+            VinylLookChoice(colored: coloredVinyl,
+                            mode: defaults.string(forKey: Self.vinylLookModeKey) ?? "",
+                            ticked: defaults.string(forKey: Self.vinylLooksKey) ?? "",
+                            one: defaults.string(forKey: Self.vinylOneLookKey) ?? "")
+        }
+        set {
+            let old = vinylLookChoice
+            if newValue.colored != old.colored { coloredVinyl = newValue.colored }
+            if newValue.mode != old.mode { defaults.set(newValue.mode.rawValue, forKey: Self.vinylLookModeKey) }
+            if newValue.ticked != old.ticked { vinylLooks = newValue.ticked }
+            if newValue.one != old.one { defaults.set(newValue.one.rawValue, forKey: Self.vinylOneLookKey) }
+        }
     }
 
     var vinylRareStayRare: Bool {
@@ -83,6 +105,17 @@ final class Settings {
             vinylLooks = [look]
         }
         defaults.removeObject(forKey: Self.legacyVinylStyleKey)
+    }
+
+    /// The turntable the record sits on (View ▸ Turntable, or the deck's
+    /// turntable button). Stored as its raw value; missing or unknown:
+    /// today's deck. Views read it through @AppStorage with this key, so a
+    /// change shows at once.
+    nonisolated static let turntableKey = "turntable"
+
+    var turntable: Turntable {
+        get { Turntable(rawValue: defaults.string(forKey: Self.turntableKey) ?? "") ?? .original }
+        set { defaults.set(newValue.rawValue, forKey: Self.turntableKey) }
     }
 
     /// Size of the mini player / dock pill / notch island, as a scale of

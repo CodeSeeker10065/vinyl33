@@ -101,12 +101,40 @@ running underneath, so the music never stops.
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
   tri-colour, iridescent, glitter, glow in the dark, picture disc, halo…),
   the same in the crate, in flight and on the platter. The little
-  rainbow record beside the tonearm's pivot opens every look as a record: tick the
-  ones you like and each song is pressed in one of them (**All**: fully
-  random; one: every record in it, or right-click → Only…; **Black**: every
-  record classic black). **Rare stay rare** keeps specials like glow in the
-  dark occasional; untick it for an even mix. View → **Vinyl Looks** and
+  rainbow record beside the tonearm's pivot opens the vinyl looks, with a
+  **Mix / One look** switch at the top:
+  - **Mix** shows every look as a record: tick the ones you like and each
+    song is pressed in one of them, the same one every time it plays
+    (**All**: fully random; **Black**: every record classic black). **Rare
+    stay rare** keeps specials like glow in the dark occasional; untick it
+    for an even mix.
+  - **One look** presses every record in one look: a made-up song's record
+    sits half out of its sleeve, and a wheel of five looks curves around
+    it, the chosen one in the middle and named, its neighbours dimmer.
+    Click a look or scroll and the wheel turns a step at a time (half a
+    second, calm); the big record fades to the new look, and once the wheel
+    rests every record (platter, crate, shelf, flight, mini players) fades
+    into it. Each record keeps its own colours and its own swirl or
+    splatter. Right-click a look in Mix → **Only…** does the same in one
+    click.
+  The ticks are kept while One look is on, so back in **Mix** every record
+  has its old look again. Nothing is stored per record, so shelf records
+  follow the choice too; friends' records keep their own. View → **Vinyl
+  Looks** (Mix of Ticked Looks, One Look ▸, the looks to tick) and
   **Colored Vinyl** do the same from the menu.
+- **Turntables**: the record can sit on one of five decks: today's deck
+  (the record on its own, the default), **Silver DJ** (direct drive, strobe
+  dots, S-shaped arm, pitch slider), **White ’60s** (white plinth, light wood
+  sides), **Walnut ’70s** (walnut, brushed aluminium, belt drive)
+  and **Suitcase** (turquoise case, speaker in the deck). The small
+  turntable button beside the rainbow record (the two sit in the same spot
+  on every deck) moves to the next deck in one
+  click; View → **Turntable** goes straight to any of them (or **Next
+  Turntable**). The plinth crossfades in 0.6 s while the record keeps
+  spinning, and the choice is kept across launches. Knobs, sliders and speed
+  switches are only decoration: they never change the sound, speed or volume.
+  The strobe dots turn with the platter; nothing redraws while the deck is
+  still. Mini, pill and notch look the same on every deck.
 - **Update check**: at launch and every 6 hours the app asks GitHub for the
   newest release (an anonymous request for the public release list; nothing
   about you is sent). A newer version shows an **Update** pill on the deck;
@@ -146,7 +174,8 @@ running underneath, so the music never stops.
 - **Welcome tour**: the first time a new user's song brings up the deck, it
   dims and a soft warm light goes round it, from one real control to the
   next, with a small paper note beside each: the sleeve, the heart,
-  Lyrics, Up next, the keep button, the Shelf, the vinyl looks, the sizes, and
+  Lyrics, Up next, the keep button, the Shelf, the turntable and vinyl looks
+  buttons (lit together), the sizes, and
   last the album wall itself. The last note says where to find the tour again.
   **Next**, Return, → or a click on the lit control goes on, ← goes back, Esc
   or **Skip tour** ends it. What can't be shown right now (the heart when

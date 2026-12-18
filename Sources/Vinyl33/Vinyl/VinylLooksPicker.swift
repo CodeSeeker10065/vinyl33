@@ -21,7 +21,6 @@ struct VinylLooksButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .tourStop(.looks, .capsule)
         .onHover { hovering = $0 }
         .help("Vinyl looks")
         .popover(isPresented: $open, arrowEdge: .bottom) {
@@ -56,7 +55,7 @@ struct VinylLooksIcon: View {
 /// One record per look, on a sample cover that suits it (the reference
 /// sheet's), so the picker shows what each pressing really looks like.
 @MainActor
-private enum LookSamples {
+enum LookSamples {
     static let pressings: [VinylLook: VinylPressing] = {
         var result: [VinylLook: VinylPressing] = [:]
         for look in VinylLook.allCases where look != .black {
@@ -68,22 +67,58 @@ private enum LookSamples {
         }
         return result
     }()
+
+    /// One look's big record: a made-up song, its sleeve a made-up cover.
+    static let sleeve = ColoredVinylDebug.cover(named: "teal")
+    static let songTitle = "Slow Rotation"
+    static let songArtist = "Nova Lane"
+    private static var big: [VinylLook: VinylPressing] = [:]
+
+    static func bigPressing(_ look: VinylLook) -> VinylPressing? {
+        guard look != .black else { return nil }
+        if let known = big[look] { return known }
+        let pressing = VinylPressing.make(colors: VinylPalette.shared.analyze(sleeve), title: songTitle,
+                                          mix: [look], picture: sleeve)
+        big[look] = pressing
+        return pressing
+    }
 }
 
-/// Every look as a record: tap to put it in the mix or take it out,
-/// right-click for "only this one".
+/// The vinyl looks: Mix (every look as a record, tap to put it in the mix
+/// or take it out, right-click for "only this one") or One look (the big
+/// record and a wheel of looks to turn).
 struct VinylLooksPicker: View {
     @AppStorage(Settings.coloredVinylKey) private var colored = true
     @AppStorage(Settings.vinylLooksKey) private var looksChoice = ""
     @AppStorage(Settings.vinylRareStayRareKey) private var rareStayRare = true
+    @AppStorage(Settings.vinylLookModeKey) private var lookMode = VinylLookMode.mix.rawValue
+    @AppStorage(Settings.vinylOneLookKey) private var oneLook = VinylLookChoice.defaultOne.rawValue
 
     private static let disc: CGFloat = 66
     private static let cellWidth: CGFloat = 82
     private static let perRow = 6
+    /// The grid's width: One look takes the same room.
+    static let width = cellWidth * CGFloat(perRow) + 6 * CGFloat(perRow - 1)
+
+    private var choice: VinylLookChoice {
+        VinylLookChoice(colored: colored, mode: lookMode, ticked: looksChoice, one: oneLook)
+    }
+
+    /// Writes back only what changed (records re-press on any change).
+    private func update(_ change: (inout VinylLookChoice) -> Void) {
+        let old = choice
+        var next = old
+        change(&next)
+        if next.colored != old.colored { colored = next.colored }
+        if next.mode != old.mode { lookMode = next.mode.rawValue }
+        if next.ticked != old.ticked { looksChoice = VinylLook.mixString(next.ticked) }
+        if next.one != old.one { oneLook = next.one.rawValue }
+    }
 
     /// What records are pressed in now (Colored Vinyl off: black only).
-    private var mix: Set<VinylLook> { colored ? VinylLook.mix(from: looksChoice) : [.black] }
+    private var mix: Set<VinylLook> { choice.shownMix }
     private var all: Bool { mix.count == VinylLook.allCases.count }
+    private var oneMode: Bool { choice.mode == .one }
 
     private var rows: [[VinylLook]] {
         let looks = VinylLook.allCases
@@ -94,18 +129,54 @@ struct VinylLooksPicker: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Grid(alignment: .top, horizontalSpacing: 6, verticalSpacing: 10) {
-                ForEach(rows.indices, id: \.self) { r in
-                    GridRow { ForEach(rows[r], id: \.self) { look in cell(look) } }
+            modeSwitch
+            // Both take the grid's room, so the popover keeps its size.
+            mixBody
+                .opacity(oneMode ? 0 : 1)
+                .allowsHitTesting(!oneMode)
+                .accessibilityHidden(oneMode)
+                .overlay {
+                    if oneMode {
+                        OneLookWheel(chosen: choice.shownOne) { look in update { $0.pick(look) } }
+                            .transition(.opacity)
+                    }
                 }
-            }
-            controls
+                .animation(.easeInOut(duration: 0.3), value: oneMode)
         }
         .padding(14)
         .task {
             for pressing in LookSamples.pressings.values {
                 await VinylPalette.shared.prepareTexture(for: pressing)
             }
+        }
+    }
+
+    private var modeSwitch: some View {
+        HStack(spacing: 10) {
+            Picker("", selection: Binding(get: { choice.mode },
+                                          set: { mode in update { $0.mode = mode } })) {
+                Text("Mix").tag(VinylLookMode.mix)
+                Text("One look").tag(VinylLookMode.one)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            Text(oneMode ? "Every song pressed in the same look" : "Each song gets one of the ticked looks")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .controlSize(.small)
+    }
+
+    private var mixBody: some View {
+        VStack(spacing: 12) {
+            Grid(alignment: .top, horizontalSpacing: 6, verticalSpacing: 10) {
+                ForEach(rows.indices, id: \.self) { r in
+                    GridRow { ForEach(rows[r], id: \.self) { look in cell(look) } }
+                }
+            }
+            controls
         }
     }
 
@@ -138,18 +209,18 @@ struct VinylLooksPicker: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Only \(look.title)") { set([look]) }
+            Button("Only \(look.title)") { update { $0.pick(look) } }
         }
     }
 
     private var controls: some View {
         HStack(spacing: 8) {
-            Button { set(Set(VinylLook.allCases)) } label: {
+            Button { update { $0.setMix(Set(VinylLook.allCases)) } } label: {
                 Label("All", systemImage: "shuffle")
             }
             .disabled(all)
             .help("Every look, at random")
-            Button { set([.black]) } label: {
+            Button { update { $0.setMix([.black]) } } label: {
                 Label("Black", systemImage: "circle.fill")
             }
             .disabled(mix == [.black])
@@ -165,25 +236,9 @@ struct VinylLooksPicker: View {
     }
 
     private func toggle(_ look: VinylLook) {
-        var next = mix
-        if next.contains(look) {
-            guard next.count > 1 else { NSSound.beep(); return }
-            next.remove(look)
-        } else {
-            next.insert(look)
-        }
-        set(next)
-    }
-
-    /// Black only is kept as Colored Vinyl off (as View ▸ Colored Vinyl
-    /// does); picking a look again turns colour back on.
-    private func set(_ next: Set<VinylLook>) {
-        if next == [.black] {
-            colored = false
-        } else {
-            looksChoice = VinylLook.mixString(next)
-            colored = true
-        }
+        var refused = false
+        update { refused = !$0.toggle(look) }
+        if refused { NSSound.beep() }
     }
 
     /// VINYL33_SNAPSHOT_VIEW=looks: renders the picker and quits.

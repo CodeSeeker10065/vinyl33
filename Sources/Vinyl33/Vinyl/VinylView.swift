@@ -27,6 +27,7 @@ struct VinylView: View {
     var initialAlbumBack: AlbumBackModel? // snapshot/debug hook
     var initialShowShelf = false  // snapshot/debug hook
     var initialShelfPull: String? // snapshot/debug hook
+    var turntable: Turntable? // snapshot/debug hook (else the saved choice)
 
     /// A friend's record landing on the deck.
     @Environment(GiftPost.self) private var gifts: GiftPost?
@@ -43,6 +44,14 @@ struct VinylView: View {
     /// The sleeve shows its back (kept across songs).
     @State private var sleeveFlipped = false
     @State private var albumBack = AlbumBackModel()
+    /// The turntable the record sits on (View ▸ Turntable, the turntable button).
+    @AppStorage(Settings.turntableKey) private var turntableChoice = Turntable.original.rawValue
+
+    private var deckKind: Turntable { turntable ?? Turntable(rawValue: turntableChoice) ?? .original }
+
+    private var turntableBinding: Binding<Turntable> {
+        Binding(get: { deckKind }, set: { turntableChoice = $0.rawValue })
+    }
 
     // The body's changes are watched in a few steps, one property each: as a
     // single chain it's more than a slower Mac's compiler gets through.
@@ -338,6 +347,9 @@ struct VinylView: View {
         }
     }
 
+    /// A new turntable fades in over the old one this long (the record spins on).
+    static let turntableFade: TimeInterval = 0.6
+
     private func content(now: Date) -> some View {
         GeometryReader { geo in
             let drop = self.drop ?? initialDrop
@@ -353,13 +365,28 @@ struct VinylView: View {
             // Record overlaps the sleeve's right edge by ~16% of its width.
             let discCenter = CGPoint(x: sleeveCenter.x + sleeveSize / 2 + discDiameter * 0.34,
                                      y: sleeveCenter.y)
-            let pivot = CGPoint(
+            let originalPivot = CGPoint(
                 x: min(discCenter.x + discDiameter * 0.60, geo.size.width - 40),
                 y: max(sleeveCenter.y - discDiameter * 0.66, 40)
             )
+            let kind = deckKind
+            let table = TurntableLayout(stage: geo.size, discCenter: discCenter, discDiameter: discDiameter,
+                                        originalPivot: originalPivot)
+            let pivot = table.pivot(kind)
 
             ZStack {
                 BackgroundView(artwork: state.artwork)
+
+                // The turntable's plinth, behind the sleeve; a new one fades in over the old.
+                ZStack {
+                    if kind != .original {
+                        TurntableBase(turntable: kind, layout: table)
+                            .equatable()
+                            .id(kind)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: Self.turntableFade), value: kind)
 
                 if showLyrics {
                     LyricsPanel(state: state, size: sleeveSize, now: now)
@@ -385,34 +412,59 @@ struct VinylView: View {
                         .transition(.opacity)
                 }
 
+                ZStack {
+                    if kind != .original {
+                        TurntablePlatter(turntable: kind, discDiameter: discDiameter,
+                                         platterDiameter: table.platterDiameter(kind), angle: spin.angle)
+                            .id(kind)
+                            .transition(.opacity)
+                    }
+                }
+                .position(discCenter)
+                .animation(.easeInOut(duration: Self.turntableFade), value: kind)
+
                 RecordView(state: state, angle: spin.angle, diameter: discDiameter)
                     .contextMenu { LikeMenuItems(state: state, commands: commands) }
                     .modifier(LiftedOff(lifted: deckCleared))
                     .position(discCenter)
 
-                TonearmView(state: state, now: now,
-                            discCenter: discCenter, discRadius: discDiameter / 2,
-                            pivot: pivot, dragFraction: $dragFraction,
-                            onTap: { commands.playPause() },
-                            onDrop: { fraction in
-                                if let fraction {
-                                    // Needle dropped on the record: cue there,
-                                    // and start the music if it was stopped.
-                                    commands.seek(to: fraction * state.duration)
-                                    if !state.isPlaying { commands.playPause() }
-                                } else if state.isPlaying {
-                                    // Needle lifted off the edge: stop.
-                                    commands.playPause()
-                                }
-                            })
-                    // Off while a record is being put on; back with it.
-                    .opacity(deckCleared ? 0 : 1)
-                    .animation(.easeOut(duration: 0.35), value: deckCleared)
+                // Each turntable its own arm: the new one fades in as the old fades out.
+                ZStack {
+                    TonearmView(state: state, now: now,
+                                discCenter: discCenter, discRadius: discDiameter / 2,
+                                pivot: pivot, style: kind, dragFraction: $dragFraction,
+                                onTap: { commands.playPause() },
+                                onDrop: { fraction in
+                                    if let fraction {
+                                        // Needle dropped on the record: cue there,
+                                        // and start the music if it was stopped.
+                                        commands.seek(to: fraction * state.duration)
+                                        if !state.isPlaying { commands.playPause() }
+                                    } else if state.isPlaying {
+                                        // Needle lifted off the edge: stop.
+                                        commands.playPause()
+                                    }
+                                })
+                        // Off while a record is being put on; back with it.
+                        .opacity(deckCleared ? 0 : 1)
+                        .animation(.easeOut(duration: 0.35), value: deckCleared)
+                        .id(kind)
+                        .transition(.opacity)
+                }
+                .animation(.easeInOut(duration: Self.turntableFade), value: kind)
 
-                // Vinyl looks: beside the tonearm's pivot, clear of its swing.
-                VinylLooksButton(open: $showLooks)
-                    .position(x: pivot.x - 60, y: pivot.y + 6)
-                    .opacity(deckCleared ? 0 : 1)
+                // The turntable the record is on, and the vinyl looks: beside
+                // today's tonearm pivot, clear of its swing, and in that same
+                // spot on every turntable, so they never move when the deck
+                // changes (each deck's arm and controls sit lower and further
+                // right). The tour lights the two together.
+                HStack(spacing: 8) {
+                    TurntableButton(turntable: turntableBinding)
+                    VinylLooksButton(open: $showLooks)
+                }
+                .tourStop(.looks, .capsule)
+                .position(x: originalPivot.x - 82, y: originalPivot.y + 6)
+                .opacity(deckCleared ? 0 : 1)
 
                 if let drop {
                     dropLayer(drop, stage: geo.size, sleeveSize: sleeveSize,
@@ -704,6 +756,7 @@ private struct TonearmView: View {
     let discCenter: CGPoint
     let discRadius: CGFloat
     let pivot: CGPoint
+    var style: Turntable = .original
     @Binding var dragFraction: Double?
     let onTap: () -> Void
     /// Called when a drag ends: a groove fraction, or nil = lifted off the record.
@@ -757,7 +810,17 @@ private struct TonearmView: View {
             .gesture(armDrag)
     }
 
+    @ViewBuilder
     private func arm(length: CGFloat) -> some View {
+        if style != .original {
+            TurntableArm(style: style, length: length).equatable()
+                .contentShape(Rectangle().inset(by: -14))
+        } else {
+            originalArm(length: length)
+        }
+    }
+
+    private func originalArm(length: CGFloat) -> some View {
         VStack(spacing: 0) {
             // Pivot housing
             RoundedRectangle(cornerRadius: 4)
