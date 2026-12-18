@@ -1129,8 +1129,9 @@ private struct BottomBar: View {
         GeometryReader { geo in
             let split = CrateSplit(window: geo.size.width, preferred: crateWidth)
             let width = split.dragged(by: resize)
+            let available = geo.size.width - 2 * split.padding - CrateSplit.grip - width
             HStack(spacing: 0) {
-                playback
+                playback(roomForLabels: available >= 760)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 CrateResizeHandle(split: split, preferred: $crateWidth, translation: $resize)
                 crate(width: width)
@@ -1142,7 +1143,7 @@ private struct BottomBar: View {
         }
     }
 
-    private var playback: some View {
+    private func playback(roomForLabels: Bool) -> some View {
         HStack(spacing: 10) {
             // Transport
             HStack(spacing: 12) {
@@ -1188,6 +1189,7 @@ private struct BottomBar: View {
                 }
                 .tourStop(.upNext, .capsule)
                 ShelfControls(state: state, showShelf: $showShelf)
+                    .fixedSize(horizontal: roomForLabels, vertical: false)
             }
 
             if state.hasTrack {
