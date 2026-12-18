@@ -85,6 +85,17 @@ final class Settings {
         defaults.removeObject(forKey: Self.legacyVinylStyleKey)
     }
 
+    /// The turntable the record sits on (View ▸ Turntable, or the deck's
+    /// turntable button). Stored as its raw value; missing or unknown:
+    /// today's deck. Views read it through @AppStorage with this key, so a
+    /// change shows at once.
+    nonisolated static let turntableKey = "turntable"
+
+    var turntable: Turntable {
+        get { Turntable(rawValue: defaults.string(forKey: Self.turntableKey) ?? "") ?? .original }
+        set { defaults.set(newValue.rawValue, forKey: Self.turntableKey) }
+    }
+
     /// Size of the mini player / dock pill / notch island, as a scale of
     /// its default size (1 = default).
     func panelScale(for mode: DisplayMode) -> CGFloat {

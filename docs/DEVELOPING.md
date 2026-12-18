@@ -42,6 +42,7 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 #   VINYL33_GIFT_RENDER=<folder> swift test --no-parallel --filter GiftRender
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
 # everything that shows lyrics, with timed and with plain ones, and the swap between them, offscreen: VINYL33_LYRICS_RENDER=<folder> swift test --filter LyricsRender
+# every turntable and the dust cover, offscreen (three sizes, the button, the lid half down and shut, the tour on a turntable): VINYL33_TURNTABLE_RENDER=<folder> swift test --filter TurntableRenders
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)
 ```
 

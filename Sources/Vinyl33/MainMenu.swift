@@ -88,6 +88,7 @@ enum MainMenu {
         synced.toolTip = LyricsProvider.menuHelp
         view.addItem(ColoredVinylMenu.item())
         view.addItem(ColoredVinylMenu.styleItem())
+        view.addItem(TurntableMenu.item())
         addSubmenu(view, titled: "View", to: main)
 
         // Song menu: like / not for me (also on the sleeve's and record's

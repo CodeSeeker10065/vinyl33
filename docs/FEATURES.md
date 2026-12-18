@@ -107,6 +107,22 @@ running underneath, so the music never stops.
   record classic black). **Rare stay rare** keeps specials like glow in the
   dark occasional; untick it for an even mix. View → **Vinyl Looks** and
   **Colored Vinyl** do the same from the menu.
+- **Turntables**: the record can sit on one of five decks: today's deck
+  (the record on its own, the default), **Silver DJ** (direct drive, strobe
+  dots, S-shaped arm, pitch slider), **White ’60s** (white plinth, light wood
+  sides, clear lid), **Walnut ’70s** (walnut, brushed aluminium, belt drive)
+  and **Suitcase** (turquoise case, gingham lid open behind). The small
+  turntable button beside the rainbow record moves to the next deck in one
+  click; View → **Turntable** goes straight to any of them (or **Next
+  Turntable**). The plinth crossfades in 0.6 s while the record keeps
+  spinning, and the choice is kept across launches. Knobs, sliders and speed
+  switches are only decoration: they never change the sound, speed or volume.
+  The strobe dots turn with the platter; nothing redraws while the deck is
+  still. Mini, pill and notch look the same on every deck.
+- **Dust cover**: after 1 minute stopped, a dust cover slowly lowers over the
+  deck (2.5 s, eased) and playing lifts it again (1.2 s); with Reduce Motion
+  it fades instead. It covers the deck only, never the sleeve, and costs
+  nothing while open or shut.
 - **Update check**: at launch and every 6 hours the app asks GitHub for the
   newest release (an anonymous request for the public release list; nothing
   about you is sent). A newer version shows an **Update** pill on the deck;
