@@ -101,11 +101,26 @@ running underneath, so the music never stops.
   opaque pastel, clear, marble, splatter, starburst, smoke, half & half,
   tri-colour, iridescent, glitter, glow in the dark, picture disc, halo…),
   the same in the crate, in flight and on the platter. The little
-  rainbow record beside the tonearm's pivot opens every look as a record: tick the
-  ones you like and each song is pressed in one of them (**All**: fully
-  random; one: every record in it, or right-click → Only…; **Black**: every
-  record classic black). **Rare stay rare** keeps specials like glow in the
-  dark occasional; untick it for an even mix. View → **Vinyl Looks** and
+  rainbow record beside the tonearm's pivot opens the vinyl looks, with a
+  **Mix / One look** switch at the top:
+  - **Mix** shows every look as a record: tick the ones you like and each
+    song is pressed in one of them, the same one every time it plays
+    (**All**: fully random; **Black**: every record classic black). **Rare
+    stay rare** keeps specials like glow in the dark occasional; untick it
+    for an even mix.
+  - **One look** presses every record in one look: a made-up song's record
+    sits half out of its sleeve, and a wheel of five looks curves around
+    it, the chosen one in the middle and named, its neighbours dimmer.
+    Click a look or scroll and the wheel turns a step at a time (half a
+    second, calm); the big record fades to the new look, and once the wheel
+    rests every record (platter, crate, shelf, flight, mini players) fades
+    into it. Each record keeps its own colours and its own swirl or
+    splatter. Right-click a look in Mix → **Only…** does the same in one
+    click.
+  The ticks are kept while One look is on, so back in **Mix** every record
+  has its old look again. Nothing is stored per record, so shelf records
+  follow the choice too; friends' records keep their own. View → **Vinyl
+  Looks** (Mix of Ticked Looks, One Look ▸, the looks to tick) and
   **Colored Vinyl** do the same from the menu.
 - **Update check**: at launch and every 6 hours the app asks GitHub for the
   newest release (an anonymous request for the public release list; nothing

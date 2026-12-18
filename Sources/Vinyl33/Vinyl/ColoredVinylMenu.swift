@@ -1,9 +1,9 @@
 import AppKit
 
 /// View ▸ Colored Vinyl (coloured pressings on, or every record classic
-/// black) and View ▸ Vinyl Looks (which looks are in the mix), the menu
-/// twins of the deck's vinyl looks button. Records follow both live (they
-/// read them via @AppStorage).
+/// black) and View ▸ Vinyl Looks (Mix of the ticked looks, or One Look),
+/// the menu twins of the deck's vinyl looks button. Records follow both
+/// live (they read them via @AppStorage).
 @MainActor
 enum ColoredVinylMenu {
     static func item() -> NSMenuItem {
@@ -15,6 +15,19 @@ enum ColoredVinylMenu {
 
     static func styleItem() -> NSMenuItem {
         let menu = NSMenu(title: "Vinyl Looks")
+        menu.delegate = Target.shared
+        menu.addItem(entry("Mix of Ticked Looks", #selector(Target.selectMix(_:))))
+        let one = NSMenu(title: "One Look")
+        for look in VinylLook.allCases {
+            let item = entry(look.title, #selector(Target.pickOne(_:)))
+            item.representedObject = look.rawValue
+            one.addItem(item)
+        }
+        let oneItem = NSMenuItem(title: "One Look", action: nil, keyEquivalent: "")
+        oneItem.submenu = one
+        oneItem.tag = Target.oneLookTag
+        menu.addItem(oneItem)
+        menu.addItem(.separator())
         menu.addItem(entry("All Looks (Random)", #selector(Target.selectAll(_:))))
         for look in VinylLook.allCases {
             let item = entry(look.title, #selector(Target.toggleLook(_:)))
@@ -35,49 +48,72 @@ enum ColoredVinylMenu {
     }
 
     @MainActor
-    final class Target: NSObject, NSMenuItemValidation {
+    final class Target: NSObject, NSMenuItemValidation, NSMenuDelegate {
         static let shared = Target()
+        static let oneLookTag = 3301
 
         @objc func toggle(_ sender: Any?) {
             Settings.shared.coloredVinyl.toggle()
         }
 
-        @objc func selectAll(_ sender: Any?) {
-            Settings.shared.vinylLooks = Set(VinylLook.allCases)
+        /// Back to the ticked mix, every record its old look.
+        @objc func selectMix(_ sender: Any?) {
+            Settings.shared.vinylLookChoice.mode = .mix
         }
 
-        /// In or out of the mix (the last look stays: the mix is never empty).
-        @objc func toggleLook(_ sender: NSMenuItem) {
-            guard let raw = sender.representedObject as? String, let look = VinylLook(rawValue: raw)
+        /// One look for every record (colour back on).
+        @objc func pickOne(_ sender: NSMenuItem) {
+            guard let look = (sender.representedObject as? String).flatMap(VinylLook.init(rawValue:))
             else { return }
-            var mix = Settings.shared.vinylLooks
-            if mix.contains(look) {
-                guard mix.count > 1 else { NSSound.beep(); return }
-                mix.remove(look)
-            } else {
-                mix.insert(look)
-            }
-            Settings.shared.vinylLooks = mix
+            Settings.shared.vinylLookChoice.pick(look)
+        }
+
+        @objc func selectAll(_ sender: Any?) {
+            Settings.shared.vinylLookChoice.setMix(Set(VinylLook.allCases))
+        }
+
+        /// In or out of the mix, and the mix in use again if One look was
+        /// (the last look stays: the mix is never empty).
+        @objc func toggleLook(_ sender: NSMenuItem) {
+            guard let look = (sender.representedObject as? String).flatMap(VinylLook.init(rawValue:))
+            else { return }
+            var choice = Settings.shared.vinylLookChoice
+            guard choice.toggle(look) else { NSSound.beep(); return }
+            Settings.shared.vinylLookChoice = choice
         }
 
         @objc func toggleRare(_ sender: Any?) {
             Settings.shared.vinylRareStayRare.toggle()
         }
 
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            let choice = Settings.shared.vinylLookChoice
+            menu.item(withTag: Self.oneLookTag)?.state = choice.mode == .one ? .on : .off
+        }
+
         func validateMenuItem(_ item: NSMenuItem) -> Bool {
             let settings = Settings.shared
+            let choice = settings.vinylLookChoice
+            let mixInUse = choice.mode == .mix
             switch item.action {
             case #selector(toggle(_:)):
                 item.state = settings.coloredVinyl ? .on : .off
                 return true
+            case #selector(selectMix(_:)):
+                item.state = mixInUse ? .on : .off
+                return true
+            case #selector(pickOne(_:)):
+                let look = (item.representedObject as? String).flatMap(VinylLook.init(rawValue:))
+                item.state = !mixInUse && look == choice.shownOne ? .on : .off
+                return true
             case #selector(selectAll(_:)):
-                item.state = settings.vinylLooks.count == VinylLook.allCases.count ? .on : .off
+                item.state = mixInUse && choice.ticked.count == VinylLook.allCases.count ? .on : .off
             case #selector(toggleLook(_:)):
                 let look = (item.representedObject as? String).flatMap(VinylLook.init(rawValue:))
-                item.state = look.map(settings.vinylLooks.contains) == true ? .on : .off
+                item.state = look.map(choice.ticked.contains) == true ? .on : .off
             case #selector(toggleRare(_:)):
                 item.state = settings.vinylRareStayRare ? .on : .off
-                return settings.coloredVinyl && settings.vinylLooks.count > 1
+                return settings.coloredVinyl && mixInUse && choice.ticked.count > 1
             default:
                 break
             }
