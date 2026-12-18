@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "1.1.16",
+      "features": [
+        {
+          "title": "Pick your turntable",
+          "text": "Four new decks beside today's one: Silver DJ, White '60s, Walnut '70s and Suitcase. The button by the rainbow record switches."
+        },
+        {
+          "title": "One look for every record",
+          "text": "In Vinyl Looks, Mix keeps picking from the looks you've ticked. One look puts every record in the look you pick on the wheel."
+        }
+      ]
+    },
+    {
       "version": "1.1.15",
       "features": [
         {
