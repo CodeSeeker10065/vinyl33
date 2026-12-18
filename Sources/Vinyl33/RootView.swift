@@ -88,7 +88,8 @@ struct RootView: View {
     private var deck: VinylView {
         VinylView(state: state, history: history, commands: commands,
                   onBrowse: { browse() },
-                  onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates, tour: tour)
+                  onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates, tour: tour,
+                  deckIsFree: isDeckFree)
     }
 
     private func browse() {

@@ -24,6 +24,16 @@ running underneath, so the music never stops.
 - **Turntable deck**: sleeve + spinning record with motor spin-up/down,
   groove-accurate tonearm (angle solved from real geometry), drag-to-seek,
   needle-drop to cue, blurred-artwork ambience.
+- **Change records.** Swipe two fingers left over the record or cover for
+  the next song, or right for the previous one. You can also drag with the
+  mouse. A short swipe springs back. The deck's arrows do the same change,
+  sliding the record into its sleeve and drawing out the next one.
+  Untick **View → Record Change Sounds** to silence the tape, sleeve and
+  needle. The deck skips the animation when Reduce Motion is on.
+
+  <img src="images/record-in.webp" width="49%" alt="The outgoing record sliding into its sleeve">
+  <img src="images/record-out.webp" width="49%" alt="The next record sliding out of its sleeve">
+
 - **Lyrics**: timed ones when they exist, karaoke-style, the line being sung
   lit and kept in the middle. Scroll to read ahead: the list stays where you
   put it, then glides back about four seconds after you stop. The app takes
@@ -44,6 +54,13 @@ running underneath, so the music never stops.
 - **The crate**: every track you play stacks a sleeve; click one to spin it
   again — it replays that exact song directly. Plus a "search…" box that
   flips to YouTube Music's search results so you can pick what to play.
+  Scroll sideways through recent covers. Drag the double line beside search
+  to give them more or less room. The deck remembers the width on this Mac.
+  Double-click the line to return to automatic sizing.
+
+  ![The compact crate with more room for playback](images/crate-compact.webp)
+  ![The expanded crate with more recent covers visible](images/crate-expanded.webp)
+
 - **Back of the sleeve**: click the deck's sleeve to flip it over and read
   the back cover: the album the song comes from, its tracklist split into
   side A and side B, the playing song marked. Click a track to play it. If

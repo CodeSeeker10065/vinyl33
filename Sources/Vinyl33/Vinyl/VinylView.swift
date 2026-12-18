@@ -18,6 +18,7 @@ struct VinylView: View {
     var updates = UpdateChecker.shared
     /// The welcome tour, whose stops are this view's controls.
     var tour: WelcomeTour?
+    var deckIsFree = true
 
     var initialShowLyrics = false // snapshot/debug hook
     var initialShowQueue = false  // snapshot/debug hook
@@ -43,6 +44,10 @@ struct VinylView: View {
     /// The sleeve shows its back (kept across songs).
     @State private var sleeveFlipped = false
     @State private var albumBack = AlbumBackModel()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var change: RecordChange?
+    @State private var scrollOffset: CGFloat = 0
+    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.3))) private var dragOffset: CGFloat = 0
 
     // The body's changes are watched in a few steps, one property each: as a
     // single chain it's more than a slower Mac's compiler gets through.
@@ -56,18 +61,54 @@ struct VinylView: View {
             content(now: context.date)
                 .onChange(of: context.date) { (_: Date, now: Date) in
                     CratePerf.shared.countDeckFrame()
-                    spin.tick(now, playing: state.isPlaying)
+                    if let change, change.advance(at: now, state: state) { self.change = nil }
+                    spin.tick(now, playing: state.isPlaying, braking: armUp(at: now))
                 }
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .environment(\.welcomeTour, tour)
+        .onChange(of: canSwipe) { if !canSwipe { scrollOffset = 0 } }
+        .onChange(of: change?.exchangeStart) {
+            if change?.exchangeStart != nil { RecordSound.shared.play(.open) }
+        }
         .onAppear {
             if initialShowLyrics { showLyrics = true }
             if initialShowQueue { showQueue = true }
             if initialSleeveFlipped { sleeveFlipped = true }
             if initialShowShelf { showShelf = true }
         }
+    }
+
+    private var canSwipe: Bool {
+        deckIsFree && state.isReady && state.hasTrack && change == nil && dragFraction == nil
+            && !showQueue && !showShelf && !showLooks && drop == nil && !updates.slip.isShown
+    }
+
+    private func armUp(at now: Date) -> Bool {
+        guard let change else { return false }
+        return change.seconds(at: now) < 1.10
+    }
+
+    private var swipeOffset: CGFloat { reduceMotion ? 0 : scrollOffset + dragOffset }
+
+    private func skip(_ direction: RecordDirection) {
+        guard change == nil else { return }
+        if canSwipe && !reduceMotion {
+            change = RecordChange(direction, state: state, offset: swipeOffset)
+            RecordSound.shared.play(.wind(direction))
+        }
+        commands.changeRecord(direction, animation: change)
+    }
+
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .named("stage"))
+            .updating($dragOffset) { value, offset, _ in
+                if canSwipe { offset = DeckSwipe.offset(value.translation) }
+            }
+            .onEnded { value in
+                if canSwipe, let direction = DeckSwipe.direction(value.translation) { skip(direction) }
+            }
     }
 
     /// The shelf and the Up next crate share the stage: one at a time.
@@ -338,6 +379,51 @@ struct VinylView: View {
         }
     }
 
+    @ViewBuilder private func recordPair(now: Date, deckCleared: Bool, sleeveSize: CGFloat,
+                                         sleeveCenter: CGPoint, discDiameter: CGFloat,
+                                         discCenter: CGPoint) -> some View {
+        if let change {
+            RecordChangeLayer(change: change, state: state, now: now, angle: spin.angle,
+                              sleeveSize: sleeveSize, sleeveCenter: sleeveCenter,
+                              discDiameter: discDiameter, discCenter: discCenter)
+                .allowsHitTesting(false)
+        } else {
+            ZStack {
+                if showLyrics {
+                    LyricsPanel(state: state, size: sleeveSize, now: now)
+                        .shelfAnchor("sleeve")
+                        .position(sleeveCenter)
+                        .transition(.opacity)
+                } else {
+                    FlippingSleeve(flipped: $sleeveFlipped) {
+                        AlbumSleeve(artwork: state.artwork, size: sleeveSize, written: state.written,
+                                    like: state.hasTrack ? state.likeStatus : .unavailable,
+                                    onToggleLike: {
+                                        LikeActions.toggle(.like, state: state, commands: commands)
+                                    })
+                    } back: {
+                        DeckSleeveBack(state: state, model: initialAlbumBack ?? albumBack,
+                                       commands: commands, size: sleeveSize,
+                                       shown: sleeveFlipped)
+                    }
+                        .contextMenu { LikeMenuItems(state: state, commands: commands) }
+                        .modifier(LiftedOff(lifted: deckCleared))
+                        .simultaneousGesture(swipe, isEnabled: canSwipe && !sleeveFlipped)
+                        .shelfAnchor("sleeve") // where "put on shelf" lifts off
+                        .position(sleeveCenter)
+                        .transition(.opacity)
+                }
+
+                RecordView(record: DeckRecord(state), angle: spin.angle, diameter: discDiameter)
+                    .contextMenu { LikeMenuItems(state: state, commands: commands) }
+                    .modifier(LiftedOff(lifted: deckCleared))
+                    .simultaneousGesture(swipe, isEnabled: canSwipe)
+                    .position(discCenter)
+            }
+            .offset(x: swipeOffset)
+        }
+    }
+
     private func content(now: Date) -> some View {
         GeometryReader { geo in
             let drop = self.drop ?? initialDrop
@@ -361,36 +447,10 @@ struct VinylView: View {
             ZStack {
                 BackgroundView(artwork: state.artwork)
 
-                if showLyrics {
-                    LyricsPanel(state: state, size: sleeveSize, now: now)
-                        .shelfAnchor("sleeve")
-                        .position(sleeveCenter)
-                        .transition(.opacity)
-                } else {
-                    FlippingSleeve(flipped: $sleeveFlipped) {
-                        AlbumSleeve(artwork: state.artwork, size: sleeveSize, written: state.written,
-                                    like: state.hasTrack ? state.likeStatus : .unavailable,
-                                    onToggleLike: {
-                                        LikeActions.toggle(.like, state: state, commands: commands)
-                                    })
-                    } back: {
-                        DeckSleeveBack(state: state, model: initialAlbumBack ?? albumBack,
-                                       commands: commands, size: sleeveSize,
-                                       shown: sleeveFlipped)
-                    }
-                        .contextMenu { LikeMenuItems(state: state, commands: commands) }
-                        .modifier(LiftedOff(lifted: deckCleared))
-                        .shelfAnchor("sleeve") // where "put on shelf" lifts off
-                        .position(sleeveCenter)
-                        .transition(.opacity)
-                }
+                recordPair(now: now, deckCleared: deckCleared, sleeveSize: sleeveSize,
+                           sleeveCenter: sleeveCenter, discDiameter: discDiameter, discCenter: discCenter)
 
-                RecordView(state: state, angle: spin.angle, diameter: discDiameter)
-                    .contextMenu { LikeMenuItems(state: state, commands: commands) }
-                    .modifier(LiftedOff(lifted: deckCleared))
-                    .position(discCenter)
-
-                TonearmView(state: state, now: now,
+                TonearmView(state: state, now: now, lifted: armUp(at: now),
                             discCenter: discCenter, discRadius: discDiameter / 2,
                             pivot: pivot, dragFraction: $dragFraction,
                             onTap: { commands.playPause() },
@@ -408,6 +468,7 @@ struct VinylView: View {
                     // Off while a record is being put on; back with it.
                     .opacity(deckCleared ? 0 : 1)
                     .animation(.easeOut(duration: 0.35), value: deckCleared)
+                    .allowsHitTesting(change == nil)
 
                 // Vinyl looks: beside the tonearm's pivot, clear of its swing.
                 VinylLooksButton(open: $showLooks)
@@ -452,13 +513,27 @@ struct VinylView: View {
                 }
             }
             .coordinateSpace(name: "stage")
+            .background {
+                if canSwipe {
+                    let left = (showLyrics || sleeveFlipped) ? discCenter.x - discDiameter / 2
+                                                             : sleeveCenter.x - sleeveSize / 2
+                    let right = discCenter.x + discDiameter / 2
+                    DeckScroll(onMove: { scrollOffset = $0 }, onEnd: { direction in
+                        if let direction, canSwipe { skip(direction) }
+                        withAnimation(.spring(duration: 0.3)) { scrollOffset = 0 }
+                    })
+                    .allowsHitTesting(false)
+                    .frame(width: right - left, height: discDiameter)
+                    .position(x: (left + right) / 2, y: discCenter.y)
+                }
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             BottomBar(state: state, history: history, commands: commands,
                       now: now, dragFraction: dragFraction,
                       showLyrics: $showLyrics, showQueue: $showQueue, showShelf: $showShelf,
                       albumBack: initialAlbumBack ?? albumBack,
-                      onBrowse: onBrowse)
+                      onBrowse: onBrowse, skip: skip)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 88)
                 .background(Color.black.opacity(0.35))
@@ -480,14 +555,14 @@ final class SpinModel {
     private var rpm: Double = 0
     private var last: Date?
 
-    func tick(_ now: Date, playing: Bool) {
+    func tick(_ now: Date, playing: Bool, braking: Bool = false) {
         defer { last = now }
         guard let last else { return }
         let dt = now.timeIntervalSince(last)
         guard dt > 0, dt < 1 else { return }
         // Ease the platter up to / down from 33⅓ rpm like a real motor.
-        let target: Double = playing ? 100.0 / 3.0 : 0
-        rpm += (target - rpm) * min(dt * 2.5, 1)
+        let target: Double = playing && !braking ? 100.0 / 3.0 : 0
+        rpm += (target - rpm) * min(dt * (braking ? 14 : 2.5), 1)
         if rpm > 0.05 {
             angle = (angle + dt * rpm / 60 * 360)
                 .truncatingRemainder(dividingBy: 360)
@@ -680,19 +755,72 @@ private struct LyricsPanel: View {
 // MARK: - Record
 
 private struct RecordView: View {
-    let state: PlayerState
+    let record: DeckRecord
     let angle: Double
     let diameter: CGFloat
 
     var body: some View {
         let _ = CratePerf.shared.countRecord()
-        PressingReader(source: .image(state.artwork), title: state.title) { pressing in
-            RecordDiscFace(title: state.hasTrack ? state.title : "VINYL 33⅓",
-                           artist: state.hasTrack ? state.artist : "drop a record",
+        PressingReader(source: .image(record.artwork), title: record.title) { pressing in
+            RecordDiscFace(title: record.title.isEmpty ? "VINYL 33⅓" : record.title,
+                           artist: record.title.isEmpty ? "drop a record" : record.artist,
                            diameter: diameter, angle: angle,
-                           pressing: state.written == nil ? pressing : nil, written: state.written)
+                           pressing: record.written == nil ? pressing : nil, written: record.written)
         }
         .shadow(color: .black.opacity(0.5), radius: 20, x: 4, y: 12)
+    }
+}
+
+/// At rest the record overlaps the cover. Move them just clear of one
+/// another, then slide the record behind the cover as it comes to centre.
+private struct RecordChangeLayer: View {
+    let change: RecordChange
+    let state: PlayerState
+    let now: Date
+    let angle: Double
+    let sleeveSize: CGFloat
+    let sleeveCenter: CGPoint
+    let discDiameter: CGFloat
+    let discCenter: CGPoint
+
+    var body: some View {
+        GeometryReader { geo in
+            let t = change.seconds(at: now)
+            let pose = RecordChangePose(seconds: t)
+            let record = change.record(at: now, state: state)
+            let center = geo.size.width / 2
+            let travel = CGFloat(change.direction.step) * (geo.size.width + sleeveSize) / 2
+            let sliding = change.exchangeStart != nil && !change.returning
+            let shift = sliding ? travel * (1 - pose.exchange) : 0
+            let lead = t < 0.2 ? change.offset * (1 - pose.lift) : 0
+            let spread = sleeveSize * 0.1 * pose.lift
+            let coverX = sleeveCenter.x - spread + lead
+            let discX = discCenter.x + spread + lead
+            let scale = 1 - 0.08 * pose.lift
+
+            ZStack {
+                if sliding && pose.exchange < 1 {
+                    sleeve(change.outgoing, lift: 1)
+                        .position(x: center - travel * pose.exchange, y: sleeveCenter.y)
+                }
+
+                sleeve(record, lift: pose.lift)
+                    .position(x: coverX + (center - coverX) * pose.tucked + shift, y: sleeveCenter.y)
+                    .zIndex(1)
+
+                RecordView(record: record, angle: angle, diameter: discDiameter)
+                    .scaleEffect(scale)
+                    .opacity(pose.tucked == 1 ? 0 : 1)
+                    .position(x: discX + (center - discX) * pose.tucked + shift, y: discCenter.y)
+                    .zIndex(pose.lift < 1 ? 2 : 0)
+            }
+        }
+        .clipped()
+    }
+
+    private func sleeve(_ record: DeckRecord, lift: CGFloat) -> some View {
+        AlbumSleeve(artwork: record.artwork, size: sleeveSize, written: record.written, like: record.like)
+            .rotationEffect(.degrees(3.5 * lift))
     }
 }
 
@@ -701,6 +829,7 @@ private struct RecordView: View {
 private struct TonearmView: View {
     let state: PlayerState
     let now: Date
+    let lifted: Bool
     let discCenter: CGPoint
     let discRadius: CGFloat
     let pivot: CGPoint
@@ -724,7 +853,7 @@ private struct TonearmView: View {
     /// Arm rests off the record (right) when stopped; rides the groove when
     /// playing or being dragged.
     private var onRecord: Bool {
-        state.hasTrack && (state.isPlaying || dragFraction != nil)
+        !lifted && state.hasTrack && (state.isPlaying || dragFraction != nil)
     }
 
     private var needleRadius: CGFloat {
@@ -752,7 +881,7 @@ private struct TonearmView: View {
         return arm(length: armLength)
             .rotationEffect(.degrees(angle), anchor: .top)
             .position(x: pivot.x, y: pivot.y + armLength / 2)
-            .animation(.spring(response: 0.9, dampingFraction: 0.82), value: onRecord)
+            .animation(.spring(response: lifted ? 0.24 : 0.6, dampingFraction: 0.86), value: onRecord)
             .onTapGesture { onTap() } // tap the arm = play/pause
             .gesture(armDrag)
     }
@@ -991,13 +1120,33 @@ private struct BottomBar: View {
     let albumBack: AlbumBackModel
     /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
+    let skip: (RecordDirection) -> Void
     @State private var searchText = ""
+    @AppStorage("deckCrateWidth") private var crateWidth = 0.0
+    @GestureState private var resize: CGFloat = 0
 
     var body: some View {
-        HStack(spacing: 16) {
+        GeometryReader { geo in
+            let split = CrateSplit(window: geo.size.width, preferred: crateWidth)
+            let width = split.dragged(by: resize)
+            HStack(spacing: 0) {
+                playback
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CrateResizeHandle(split: split, preferred: $crateWidth, translation: $resize)
+                crate(width: width)
+                    .frame(width: width, alignment: .leading)
+            }
+            .padding(.horizontal, split.padding)
+            .padding(.top, 6)
+            .frame(maxHeight: .infinity)
+        }
+    }
+
+    private var playback: some View {
+        HStack(spacing: 10) {
             // Transport
             HStack(spacing: 12) {
-                smallButton("backward.fill", size: 11) { commands.previous() }
+                smallButton("backward.fill", size: 11) { skip(.previous) }
                 Button {
                     commands.playPause()
                 } label: {
@@ -1010,7 +1159,7 @@ private struct BottomBar: View {
                     }
                 }
                 .buttonStyle(.plain)
-                smallButton("forward.fill", size: 11) { commands.next() }
+                smallButton("forward.fill", size: 11) { skip(.next) }
                 Button {
                     withAnimation(.easeInOut(duration: 0.25)) { showLyrics.toggle() }
                 } label: {
@@ -1057,6 +1206,7 @@ private struct BottomBar: View {
                 Text(Self.time(fraction * state.duration))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
+                    .fixedSize()
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.14))
@@ -1065,16 +1215,17 @@ private struct BottomBar: View {
                     }
                     .frame(maxHeight: .infinity)
                 }
-                .frame(maxWidth: 200, maxHeight: 3)
+                .frame(minWidth: 38, maxHeight: 3)
                 Text(Self.time(state.duration))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
+                    .fixedSize()
             }
+        }
+    }
 
-            Rectangle()
-                .fill(.white.opacity(0.10))
-                .frame(width: 1, height: 40)
-
+    private func crate(width: CGFloat) -> some View {
+        HStack(spacing: 12) {
             // Search: leaves the deck and shows YTM's results to pick from
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -1095,7 +1246,7 @@ private struct BottomBar: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Capsule().fill(.white.opacity(0.07)))
-            .frame(width: 180)
+            .frame(width: CrateSplit.searchWidth(in: width))
 
             Rectangle()
                 .fill(.white.opacity(0.10))
@@ -1117,13 +1268,12 @@ private struct BottomBar: View {
                             }
                         }
                     }
+                    .padding(.horizontal, 4)
                     .padding(.vertical, 4)
                 }
                 .frame(height: 62)
             }
         }
-        .padding(.horizontal, 34)
-        .padding(.top, 6)
     }
 
     private func pillToggle(_ title: String, symbol: String, on: Bool, help: String,

@@ -95,6 +95,42 @@ final class PlayerController {
         dispatch { await $0.previous() }
     }
 
+    /// The full deck changes records. Look one place ahead in the actual
+    /// queue (including shuffle) so playback can start as the vinyl lands.
+    /// Without a preview, let the player supply the cover during the swap.
+    func changeRecord(_ direction: RecordDirection, animation: RecordChange?) {
+        guard state.isReady else { return }
+        if mixtapeStep(by: direction.step) { return }
+        let track = state.trackID
+        let wasPaused = !state.isPlaying
+        commandTask?.cancel()
+        commandTask = Task { [weak self, bridge, state] in
+            let item = await bridge.fetchQueue()?.neighbor(direction)
+            if let animation, !Task.isCancelled { await animation.prepare(item) }
+            guard !Task.isCancelled, state.isReady, state.trackID == track else {
+                animation?.cancel()
+                return
+            }
+            if direction == .next {
+                await bridge.next()
+            } else {
+                await bridge.previous(queueKey: item?.key)
+            }
+            // A skip from pause should start the new song. Never toggle a
+            // playing song or resume after a newer command (including pause).
+            for _ in 0..<(wasPaused ? 5 : 1) {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                await self?.tick()
+                guard !Task.isCancelled, wasPaused, !state.isPlaying else { return }
+                if state.hasTrack && state.trackID != track {
+                    await bridge.resume()
+                    return
+                }
+            }
+        }
+    }
+
     func seek(to seconds: TimeInterval) {
         guard state.isReady, state.duration > 0 else { return }
         state.position = min(max(seconds, 0), state.duration)
