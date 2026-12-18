@@ -55,6 +55,12 @@ final class Settings {
         set { defaults.set(newValue, forKey: Self.coloredVinylKey) }
     }
 
+    /// Tape, sleeve and needle sounds on a full-deck record change.
+    var recordSounds: Bool {
+        get { defaults.object(forKey: "recordSounds") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "recordSounds") }
+    }
+
     /// The looks a record may be pressed in (View ▸ Vinyl Looks): each song
     /// gets one of them, the same every time. Stored as their raw values,
     /// comma-separated ("" or missing: every look). One look: every record

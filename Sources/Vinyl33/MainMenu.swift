@@ -88,6 +88,8 @@ enum MainMenu {
         synced.toolTip = LyricsProvider.menuHelp
         view.addItem(ColoredVinylMenu.item())
         view.addItem(ColoredVinylMenu.styleItem())
+        view.addItem(withTitle: "Record Change Sounds",
+                     action: #selector(AppDelegate.toggleRecordSounds(_:)), keyEquivalent: "")
         addSubmenu(view, titled: "View", to: main)
 
         // Song menu: like / not for me (also on the sleeve's and record's

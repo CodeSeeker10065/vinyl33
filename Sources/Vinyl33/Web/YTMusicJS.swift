@@ -165,6 +165,13 @@ enum YTMusicJS {
     })();
     """
 
+    static let resume = """
+    (() => {
+      const v = document.querySelector('#movie_player video') || document.querySelector('video');
+      if (v && v.paused && !v.ended) { v.play().catch(() => {}); }
+    })();
+    """
+
     static let next = """
     (() => {
       const b = document.querySelector('ytmusic-player-bar .next-button');

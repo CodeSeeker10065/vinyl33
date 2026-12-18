@@ -201,6 +201,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// View → Synced Lyrics (LRCLIB): the off switch for asking lrclib.net.
     @objc func toggleSyncedLyrics(_ sender: Any?) { modes?.toggleSyncedLyrics() }
 
+    @objc func toggleRecordSounds(_ sender: Any?) {
+        Settings.shared.recordSounds.toggle()
+        if !Settings.shared.recordSounds { RecordSound.shared.stop() }
+    }
+
     // MARK: Liking (Song menu: ⌘L)
 
     /// File → Export Shelf… / Import Shelf….
@@ -237,6 +242,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if item.action == #selector(toggleSyncedLyrics(_:)) {
             item.state = state.syncedLyricsPreferred ? .on : .off
             return modes != nil
+        }
+        if item.action == #selector(toggleRecordSounds(_:)) {
+            item.state = Settings.shared.recordSounds ? .on : .off
+            return true
         }
         if item.action == #selector(showAlbumWall(_:)) { return wall != nil && modes != nil }
         if item.action == #selector(showWhatsNew(_:)) { return whatsNew?.canReopen == true && modes != nil }

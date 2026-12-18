@@ -142,4 +142,10 @@ struct QueueItem: Decodable, Equatable, Identifiable, Sendable {
 struct QueueSnapshot: Decodable, Sendable {
     var current: Int
     var items: [QueueItem]
+
+    func neighbor(_ direction: RecordDirection) -> QueueItem? {
+        let index = current + direction.step
+        guard items.indices.contains(current), items.indices.contains(index) else { return nil }
+        return items[index]
+    }
 }

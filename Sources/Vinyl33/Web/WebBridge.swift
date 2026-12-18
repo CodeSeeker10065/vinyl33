@@ -64,7 +64,13 @@ final class WebBridge {
 
     func playPause() async { _ = await eval(YTMusicJS.playPause) }
     func next() async { _ = await eval(YTMusicJS.next) }
-    func previous() async { _ = await eval(YTMusicJS.previous) }
+    func resume() async { _ = await eval(YTMusicJS.resume) }
+    func previous(queueKey: String? = nil) async {
+        // A single click on the preceding queue entry avoids rewinding
+        // the same song. Fall back to the player bar if it isn't there.
+        if let queueKey, await eval(YTMusicJS.clickQueueItem(key: queueKey)) == "1" { return }
+        _ = await eval(YTMusicJS.previous)
+    }
     func seek(to seconds: Double) async { _ = await eval(YTMusicJS.seek(to: seconds)) }
 
     /// Thumbs for the song playing, if it is still `videoId` ('' = any).
