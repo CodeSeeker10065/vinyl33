@@ -28,9 +28,6 @@ struct VinylView: View {
     var initialShowShelf = false  // snapshot/debug hook
     var initialShelfPull: String? // snapshot/debug hook
     var turntable: Turntable? // snapshot/debug hook (else the saved choice)
-    var dustCover: Double? // snapshot/debug hook: 0 open … 1 shut (else the lid's own)
-    /// The dust cover that comes down after a quiet minute.
-    var lid = DustCoverModel()
 
     /// A friend's record landing on the deck.
     @Environment(GiftPost.self) private var gifts: GiftPost?
@@ -49,7 +46,6 @@ struct VinylView: View {
     @State private var albumBack = AlbumBackModel()
     /// The turntable the record sits on (View ▸ Turntable, the turntable button).
     @AppStorage(Settings.turntableKey) private var turntableChoice = Turntable.original.rawValue
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var deckKind: Turntable { turntable ?? Turntable(rawValue: turntableChoice) ?? .original }
 
@@ -354,19 +350,6 @@ struct VinylView: View {
     /// A new turntable fades in over the old one this long (the record spins on).
     static let turntableFade: TimeInterval = 0.6
 
-    /// The dust cover over the deck: down slowly (2.5 s), up quicker (1.2 s);
-    /// with Reduce Motion it fades in and out where it lies instead.
-    private func dustCoverLayer(table: TurntableLayout, kind: Turntable,
-                                sleeve: DustCover.SleeveSpot) -> some View {
-        let down = dustCover ?? (lid.isDown ? 1 : 0)
-        let pace: Animation = lid.isDown ? .easeInOut(duration: DustCoverModel.lowering)
-                                         : .easeInOut(duration: DustCoverModel.lifting)
-        return DustCover(rect: table.lid(kind), lowered: reduceMotion ? 1 : down,
-                         fade: reduceMotion ? down : 1, clear: kind.clearLid, sleeve: sleeve)
-            .equatable()
-            .animation(dustCover == nil ? pace : nil, value: down)
-    }
-
     private func content(now: Date) -> some View {
         GeometryReader { geo in
             let drop = self.drop ?? initialDrop
@@ -470,20 +453,18 @@ struct VinylView: View {
                 }
                 .animation(.easeInOut(duration: Self.turntableFade), value: kind)
 
-                // Vinyl looks: beside the tonearm's pivot, clear of its swing.
-                VinylLooksButton(open: $showLooks)
-                    .position(x: pivot.x - 60, y: pivot.y + 6)
-                    .opacity(deckCleared ? 0 : 1)
-                    .animation(.easeInOut(duration: Self.turntableFade), value: kind)
-                // and beside it, the turntable the record is on.
-                TurntableButton(turntable: turntableBinding)
-                    .position(x: pivot.x - 104, y: pivot.y + 6)
-                    .opacity(deckCleared ? 0 : 1)
-                    .animation(.easeInOut(duration: Self.turntableFade), value: kind)
-
-                dustCoverLayer(table: table, kind: kind,
-                               sleeve: DustCover.SleeveSpot(center: sleeveCenter, size: sleeveSize,
-                                                            discCenter: discCenter, discDiameter: discDiameter))
+                // The turntable the record is on, and the vinyl looks: beside
+                // today's tonearm pivot, clear of its swing, and in that same
+                // spot on every turntable, so they never move when the deck
+                // changes (each deck's arm and controls sit lower and further
+                // right). The tour lights the two together.
+                HStack(spacing: 8) {
+                    TurntableButton(turntable: turntableBinding)
+                    VinylLooksButton(open: $showLooks)
+                }
+                .tourStop(.looks, .capsule)
+                .position(x: originalPivot.x - 82, y: originalPivot.y + 6)
+                .opacity(deckCleared ? 0 : 1)
 
                 if let drop {
                     dropLayer(drop, stage: geo.size, sleeveSize: sleeveSize,
@@ -832,7 +813,7 @@ private struct TonearmView: View {
     @ViewBuilder
     private func arm(length: CGFloat) -> some View {
         if style != .original {
-            TurntableArm(style: style, length: length)
+            TurntableArm(style: style, length: length).equatable()
                 .contentShape(Rectangle().inset(by: -14))
         } else {
             originalArm(length: length)

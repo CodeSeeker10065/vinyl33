@@ -14,7 +14,7 @@ enum TourStop: Int, CaseIterable, Sendable {
         case .upNext: "See what's coming"
         case .keep: "Keep a favourite"
         case .shelf: "Open your shelf"
-        case .looks: "Colour your vinyl"
+        case .looks: "Your vinyl, your deck"
         case .sizes: "Pick your size"
         case .wall: "And one hidden thing"
         }
@@ -29,7 +29,7 @@ enum TourStop: Int, CaseIterable, Sendable {
         case .upNext: "**Up next** opens a crate of records to flip through. SHUFFLE and REPEAT stand at the back."
         case .keep: "This puts the song that's playing on your own shelf. The arrow beside it can keep the whole album."
         case .shelf: "Everything you've kept stands here. Pull a record out to play it, or switch to your YouTube Music library."
-        case .looks: "17 pressings, picked to match each cover. Choose the ones you like here."
+        case .looks: "17 pressings, picked to match each cover. Choose the ones you like here, and click the turntable beside it for another deck."
         case .sizes: "A full deck, a mini player, a pill, or tucked into the notch. `⌘1` to `⌘4` switch too."
         case .wall: "Stop the music for a minute and your covers drift in like this. Press `⇧⌘W` to see it any time."
         }

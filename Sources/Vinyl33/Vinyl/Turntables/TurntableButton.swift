@@ -9,7 +9,7 @@ struct TurntableButton: View {
 
     var body: some View {
         Button { turntable = turntable.next } label: {
-            TurntableIcon(turntable: turntable)
+            TurntableIcon(turntable: turntable).equatable()
                 .frame(width: 26, height: 26)
                 .padding(5)
                 .background(Circle().fill(.black.opacity(hovering ? 0.45 : 0.28)))
@@ -28,7 +28,7 @@ struct TurntableButton: View {
 }
 
 /// A turntable seen from above, in the colours of the one it stands for.
-struct TurntableIcon: View {
+struct TurntableIcon: View, Equatable {
     let turntable: Turntable
 
     var body: some View {

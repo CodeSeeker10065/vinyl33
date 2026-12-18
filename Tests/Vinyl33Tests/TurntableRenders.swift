@@ -6,9 +6,9 @@ import WebKit
 
 /// Offscreen renders of the turntables, in a window that's never ordered
 /// front (the real deck view, Core Animation drawing it into a texture):
-/// every deck playing at three window sizes, the turntable button close
-/// up, the dust cover half down and shut, a deck in a light window, and the
-/// welcome tour's stops on a turntable. Runs only when
+/// every deck playing at three window sizes, the two buttons (turntable,
+/// vinyl looks) close up on every deck, all in one spot, a deck in a light
+/// window, and the welcome tour on every deck. Runs only when
 /// VINYL33_TURNTABLE_RENDER names an output folder:
 ///   VINYL33_TURNTABLE_RENDER=<folder> swift test --filter TurntableRender
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["VINYL33_TURNTABLE_RENDER"] != nil))
@@ -27,73 +27,77 @@ struct TurntableRenders {
         for size in Self.sizes {
             for table in Turntable.allCases {
                 let png = try await shoot(table: table, size: size)
-                try png.write(to: file("B-\(Self.names[table]!)-\(Int(size.width))x\(Int(size.height))"))
+                try png.write(to: file("C-\(Self.names[table]!)-\(Int(size.width))x\(Int(size.height))"))
             }
         }
+        try buttons()
         try sheet()
     }
 
-    /// The new button beside the vinyl looks record, close up.
-    @Test func button() async throws {
-        try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-        for table in [Turntable.original, .silverDJ, .suitcase] {
-            for size in [Self.sizes[0], Self.sizes[1]] {
-                let png = try await shoot(table: table, size: size)
-                let image = try #require(NSBitmapImageRep(data: png)?.cgImage)
-                // Round the two buttons: the pivot's corner of the window.
+    /// The two buttons close up on every deck, cut from the same spot of
+    /// each picture: they stay put whatever the deck.
+    private func buttons() throws {
+        for size in [Self.sizes[0], Self.sizes[1]] {
+            for table in Turntable.allCases {
+                let image = try #require(NSBitmapImageRep(
+                    data: Data(contentsOf: file("C-\(Self.names[table]!)-\(Int(size.width))x\(Int(size.height))")))?.cgImage)
                 let scale = CGFloat(image.width) / size.width
-                let pivot = layout(size).pivot(table)
-                let rect = CGRect(x: pivot.x - 170, y: max(pivot.y - 60, 0), width: 250, height: 130)
-                let crop = try #require(image.cropping(to: CGRect(x: rect.minX * scale, y: rect.minY * scale,
-                                                                   width: rect.width * scale, height: rect.height * scale)))
+                let crop = try #require(image.cropping(to: Self.buttonRect(size).applying(.init(scaleX: scale, y: scale))))
                 try #require(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
-                    .write(to: file("B-button-\(Self.names[table]!.dropFirst(3))-\(Int(size.width))"))
+                    .write(to: file("C-buttons-\(Self.names[table]!)-\(Int(size.width))"))
             }
         }
     }
 
-    @Test func dustCover() async throws {
-        try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-        for size in [Self.sizes[0], Self.sizes[1]] {
-            let tag = "\(Int(size.width))x\(Int(size.height))"
-            try await shoot(table: .original, size: size, playing: false, cover: 0.5)
-                .write(to: file("B-lid-half-down-todays-deck-\(tag)"))
-            try await shoot(table: .original, size: size, playing: false, cover: 1)
-                .write(to: file("B-lid-shut-todays-deck-\(tag)"))
-        }
-        try await shoot(table: .whiteSixties, size: Self.sizes[0], playing: false, cover: 1)
-            .write(to: file("B-lid-shut-white-sixties-1280x720"))
-        try await shoot(table: .walnutSeventies, size: Self.sizes[0], playing: false, cover: 0.5)
-            .write(to: file("B-lid-half-down-walnut-seventies-1280x720"))
+    /// Round the two buttons: beside today's tonearm pivot.
+    static func buttonRect(_ size: CGSize) -> CGRect {
+        let pivot = layout(size).originalPivot
+        return CGRect(x: pivot.x - 150, y: 0, width: 210, height: 110)
     }
 
     /// The deck keeps its own dark look in a light window.
     @Test func light() async throws {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
         try await shoot(table: .silverDJ, size: Self.sizes[0], appearance: .aqua)
-            .write(to: file("B-light-window-silver-dj-1280x720"))
+            .write(to: file("C-light-window-silver-dj-1280x720"))
     }
 
-    /// The welcome tour on a turntable: every stop still lit where its control is.
-    @Test func tourOnATurntable() async throws {
+    /// The welcome tour on every turntable, at the usual size and 900 wide:
+    /// every stop lit inside the window, its note beside it (not over it,
+    /// not off the window). The stop that lights the turntable and vinyl
+    /// looks buttons is kept as a picture for each.
+    @Test func tourOnEveryDeck() async throws {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
         let defaults = UserDefaults.standard
         let before = defaults.string(forKey: Settings.turntableKey)
-        defaults.set(Turntable.walnutSeventies.rawValue, forKey: Settings.turntableKey)
         defer { defaults.set(before, forKey: Settings.turntableKey) }
-        for size in [Self.sizes[0], Self.sizes[1]] {
-            let rig = TourRig(size: size, still: true)
-            try await rig.play()
-            rig.tour.begin()
-            #expect(try await rig.wait { rig.tour.stop != nil })
-            while rig.tour.isOn {
-                let stop = try #require(rig.tour.stop)
-                try await rig.settle(stop == .wall ? 2.6 : 1.2)
-                if [.cover, .looks, .sizes, .wall].contains(stop) {
-                    try #require(await rig.camera()?.png())
-                        .write(to: file("B-tour-walnut-\(Int(size.width))-\(rig.tour.count.index)-\(stop)"))
+        for table in Turntable.allCases {
+            defaults.set(table.rawValue, forKey: Settings.turntableKey)
+            for size in [Self.sizes[0], Self.sizes[1]] {
+                let rig = TourRig(size: size, still: true)
+                try await rig.play()
+                rig.tour.begin()
+                #expect(try await rig.wait { rig.tour.stop != nil })
+                var seen: [TourStop] = []
+                while rig.tour.isOn {
+                    let stop = try #require(rig.tour.stop)
+                    seen.append(stop)
+                    try await rig.settle(stop == .wall ? 2.6 : 1.2)
+                    let window = CGRect(origin: .zero, size: size)
+                    let paper = try #require(rig.view?.paper)
+                    #expect(window.insetBy(dx: 4, dy: 4).contains(paper), "\(table) \(Int(size.width)) \(stop): note \(paper)")
+                    if stop != .wall {
+                        let spot = try #require(rig.tour.spot)
+                        #expect(window.contains(spot.box), "\(table) \(Int(size.width)) \(stop): spot \(spot.box)")
+                        #expect(!paper.intersects(spot.box), "\(table) \(Int(size.width)) \(stop): note \(paper) over \(spot.box)")
+                    }
+                    if stop == .looks {
+                        try #require(await rig.camera()?.png())
+                            .write(to: file("C-tour-\(Self.names[table]!)-\(Int(size.width))-\(rig.tour.count.index)-looks"))
+                    }
+                    rig.tour.next()
                 }
-                rig.tour.next()
+                #expect(seen.contains(.looks), "\(table) \(Int(size.width)): \(seen)")
             }
         }
     }
@@ -102,7 +106,7 @@ struct TurntableRenders {
 
     private func file(_ name: String) -> URL { URL(fileURLWithPath: out).appendingPathComponent(name + ".png") }
 
-    private func layout(_ size: CGSize) -> TurntableLayout {
+    private static func layout(_ size: CGSize) -> TurntableLayout {
         // As the deck works it out (the bottom bar is 88 pt).
         let stage = CGSize(width: size.width, height: size.height - 88)
         let sleeveSize = min(stage.height * 0.80, stage.width * 0.44)
@@ -113,7 +117,7 @@ struct TurntableRenders {
         return TurntableLayout(stage: stage, discCenter: center, discDiameter: disc, originalPivot: pivot)
     }
 
-    private func shoot(table: Turntable, size: CGSize, playing: Bool = true, cover: Double? = nil,
+    private func shoot(table: Turntable, size: CGSize, playing: Bool = true,
                        appearance: NSAppearance.Name = .darkAqua) async throws -> Data {
         let state = PlayerState()
         state.isReady = true
@@ -124,7 +128,7 @@ struct TurntableRenders {
         let controller = PlayerController(state: state, bridge: WebBridge(webView: WKWebView(frame: .zero)),
                                           history: HistoryStore())
         let view = VinylView(state: state, history: HistoryStore(), commands: controller, onBrowse: {},
-                             onChangeMode: { _ in }, turntable: table, dustCover: cover)
+                             onChangeMode: { _ in }, turntable: table)
         let hosting = NSHostingView(rootView: AnyView(view))
         hosting.sizingOptions = []
         hosting.frame = CGRect(origin: .zero, size: size)
@@ -139,23 +143,33 @@ struct TurntableRenders {
         return try #require(await camera.png())
     }
 
-    /// The five side by side at the usual size, named, on one dark sheet.
+    /// The five side by side at the usual size and at 900 wide, named, with
+    /// the two buttons close up under each: one dark sheet.
     private func sheet() throws {
-        let images = try Turntable.allCases.map { table -> (Turntable, NSImage) in
-            (table, try #require(NSImage(contentsOf: file("B-\(Self.names[table]!)-1280x720"))))
+        func image(_ name: String) throws -> NSImage {
+            try #require(NSImage(contentsOf: file(name)))
         }
-        let w: CGFloat = 640, h: CGFloat = 360
+        let rows = try Turntable.allCases.map { table in
+            (table: table,
+             wide: try image("C-\(Self.names[table]!)-1280x720"),
+             small: try image("C-\(Self.names[table]!)-900x580"),
+             wideButtons: try image("C-buttons-\(Self.names[table]!)-1280"),
+             smallButtons: try image("C-buttons-\(Self.names[table]!)-900"))
+        }
+        let w: CGFloat = 640
         let sheet = VStack(alignment: .leading, spacing: 26) {
-            Text("Pick your turntable").font(.system(size: 34, weight: .bold, design: .serif))
+            Text("Pick your turntable: the two buttons stay put").font(.system(size: 34, weight: .bold, design: .serif))
             HStack(alignment: .top, spacing: 22) {
-                ForEach(images, id: \.0) { table, image in
+                ForEach(rows, id: \.table) { row in
                     VStack(alignment: .leading, spacing: 10) {
-                        Image(nsImage: image).resizable().interpolation(.high)
-                            .frame(width: w, height: h)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.12)))
-                        Text(table.name).font(.system(size: 20, weight: .semibold, design: .serif))
-                        Text(table.blurb).font(.system(size: 13)).opacity(0.55)
+                        shot(row.wide, width: w, height: w * 720 / 1280)
+                        Text(row.table.name).font(.system(size: 20, weight: .semibold, design: .serif))
+                        Text("1280 wide, then 900 wide").font(.system(size: 13)).opacity(0.55)
+                        shot(row.small, width: w, height: w * 580 / 900)
+                        HStack(spacing: 10) {
+                            shot(row.wideButtons, width: (w - 10) / 2, height: (w - 10) / 2 * 110 / 210)
+                            shot(row.smallButtons, width: (w - 10) / 2, height: (w - 10) / 2 * 110 / 210)
+                        }
                     }
                 }
             }
@@ -167,6 +181,13 @@ struct TurntableRenders {
         renderer.scale = 2
         let cg = try #require(renderer.cgImage)
         try #require(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
-            .write(to: file("B-00-contact-sheet"))
+            .write(to: file("C-00-contact-sheet"))
+    }
+
+    private func shot(_ image: NSImage, width: CGFloat, height: CGFloat) -> some View {
+        Image(nsImage: image).resizable().interpolation(.high)
+            .frame(width: width, height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.12)))
     }
 }

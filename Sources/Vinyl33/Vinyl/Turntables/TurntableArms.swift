@@ -4,7 +4,7 @@ import SwiftUI
 /// pivot at the top middle (it turns about it), the needle at the bottom
 /// middle, `length - 10` tall. The parts behind the pivot (counterweights)
 /// hang out over the top.
-struct TurntableArm: View {
+struct TurntableArm: View, Equatable {
     let style: Turntable
     let length: CGFloat
 
@@ -22,7 +22,14 @@ struct TurntableArm: View {
             }
         }
         .frame(width: 30, height: h)
+        // One picture (with room for the counterweight over the top and the
+        // shadows), drawn once and turned as a whole.
+        .padding(Self.margin)
+        .drawingGroup()
+        .padding(-Self.margin)
     }
+
+    private static let margin: CGFloat = 80
 
     // MARK: Silver DJ: S-shaped tube, black headshell with finger lift
 

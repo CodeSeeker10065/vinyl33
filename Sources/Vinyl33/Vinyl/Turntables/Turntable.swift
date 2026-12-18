@@ -31,14 +31,11 @@ enum Turntable: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .original: "The record on its own, as always"
         case .silverDJ: "Direct drive, strobe dots, S-shaped arm, pitch slider"
-        case .whiteSixties: "Clean white plinth, light wood sides, clear lid"
+        case .whiteSixties: "Clean white plinth, light wood sides"
         case .walnutSeventies: "Warm walnut, brushed aluminium, belt drive"
-        case .suitcase: "A small case in turquoise tolex, lid open behind"
+        case .suitcase: "A small case in turquoise tolex, speaker in the deck"
         }
     }
-
-    /// The dust cover is clear on the white deck, smoked on the rest.
-    var clearLid: Bool { self == .whiteSixties }
 }
 
 /// Where a turntable's parts go on the stage, worked out from the record's
@@ -55,12 +52,12 @@ struct TurntableLayout: Equatable {
     /// The parts' size against the usual window (1280 × 720: 1).
     var scale: CGFloat { d / 516 }
 
-    /// The plinth (and the dust cover over it). Its top runs off the window,
+    /// The plinth. Its top runs off the window,
     /// so the deck reads as a close-up of a real one.
     func plinth(_ t: Turntable) -> CGRect {
         let left = discCenter.x - d * 0.60
         let right = min(discCenter.x + d * 0.87, stage.width - 12)
-        let top = t == .suitcase ? discCenter.y - d * 0.58 : discCenter.y - d * 0.75
+        let top = discCenter.y - d * 0.75
         let bottom = min(discCenter.y + d * 0.555, stage.height - 4)
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
@@ -75,17 +72,6 @@ struct TurntableLayout: Equatable {
     /// Too narrow a strip for every control (the smallest windows): the
     /// lesser ones are left off.
     func isCompact(_ t: Turntable) -> Bool { column(t).width < 120 * scale }
-
-    /// The dust cover: over the plinth; on today's deck, over the record
-    /// and the arm.
-    func lid(_ t: Turntable) -> CGRect {
-        guard t == .original else { return plinth(t) }
-        let left = discCenter.x - d * 0.54
-        let right = min(originalPivot.x + 64, stage.width - 12)
-        let top = discCenter.y - d * 0.75
-        let bottom = min(discCenter.y + d * 0.545, stage.height - 6)
-        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
-    }
 
     /// The platter, under the record.
     func platterDiameter(_ t: Turntable) -> CGFloat {
@@ -198,10 +184,16 @@ struct WoodGrain: View {
     var light: Color
     var vertical = false
     var figure: CGFloat = 1
+    /// Cut to a rounded rectangle this round, in the canvas itself.
+    var corner: CGFloat = 0
 
     var body: some View {
         Canvas { context, size in
             var rng = DeckRandom(seed)
+            if corner > 0 {
+                context.clip(to: RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .path(in: CGRect(origin: .zero, size: size)))
+            }
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
             let across = vertical ? size.width : size.height
             let along = vertical ? size.height : size.width

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The still part of a turntable: plinth, arm base, controls. Drawn in the
 /// stage's own coordinates, behind the sleeve. Equatable and free of the
-/// clock, so SwiftUI draws it once and leaves it while the record spins.
+/// clock, so SwiftUI works it out once, and flattened into one picture, so
+/// it costs nothing while the record spins or anything moves over it.
 struct TurntableBase: View, Equatable {
     let turntable: Turntable
     let layout: TurntableLayout
@@ -18,6 +19,10 @@ struct TurntableBase: View, Equatable {
             }
         }
         .frame(width: layout.stage.width, height: layout.stage.height, alignment: .topLeading)
+        // One picture, drawn once: its shadows, textures and glows are
+        // flattened into it, so the compositor has nothing of it to redo
+        // while the crate, the shelf or a record moves over it.
+        .drawingGroup()
         .allowsHitTesting(false)
     }
 }
@@ -385,9 +390,11 @@ private struct WalnutBase: View {
             // Walnut, oiled.
             shape
                 .fill(Color(0.33, 0.19, 0.10))
+                // (Cut to shape in its own canvas: clipped from outside, once
+                // flattened into one picture, the grain came out over the
+                // aluminium panel.)
                 .overlay(WoodGrain(seed: 9, base: Color(0.36, 0.20, 0.10), dark: Color(0.16, 0.08, 0.04),
-                                   light: Color(0.55, 0.33, 0.17), figure: 1.2)
-                    .clipShape(shape))
+                                   light: Color(0.55, 0.33, 0.17), figure: 1.2, corner: 16))
                 .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.20)],
                                                    startPoint: .topLeading, endPoint: .bottomTrailing)))
                 .overlay(shape.strokeBorder(Color(0.10, 0.05, 0.02), lineWidth: 1.5))
@@ -411,16 +418,7 @@ private struct WalnutBase: View {
             .frame(width: 16 * k, height: 16 * k).at(pulley)
 
             // Brushed aluminium panel for the arm and the controls.
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(LinearGradient(colors: [Color(white: 0.88), Color(white: 0.70)], startPoint: .topLeading,
-                                     endPoint: .bottomTrailing))
-                .overlay(BrushedTexture(seed: 4, vertical: true, strength: 1.3)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [.white, .black.opacity(0.4)], startPoint: .topLeading,
-                                                 endPoint: .bottomTrailing), lineWidth: 1.2))
-                .shadow(color: .black.opacity(0.35), radius: 3, x: 1, y: 2)
-                .frame(width: panel.width, height: panel.height).at(panel.center)
+            AluminiumPanel().frame(width: panel.width, height: panel.height).at(panel.center)
 
             // Arm base.
             ZStack {
@@ -502,6 +500,20 @@ private struct WalnutBase: View {
 
 // MARK: - Suitcase
 
+/// The walnut deck's strip of brushed aluminium.
+private struct AluminiumPanel: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        shape
+            .fill(LinearGradient(colors: [Color(white: 0.88), Color(white: 0.70)], startPoint: .topLeading,
+                                 endPoint: .bottomTrailing))
+            .overlay(BrushedTexture(seed: 4, vertical: true, strength: 1.3).clipShape(shape))
+            .overlay(shape.strokeBorder(LinearGradient(colors: [.white, .black.opacity(0.4)], startPoint: .topLeading,
+                                                       endPoint: .bottomTrailing), lineWidth: 1.2))
+            .shadow(color: .black.opacity(0.35), radius: 3, x: 1, y: 2)
+    }
+}
+
 private struct SuitcaseBase: View {
     let l: TurntableLayout
     static let tolex = Color(0.07, 0.50, 0.52)
@@ -514,11 +526,8 @@ private struct SuitcaseBase: View {
         let k = l.scale
         let ka = min(max(k, 0.75), 1.2)
         let inner = r.insetBy(dx: 26 * k, dy: 24 * k)
-        let lid = CGRect(x: r.minX + 6, y: r.minY - 96 * k, width: r.width - 12, height: 96 * k)
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         ZStack(alignment: .topLeading) {
-            // The lid, hinged open behind: tolex outside, check lining inside.
-            lidView(lid).at(lid.center)
             // Case.
             shape
                 .fill(Self.tolex)
@@ -536,9 +545,6 @@ private struct SuitcaseBase: View {
                     .scaleEffect(k)
                     .at(i % 2 == 0 ? r.minX + 15 * k : r.maxX - 15 * k, i < 2 ? r.minY + 15 * k : r.maxY - 15 * k)
             }
-            // Hinge strip where the lid meets the case.
-            hinges(r)
-
             // The deck panel: cream, a gold line round it, set into the case.
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(LinearGradient(colors: [Color(0.96, 0.93, 0.85), Color(0.88, 0.83, 0.73)],
@@ -598,36 +604,6 @@ private struct SuitcaseBase: View {
             .at(column, c.y + d * 0.10)
             speaker(diameter: 108).scaleEffect(k).at(column, inner.maxY - 72 * k)
         }
-    }
-
-    private func lidView(_ lid: CGRect) -> some View {
-        let outer = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return ZStack {
-            outer.fill(Self.tolex).overlay(TolexGrain().clipShape(outer))
-            outer.fill(LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.05)], startPoint: .top,
-                                      endPoint: .bottom))
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color(0.93, 0.88, 0.78))
-                .overlay(Gingham().clipShape(RoundedRectangle(cornerRadius: 8)))
-                .overlay(LinearGradient(colors: [.black.opacity(0.30), .clear], startPoint: .top, endPoint: .bottom)
-                    .clipShape(RoundedRectangle(cornerRadius: 8)))
-                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
-        }
-        .frame(width: lid.width, height: lid.height)
-    }
-
-    private func hinges(_ r: CGRect) -> some View {
-        ZStack {
-            ForEach([r.minX + r.width * 0.22, r.maxX - r.width * 0.22], id: \.self) { x in
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(LinearGradient(colors: [Color(white: 0.98), Color(white: 0.55), Color(white: 0.9)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .frame(width: 46 * l.scale, height: 9 * l.scale)
-                    .shadow(color: .black.opacity(0.35), radius: 2, x: 1, y: 2)
-                    .at(x, r.minY + 1)
-            }
-        }
-        .frame(width: l.stage.width, height: l.stage.height, alignment: .topLeading)
     }
 
     private func corner() -> some View {
@@ -716,28 +692,6 @@ private struct Speckle: View {
                 let s = rng.range(0.6, 1.6)
                 context.fill(Path(ellipseIn: CGRect(x: p.x, y: p.y, width: s, height: s)),
                              with: .color(Color(0.45, 0.35, 0.22).opacity(rng.range(0.08, 0.25))))
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// The lid's lining: a small red check.
-private struct Gingham: View {
-    var body: some View {
-        Canvas { context, size in
-            let step: CGFloat = 12
-            var x: CGFloat = 0
-            while x < size.width {
-                context.fill(Path(CGRect(x: x, y: 0, width: step / 2, height: size.height)),
-                             with: .color(Color(0.72, 0.16, 0.14).opacity(0.30)))
-                x += step
-            }
-            var y: CGFloat = 0
-            while y < size.height {
-                context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: step / 2)),
-                             with: .color(Color(0.72, 0.16, 0.14).opacity(0.30)))
-                y += step
             }
         }
         .allowsHitTesting(false)

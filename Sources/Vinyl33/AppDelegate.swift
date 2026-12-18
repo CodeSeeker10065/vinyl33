@@ -16,8 +16,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var whatsNew: WhatsNewModel?
     private var tour: WelcomeTour?
     private let gifts = GiftPost()
-    /// The dust cover over the deck, down after a quiet minute.
-    private let lid = DustCoverModel()
     private var windowObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -63,8 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         gifts.play = { [weak controller] in controller?.playFromShelf($0) }
         window.contentView = NSHostingView(rootView: RootView(
             state: state, history: history, commands: controller, webView: webView, wall: wall,
-            whatsNew: whatsNew, tour: tour, gifts: gifts, lid: lid,
-            onChangeMode: { [weak modes] in modes?.switchTo($0) }
+            whatsNew: whatsNew, tour: tour, gifts: gifts, onChangeMode: { [weak modes] in modes?.switchTo($0) }
         ))
         window.makeKeyAndOrderFront(nil)
         self.window = window

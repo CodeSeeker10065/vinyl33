@@ -18,8 +18,6 @@ struct RootView: View {
     /// Records for friends, going out and coming in.
     var gifts = GiftPost()
     var updates = UpdateChecker.shared
-    /// The dust cover that comes down over the deck after a quiet minute.
-    var lid = DustCoverModel()
     let onChangeMode: (DisplayMode) -> Void
 
     enum Mode {
@@ -90,7 +88,7 @@ struct RootView: View {
     private var deck: VinylView {
         VinylView(state: state, history: history, commands: commands,
                   onBrowse: { browse() },
-                  onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates, tour: tour, lid: lid)
+                  onChangeMode: onChangeMode, whatsNew: whatsNew, updates: updates, tour: tour)
     }
 
     private func browse() {
@@ -109,10 +107,6 @@ struct RootView: View {
                 if !wasPlaying, isPlaying, Settings.shared.autoFlipToDeck { faceBefore = nil }
                 wall.evaluate()
                 tour.evaluate()
-                lid.update(isPlaying: isPlaying, pausedSince: state.pausedSince)
-            }
-            .onChange(of: state.pausedSince, initial: true) {
-                lid.update(isPlaying: state.isPlaying, pausedSince: state.pausedSince)
             }
             .onChange(of: mode, initial: true) {
                 whatsNew.deckIsUp(mode == .deck)

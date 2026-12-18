@@ -16,14 +16,23 @@ struct TurntablePlatter: View {
             if turntable == .silverDJ {
                 StrobeRing(inner: discDiameter * 1.012, outer: platterDiameter, lit: false).equatable()
                     .rotationEffect(.degrees(angle))
-                // The lamp's red-orange light, on the dots near it only.
+                // The lamp's red-orange light, on the dots near it only: a
+                // small patch round the lamp, masked by the turning dots (the
+                // mask's offscreen pass covers that patch, not the platter).
+                let glow = platterDiameter * 0.17
+                let lamp = CGPoint(x: StrobeRing.lampPoint.x * platterDiameter,
+                                   y: StrobeRing.lampPoint.y * platterDiameter)
                 RadialGradient(colors: [Color(1.0, 0.50, 0.14), Color(1.0, 0.36, 0.10, 0)],
-                               center: StrobeRing.lampPoint, startRadius: 0, endRadius: platterDiameter * 0.17)
-                    .frame(width: platterDiameter, height: platterDiameter)
+                               center: .center, startRadius: 0, endRadius: glow)
+                    .frame(width: glow * 2, height: glow * 2)
                     .mask {
                         StrobeRing(inner: discDiameter * 1.012, outer: platterDiameter, lit: true).equatable()
                             .rotationEffect(.degrees(angle))
+                            .frame(width: platterDiameter, height: platterDiameter)
+                            .offset(x: platterDiameter / 2 - lamp.x, y: platterDiameter / 2 - lamp.y)
+                            .frame(width: glow * 2, height: glow * 2)
                     }
+                    .offset(x: lamp.x - platterDiameter / 2, y: lamp.y - platterDiameter / 2)
                     .allowsHitTesting(false)
             }
         }
@@ -36,13 +45,20 @@ private struct PlatterBody: View, Equatable {
     let platter: CGFloat
 
     var body: some View {
-        switch turntable {
-        case .original: EmptyView()
-        case .silverDJ: SilverPlatter(disc: disc, platter: platter)
-        case .whiteSixties: WhitePlatter(disc: disc, platter: platter)
-        case .walnutSeventies: WalnutPlatter(disc: disc, platter: platter)
-        case .suitcase: SuitcasePlatter(disc: disc)
+        // One picture (with room for its shadow), drawn once.
+        Group {
+            switch turntable {
+            case .original: EmptyView()
+            case .silverDJ: SilverPlatter(disc: disc, platter: platter)
+            case .whiteSixties: WhitePlatter(disc: disc, platter: platter)
+            case .walnutSeventies: WalnutPlatter(disc: disc, platter: platter)
+            case .suitcase: SuitcasePlatter(disc: disc)
+            }
         }
+        .frame(width: platter, height: platter)
+        .padding(24)
+        .drawingGroup()
+        .padding(-24)
     }
 }
 
