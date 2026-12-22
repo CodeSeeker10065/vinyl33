@@ -1141,15 +1141,10 @@ private struct BottomBar: View {
                 .fill(.white.opacity(0.10))
                 .frame(width: 1, height: 40)
 
-            // Search: leaves the deck and shows YTM's results to pick from
-            if BarLayout.foldsSearch {
-                SearchMagnifier(text: $searchText, onSubmit: search)
-                    .zIndex(1) // its field opens over the played row
-            } else {
-                BarSearchField(text: $searchText, onSubmit: search)
-                    .background(Capsule().fill(.white.opacity(0.07)))
-                    .frame(width: BarLayout.searchWidth)
-            }
+            // Search: leaves the deck and shows YTM's results to pick from.
+            // A magnifier; its field opens over the played row.
+            SearchMagnifier(text: $searchText, onSubmit: search)
+                .zIndex(1)
 
             Rectangle()
                 .fill(.white.opacity(0.10))

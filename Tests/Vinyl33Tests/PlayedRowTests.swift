@@ -20,17 +20,13 @@ struct PlayedRowTests {
         #expect(PlayedRowFit.count(in: 52, sleeve: 52, step: 62, of: 24) == 1)
         #expect(PlayedRowFit.count(in: 113, sleeve: 52, step: 62, of: 24) == 1)
         #expect(PlayedRowFit.count(in: 114, sleeve: 52, step: 62, of: 24) == 2)
-        // Stacked: 38 pt apart.
-        #expect(PlayedRowFit.count(in: 372, sleeve: 52, step: 38, of: 24) == 9)
-        #expect(PlayedRowFit.count(in: 5000, sleeve: 52, step: 38, of: 24) == 24)
-        #expect(PlayedRowFit.count(in: 300, sleeve: 52, step: 38, of: 0) == 0)
+        #expect(PlayedRowFit.count(in: 5000, sleeve: 52, step: 62, of: 24) == 24)
+        #expect(PlayedRowFit.count(in: 300, sleeve: 52, step: 62, of: 0) == 0)
         // Whole points, so the sleeves sit on whole pixels at 1x and 2x.
         for n in 0...24 {
-            for step: CGFloat in [38, 62] {
-                let width = PlayedRowFit.width(of: n, sleeve: 52, step: step)
-                #expect(width == width.rounded())
-                #expect(PlayedRowFit.count(in: width, sleeve: 52, step: step, of: 24) == n)
-            }
+            let width = PlayedRowFit.width(of: n, sleeve: BarLayout.sleeve, step: BarLayout.step)
+            #expect(width == width.rounded())
+            #expect(PlayedRowFit.count(in: width, sleeve: BarLayout.sleeve, step: BarLayout.step, of: 24) == n)
         }
     }
 
@@ -45,10 +41,10 @@ struct PlayedRowTests {
     }
 
     @Test func recordsShownAtEachSize() async throws {
-        #expect(BarLayout.stacksSleeves && !BarLayout.foldsSearch)
-        // Before this change: 0, 1, 3 and 11 records.
-        let sizes: [(CGSize, Int)] = [(CGSize(width: 900, height: 580), 1), (CGSize(width: 1120, height: 700), 4),
-                                      (CGSize(width: 1440, height: 900), 9), (CGSize(width: 1920, height: 1080), 20)]
+        // Before this change: 0, 1, 3 and 11 records; on this Mac now 3, 5, 8 and 15
+        // (a record less allowed for another machine's fonts).
+        let sizes: [(CGSize, Int)] = [(CGSize(width: 900, height: 580), 2), (CGSize(width: 1120, height: 700), 4),
+                                      (CGSize(width: 1440, height: 900), 7), (CGSize(width: 1920, height: 1080), 14)]
         for (size, least) in sizes {
             let rig = TourRig(size: size, history: HistoryStore(entries: Self.entries(24)))
             try await rig.play()
@@ -72,5 +68,26 @@ struct PlayedRowTests {
         print("PLAYED ROW over \(ticks) ticks: worked out \(worked) times")
         #expect(ticks > 10)
         #expect(worked <= 1)
+    }
+
+    /// ⌘F opens the search field over the row, ready to type in; Esc folds it.
+    @Test func searchOpensWithCommandF() async throws {
+        let rig = TourRig(size: CGSize(width: 1120, height: 700), history: HistoryStore(entries: Self.entries(24)))
+        try await rig.play()
+        try await rig.settle(0.5)
+        #expect(Self.fields(in: rig.hosting) == 0)
+        let commandF = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                                     windowNumber: rig.window.windowNumber, context: nil,
+                                                     characters: "f", charactersIgnoringModifiers: "f",
+                                                     isARepeat: false, keyCode: 3))
+        #expect(rig.window.performKeyEquivalent(with: commandF))
+        #expect(try await rig.wait { Self.fields(in: rig.hosting) == 1 })
+        #expect(try await rig.wait { rig.window.firstResponder is NSTextView }, "the field takes the typing")
+        rig.window.firstResponder?.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(try await rig.wait { Self.fields(in: rig.hosting) == 0 })
+    }
+
+    private static func fields(in view: NSView) -> Int {
+        (view is NSTextField ? 1 : 0) + view.subviews.map { fields(in: $0) }.reduce(0, +)
     }
 }

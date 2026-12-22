@@ -42,9 +42,8 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
 #   VINYL33_GIFT_RENDER=<folder> swift test --no-parallel --filter GiftRender
 # the deck's looks, offscreen, to compare with another version: VINYL33_DECK_LOOK=<folder> swift test --filter DeckLook
 # everything that shows lyrics, with timed and with plain ones, and the swap between them, offscreen: VINYL33_LYRICS_RENDER=<folder> swift test --filter LyricsRender
-# the bottom bar's played row, offscreen (covers of every kind, four sizes, 2x and 1x, and the fallback: side by side, search as a magnifier):
+# the bottom bar's played row, offscreen (covers of every kind, four sizes, 2x and 1x, and search opened with ⌘F):
 #   VINYL33_PLAYED_ROW_RENDER=<folder> swift test --filter PlayedRowRenders
-#   (BarLayout in Vinyl/PlayedRow.swift: stacksSleeves and foldsSearch switch the two parts on and off)
 # every turntable, offscreen (three sizes, the two buttons close up on each deck, a contact sheet, the tour checked on every deck): VINYL33_TURNTABLE_RENDER=<folder> swift test --filter TurntableRenders
 #   what each deck costs under the crate, the shelf and a flying record (runs on main too, for comparison): VINYL33_TURNTABLE_COST=<file> swift test -c release -Xswiftc -enable-testing --filter TurntableCost
 # the update, end to end on a copy of the app: --env VINYL33_PRETEND_VERSION=1.1.0 --env VINYL33_DEMO=update (installs the newest release over that copy without asking, then relaunches)

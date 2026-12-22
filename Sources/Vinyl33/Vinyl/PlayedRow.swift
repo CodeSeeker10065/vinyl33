@@ -40,19 +40,10 @@ enum BarRoom: Equatable, Sendable {
     var pillWords: Bool { self != .tight }
 }
 
-/// The two ways the played row can go, kept apart so either can change alone.
-@MainActor
+/// The played row's sleeves: 52 pt, side by side 10 pt apart.
 enum BarLayout {
-    /// Played sleeves overlap a little, newest on top, like sleeves leaned in
-    /// a crate. Off: side by side, 10 pt apart, as before.
-    static var stacksSleeves = true
-    /// Search as a round magnifier that opens over the row (click or ⌘F).
-    /// Off: the search field, as before.
-    static var foldsSearch = false
-
     static let sleeve: CGFloat = 52
-    static var step: CGFloat { stacksSleeves ? 38 : 62 }
-    static let searchWidth: CGFloat = 150
+    static let step: CGFloat = 62
 }
 
 /// How many played records fit whole in a width, and the width they take
@@ -79,9 +70,6 @@ struct PlayedRow: View, Equatable {
     let currentID: String
     let commands: PlayerController
 
-    /// The one the pointer is on: lifted above its neighbours.
-    @State private var raised: String?
-
     nonisolated static func == (a: PlayedRow, b: PlayedRow) -> Bool {
         a.history === b.history && a.currentID == b.currentID && a.commands === b.commands
     }
@@ -95,15 +83,10 @@ struct PlayedRow: View, Equatable {
             let _ = CratePerf.shared.notePlayedRow(shown: shown)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: step - sleeve) {
-                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                        CrateSleeve(entry: entry, isCurrent: entry.id == currentID,
-                                    onHover: { on in
-                                        if on { raised = entry.id } else if raised == entry.id { raised = nil }
-                                    }) {
+                    ForEach(entries) { entry in
+                        CrateSleeve(entry: entry, isCurrent: entry.id == currentID) {
                             commands.playFromCrate(entry)
                         }
-                        // Newest on top; the one under the pointer above them all.
-                        .zIndex(entry.id == raised ? Double(entries.count) : Double(entries.count - 1 - index))
                     }
                 }
                 .padding(.vertical, 4)
@@ -118,7 +101,6 @@ struct PlayedRow: View, Equatable {
 struct CrateSleeve: View {
     let entry: HistoryEntry
     let isCurrent: Bool
-    var onHover: (Bool) -> Void = { _ in }
     let action: () -> Void
 
     @State private var image: NSImage?
@@ -150,10 +132,7 @@ struct CrateSleeve: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: hovering)
         }
         .buttonStyle(.plain)
-        .onHover {
-            hovering = $0
-            onHover($0)
-        }
+        .onHover { hovering = $0 }
         .help("\(entry.title) — \(entry.artist)")
         .shelfAnchor("crate|" + entry.id)
         .contextMenu { ShelfCrateMenuItem(entry: entry, artwork: image) }
@@ -260,36 +239,11 @@ private struct NameBox: Layout {
 
 // MARK: - Search
 
-/// The bar's search field: Return leaves the deck and shows YouTube Music's results.
-struct BarSearchField: View {
-    @Binding var text: String
-    let onSubmit: () -> Void
-    var focused: FocusState<Bool>.Binding? = nil
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white.opacity(0.35))
-            field
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-    }
-
-    @ViewBuilder private var field: some View {
-        let field = TextField("search…", text: $text)
-            .textFieldStyle(.plain)
-            .font(.system(size: 11))
-            .foregroundStyle(.white.opacity(0.9))
-            .onSubmit(onSubmit)
-        if let focused { field.focused(focused) } else { field }
-    }
-}
-
-/// Search folded into a round magnifier, the size of the skip buttons. A click
-/// (or ⌘F) opens the field over the start of the played row, 0.35 s; Esc,
-/// clicking elsewhere or searching folds it again. Nothing else moves.
+/// Search, folded into a round magnifier the size of the skip buttons. A
+/// click (or ⌘F, while the deck is up) opens the field over the start of the
+/// played row, 0.35 s ease-out; Esc, clicking elsewhere or searching folds it
+/// again. Nothing else moves. Return leaves the deck and shows YouTube Music's
+/// results.
 struct SearchMagnifier: View {
     @Binding var text: String
     let onSubmit: () -> Void
@@ -300,7 +254,6 @@ struct SearchMagnifier: View {
     var body: some View {
         Button {
             withAnimation(.easeOut(duration: 0.35)) { open = true }
-            focused = true
         } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .bold))
@@ -310,23 +263,41 @@ struct SearchMagnifier: View {
         }
         .buttonStyle(.plain)
         .keyboardShortcut("f", modifiers: .command)
+        .accessibilityLabel("Search")
         .help("Search YouTube Music (⌘F)")
         .overlay(alignment: .leading) {
             if open {
-                BarSearchField(text: $text, onSubmit: {
-                    onSubmit()
-                    close()
-                }, focused: $focused)
-                .frame(width: 180)
-                .background(Capsule().fill(Color(white: 0.16)))
-                .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
-                .shadow(color: .black.opacity(0.5), radius: 8, y: 3)
-                .fixedSize()
-                .onExitCommand { close() }
-                .onChange(of: focused) { _, now in if !now { close() } }
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
+                field
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
             }
         }
+    }
+
+    private var field: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white.opacity(0.35))
+            TextField("search…", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.9))
+                .focused($focused)
+                .onSubmit {
+                    onSubmit()
+                    close()
+                }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(width: 180)
+        .background(Capsule().fill(Color(white: 0.16)))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
+        .shadow(color: .black.opacity(0.5), radius: 8, y: 3)
+        .fixedSize()
+        .onAppear { focused = true }
+        .onExitCommand { close() }
+        .onChange(of: focused) { _, now in if !now { close() } }
     }
 
     private func close() {

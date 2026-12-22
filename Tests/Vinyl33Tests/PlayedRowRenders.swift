@@ -5,8 +5,8 @@ import Testing
 
 /// The bottom bar's played row, offscreen, with made-up covers of every kind
 /// (bright, dark, white, all type, photo-like): the whole window at four sizes,
-/// the bar close up at 2x and at 1x, and the fallback (side by side, search as
-/// a magnifier) beside it, on one contact sheet. Runs only when asked:
+/// the bar close up at 2x and at 1x, and search opened with ⌘F, on one contact
+/// sheet. Runs only when asked:
 ///   VINYL33_PLAYED_ROW_RENDER=<folder> swift test --filter PlayedRowRenders
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["VINYL33_PLAYED_ROW_RENDER"] != nil))
 struct PlayedRowRenders {
@@ -17,24 +17,27 @@ struct PlayedRowRenders {
     @Test func sheet() async throws {
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
         let entries = try await covers()
-        defer { (BarLayout.stacksSleeves, BarLayout.foldsSearch) = (true, false) }
-        for (stack, fold, tag) in [(true, false, "F"), (false, true, "E")] {
-            (BarLayout.stacksSleeves, BarLayout.foldsSearch) = (stack, fold)
-            for size in Self.sizes {
-                try await shoot(size, entries: entries).write(to: file("\(tag)-\(Int(size.width))"))
-            }
-            try await shoot(Self.sizes[0], entries: entries, pixels: 1).write(to: file("\(tag)-1120-1x"))
+        for size in Self.sizes {
+            try await shoot(size, entries: entries).write(to: file("bar-\(Int(size.width))"))
         }
+        try await shoot(Self.sizes[0], entries: entries, pixels: 1).write(to: file("bar-1120-1x"))
+        try await shoot(Self.sizes[1], entries: entries, search: true).write(to: file("bar-1440-search"))
         try contactSheet()
     }
 
     private func file(_ name: String) -> URL { URL(fileURLWithPath: out).appendingPathComponent(name + ".png") }
 
-    private func shoot(_ size: CGSize, entries: [HistoryEntry], pixels: Int = 2) async throws -> Data {
+    private func shoot(_ size: CGSize, entries: [HistoryEntry], pixels: Int = 2, search: Bool = false) async throws -> Data {
         let rig = TourRig(size: size, pixels: CGFloat(pixels), history: HistoryStore(entries: entries))
         rig.state.title = "Slow Rotation (Night Version)"
         rig.state.artist = "Nova Lane"
         try await rig.play()
+        if search {
+            let commandF = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                                         windowNumber: rig.window.windowNumber, context: nil, characters: "f",
+                                                         charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+            #expect(rig.window.performKeyEquivalent(with: commandF))
+        }
         try await rig.settle(1.6)
         let layer = try #require(rig.hosting.layer)
         let camera = try #require(TourRig.Camera(layer, size: size, scale: pixels))
@@ -99,25 +102,24 @@ struct PlayedRowRenders {
     private func contactSheet() throws {
         let wide: CGFloat = 2224
         func size(_ w: Int) -> CGSize { Self.sizes.first { Int($0.width) == w }! }
-        let barsF = try [1120, 1440, 900, 1920].map { w in (w, try bar("F-\(w)", width: min(wide, CGFloat(w) * 1.55), size: size(w))) }
-        let barsE = try [1120, 1440].map { w in (w, try bar("E-\(w)", width: min(wide, CGFloat(w) * 1.55), size: size(w))) }
-        let fullF = try full("F-1120", width: 1100, size: size(1120)), fullF2 = try full("F-1440", width: 1100, size: size(1440))
-        let rowAt2x = try zoom("F-1120", size: size(1120), scale: 2), rowAt1x = try zoom("F-1120-1x", size: size(1120), scale: 1)
+        let bars = try [1120, 1440, 900, 1920].map { w in (w, try bar("bar-\(w)", width: min(wide, CGFloat(w) * 1.55), size: size(w))) }
+        let full1 = try full("bar-1120", width: 1100, size: size(1120)), full2 = try full("bar-1440", width: 1100, size: size(1440))
+        let rowAt2x = try zoom("bar-1120", size: size(1120), scale: 2), rowAt1x = try zoom("bar-1120-1x", size: size(1120), scale: 1)
+        let searching = try zoom("bar-1440-search", size: size(1440), scale: 2)
         let sheet = VStack(alignment: .leading, spacing: 22) {
-            Text("The played row: sleeves stacked, all kinds of covers").font(.system(size: 40, weight: .bold, design: .serif))
-            Text("Prev / play / next as before. Song name 150 pt, faded at its end; progress line 120 pt; search 150 pt. The played records get the room that's left, whole records only, 38 pt apart (a 52 pt sleeve), newest on top.")
+            Text("The played row: side by side, search as a magnifier").font(.system(size: 40, weight: .bold, design: .serif))
+            Text("Prev / play / next as before. Song name 150 pt, faded at its end; progress line 120 pt; search a round magnifier (click or ⌘F opens the field over the row). The played records get the room that's left, whole records only.")
                 .font(.system(size: 17)).opacity(0.8)
             HStack(alignment: .top, spacing: 24) {
-                labelled("1120 × 700, the size it opens at", fullF)
-                labelled("1440 × 900", fullF2)
+                labelled("1120 × 700, the size it opens at", full1)
+                labelled("1440 × 900", full2)
             }
-            ForEach(barsF.indices, id: \.self) { i in labelled("BAR · \(barsF[i].0) wide", barsF[i].1) }
+            ForEach(bars.indices, id: \.self) { i in labelled("BAR · \(bars[i].0) wide", bars[i].1) }
             HStack(alignment: .top, spacing: 24) {
                 labelled("THE ROW AT 2x (a Retina screen)", rowAt2x)
                 labelled("THE ROW AT 1x (an ordinary screen)", rowAt1x)
             }
-            Text("The fallback, if the stack doesn't look right: side by side, search as a magnifier").font(.system(size: 26, weight: .bold, design: .serif)).padding(.top, 20)
-            ForEach(barsE.indices, id: \.self) { i in labelled("FALLBACK · \(barsE[i].0) wide", barsE[i].1) }
+            labelled("⌘F: the search field opens over the row", searching)
         }
         .foregroundStyle(.white)
         .padding(44)
@@ -161,10 +163,10 @@ struct PlayedRowRenders {
     /// (nearest neighbour, so a blurred edge would show).
     private func zoom(_ name: String, size: CGSize, scale: CGFloat) throws -> AnyView {
         let cg = try image(name)
-        let crop = try #require(cg.cropping(to: CGRect(x: (size.width - 470) * scale, y: CGFloat(cg.height) - 88 * scale,
-                                                       width: 470 * scale, height: 88 * scale)))
+        let crop = try #require(cg.cropping(to: CGRect(x: (size.width - 600) * scale, y: CGFloat(cg.height) - 88 * scale,
+                                                       width: 600 * scale, height: 88 * scale)))
         return AnyView(Image(decorative: crop, scale: 1).resizable().interpolation(scale == 1 ? .none : .high)
-            .frame(width: 1100, height: 1100 * 88 / 470)
+            .frame(width: 1100, height: 1100 * 88 / 600)
             .clipShape(RoundedRectangle(cornerRadius: 6)))
     }
 }
