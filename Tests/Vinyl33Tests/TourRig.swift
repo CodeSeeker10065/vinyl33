@@ -27,7 +27,7 @@ final class TourRig {
 
     /// `pixels`: to a point, as on a screen that isn't this Mac's.
     init(size: CGSize = CGSize(width: 1280, height: 720), pixels: CGFloat? = nil, covers: Int = 36, still: Bool = false, song: Bool = true,
-         like: PlayerState.LikeStatus = .indifferent, update: Bool = false) {
+         like: PlayerState.LikeStatus = .indifferent, update: Bool = false, history: HistoryStore? = nil) {
         _ = NSApplication.shared
         updates = update ? UpdateChecker(pretend: PretendUpdate(version: "9.9.9", notes: "", installs: true)) : .shared
         let staged = AlbumWallRenderTests.stagedModel()
@@ -47,7 +47,7 @@ final class TourRig {
             state.artwork = WhatsNewRenderTests.cover
             state.artworkURL = URL(string: "cover:playing")
         }
-        let history = HistoryStore()
+        let history = history ?? HistoryStore()
         let web = WKWebView(frame: .zero)
         gifts = GiftPost(store: shelf)
         controller = PlayerController(state: state, bridge: WebBridge(webView: web), history: history)

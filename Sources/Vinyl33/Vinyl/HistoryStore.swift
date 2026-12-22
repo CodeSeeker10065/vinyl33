@@ -20,6 +20,14 @@ final class HistoryStore {
 
     private static let defaultsKey = "vinylHistory"
     private static let capacity = 24
+    /// Off for records made up in tests: they're never written to the defaults.
+    private var saves = true
+
+    /// Made-up records (tests, offscreen renders), kept in memory only.
+    init(entries: [HistoryEntry]) {
+        self.entries = Array(entries.prefix(Self.capacity))
+        saves = false
+    }
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
@@ -57,6 +65,7 @@ final class HistoryStore {
     }
 
     private func save() {
+        guard saves else { return }
         if let data = try? JSONEncoder().encode(entries) {
             UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         }

@@ -663,6 +663,19 @@ final class CratePerf: NSObject {
     func countSleeve() { totalSleeves += 1 }
     func countRecord() { totalRecords += 1 }
 
+    /// The bottom bar's played row worked out again.
+    private(set) var totalPlayedRows = 0
+    func countPlayedRow() { totalPlayedRows += 1 }
+    /// How many played records it showed whole, last time (tests read it).
+    private(set) var playedRowShown = 0
+    func notePlayedRow(shown: Int) { playedRowShown = shown }
+    /// Where the played row's covers and the search field are, in the window
+    /// (tests check that one never lies over the other).
+    var playedRowFrame: CGRect = .zero
+    /// How far the played row is scrolled (pt).
+    var playedRowOffset: CGFloat = 0
+    var searchFrame: CGRect = .zero
+
     private var marks: [String] = []
 
     /// A moment worth seeing in the log (e.g. the new order coming in).

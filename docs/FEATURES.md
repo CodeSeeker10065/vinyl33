@@ -42,8 +42,17 @@ running underneath, so the music never stops.
   pill or notch: LRCLIB is then never asked, and you get YouTube Music's own
   words. If you had turned it off before, it stays off.
 - **The crate**: every track you play stacks a sleeve; click one to spin it
-  again — it replays that exact song directly. Plus a "search…" box that
-  flips to YouTube Music's search results so you can pick what to play.
+  again — it replays that exact song directly. The sleeves get the bottom
+  bar's room first: the song's name (faded at its end; rest the pointer on it
+  to read the rest) and the progress line keep set widths, and only whole
+  sleeves show (scroll for the older ones). In a window under 1000 wide,
+  **Lyrics** and **Up next** show just their icons, as **Shelf** does. Search
+  is the round magnifier beside them: click it, or press `⌘F` on the deck, and
+  it unfolds into a search field (0.35 s) while the sleeves slide right to make
+  room, so the field never covers one. Searching flips to YouTube Music's
+  results so you can pick what to play. The field folds back on its own once
+  you're done with it: a search sent, a click anywhere else in the window,
+  switching to another window or app, or `Esc`.
 - **Back of the sleeve**: click the deck's sleeve to flip it over and read
   the back cover: the album the song comes from, its tracklist split into
   side A and side B, the playing song marked. Click a track to play it. If

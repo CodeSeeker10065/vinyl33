@@ -1055,9 +1055,14 @@ private struct BottomBar: View {
     /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
     @State private var searchText = ""
+    @State private var searchOpen = false
+    /// How much room the bar has (changes only when the window crosses a step).
+    @State private var room = BarRoom.roomy
 
     var body: some View {
-        HStack(spacing: 16) {
+        // The played row has first claim on the room: everything else is
+        // measured at its least, and the row gets exactly what's left.
+        BarStack(spacing: 16) {
             // Transport
             HStack(spacing: 12) {
                 smallButton("backward.fill", size: 11) { commands.previous() }
@@ -1080,17 +1085,20 @@ private struct BottomBar: View {
                     HStack(spacing: 5) {
                         Image(systemName: "text.quote")
                             .font(.system(size: 10, weight: .bold))
-                        Text("Lyrics")
-                            .font(.system(size: 11, weight: .semibold))
+                        if room.pillWords {
+                            Text("Lyrics")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
                     }
                     .foregroundStyle(showLyrics ? .black : .white.opacity(0.8))
-                    .padding(.horizontal, 11)
+                    .padding(.horizontal, room.pillWords ? 11 : 9)
                     .frame(height: 28)
                     .background(Capsule().fill(showLyrics ? .white.opacity(0.85)
                                                          : .white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
+                .accessibilityLabel("Lyrics")
                 .tourStop(.lyrics, .capsule)
                 .help(showLyrics ? "Hide lyrics (show the album sleeve)"
                                  : "Show lyrics in place of the album sleeve")
@@ -1105,11 +1113,7 @@ private struct BottomBar: View {
             }
 
             if state.hasTrack {
-                Text("\(state.title) — \(state.artist)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
-                    .frame(maxWidth: 190, alignment: .leading)
+                SongNameStrip(text: "\(state.title) — \(state.artist)", width: room.name)
                 KeepButton(state: state, commands: commands, albumBack: albumBack)
             }
 
@@ -1120,6 +1124,7 @@ private struct BottomBar: View {
                 Text(Self.time(fraction * state.duration))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
+                    .fixedSize()
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.14))
@@ -1128,37 +1133,20 @@ private struct BottomBar: View {
                     }
                     .frame(maxHeight: .infinity)
                 }
-                .frame(maxWidth: 200, maxHeight: 3)
+                .frame(minWidth: room.progress.lowerBound, maxWidth: room.progress.upperBound, maxHeight: 3)
                 Text(Self.time(state.duration))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
+                    .fixedSize()
             }
 
             Rectangle()
                 .fill(.white.opacity(0.10))
                 .frame(width: 1, height: 40)
 
-            // Search: leaves the deck and shows YTM's results to pick from
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.35))
-                TextField("search…", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .onSubmit {
-                        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !query.isEmpty else { return }
-                        commands.showSearch(query)
-                        searchText = ""
-                        onBrowse()
-                    }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(.white.opacity(0.07)))
-            .frame(width: 180)
+            // Search: leaves the deck and shows YTM's results to pick from.
+            // A magnifier that unfolds into the field; the played row makes room.
+            SearchMagnifier(text: $searchText, open: $searchOpen, onSubmit: search)
 
             Rectangle()
                 .fill(.white.opacity(0.10))
@@ -1171,22 +1159,23 @@ private struct BottomBar: View {
                     .foregroundStyle(.white.opacity(0.3))
                     .lineLimit(2)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(history.entries) { entry in
-                            CrateSleeve(entry: entry,
-                                        isCurrent: entry.id == state.title + "|" + state.artist) {
-                                commands.playFromCrate(entry)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                .frame(height: 62)
+                PlayedRow(history: history, currentID: state.trackID, commands: commands, searchOpen: searchOpen)
+                    .equatable()
+                    .layoutPriority(1)
             }
         }
         .padding(.horizontal, 34)
         .padding(.top, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: BarRoom.self, of: { BarRoom(width: $0.size.width) }) { room = $0 }
+    }
+
+    private func search() {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        commands.showSearch(query)
+        searchText = ""
+        onBrowse()
     }
 
     private func pillToggle(_ title: String, symbol: String, on: Bool, help: String,
@@ -1195,16 +1184,19 @@ private struct BottomBar: View {
             HStack(spacing: 5) {
                 Image(systemName: symbol)
                     .font(.system(size: 10, weight: .bold))
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                if room.pillWords {
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                }
             }
             .foregroundStyle(on ? .black : .white.opacity(0.8))
-            .padding(.horizontal, 11)
+            .padding(.horizontal, room.pillWords ? 11 : 9)
             .frame(height: 28)
             .background(Capsule().fill(on ? .white.opacity(0.85) : .white.opacity(0.08)))
         }
         .buttonStyle(.plain)
         .fixedSize()
+        .accessibilityLabel(title)
         .help(help)
     }
 
@@ -1223,52 +1215,6 @@ private struct BottomBar: View {
     private static func time(_ interval: TimeInterval) -> String {
         let total = Int(interval.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
-    }
-}
-
-private struct CrateSleeve: View {
-    let entry: HistoryEntry
-    let isCurrent: Bool
-    let action: () -> Void
-
-    @State private var image: NSImage?
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.14))
-                if let image {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Image(systemName: "opticaldisc")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.white.opacity(0.22))
-                }
-            }
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(
-                RoundedRectangle(cornerRadius: 4)
-                    .stroke(isCurrent ? .white.opacity(0.85) : .white.opacity(0.10),
-                            lineWidth: isCurrent ? 1.5 : 1)
-            )
-            .shadow(color: .black.opacity(0.4), radius: 4, y: 3)
-            .scaleEffect(hovering ? 1.08 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: hovering)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("\(entry.title) — \(entry.artist)")
-        .shelfAnchor("crate|" + entry.id)
-        .contextMenu { ShelfCrateMenuItem(entry: entry, artwork: image) }
-        .task(id: entry.artworkURL) {
-            if let url = URL(string: entry.artworkURL), !entry.artworkURL.isEmpty {
-                image = await ArtworkLoader.shared.image(for: url)
-            }
-        }
     }
 }
 
@@ -1311,5 +1257,68 @@ private struct LiftedOff: ViewModifier {
             .scaleEffect(lifted ? 0.94 : 1)
             .opacity(lifted ? 0 : 1)
             .animation(lifted ? .easeOut(duration: 0.3) : nil, value: lifted)
+    }
+}
+
+/// The bar's row of controls: like an HStack (centred on one line, the same
+/// gap between each), but whatever has a `layoutPriority` (the played row)
+/// has first claim on the width (all of it but the others' least widths); the
+/// rest share what's left as an HStack would. (An HStack with
+/// `layoutPriority` gave the played row ~20 pt that weren't there when the
+/// song name and the progress line could still shrink, and the bar ran past
+/// its end.)
+private struct BarStack: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let parts = parts(proposal.width, subviews)
+        let height = zip(subviews, parts).map { $0.sizeThatFits(ProposedViewSize(width: $1.offer, height: proposal.height)).height }.max() ?? 0
+        return CGSize(width: parts.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(subviews.count - 1, 0)), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        // Shared out from the width offered, as when measured (the bounds are
+        // only what the parts took, so sharing them again leaves no spare).
+        for (subview, part) in zip(subviews, parts(proposal.width ?? bounds.width, subviews)) {
+            subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: part.offer, height: bounds.height))
+            x += part.width + spacing
+        }
+    }
+
+    /// What each one is offered, and the width it takes for it (`total` nil:
+    /// each its own ideal width).
+    private func parts(_ total: CGFloat?, _ subviews: Subviews) -> [(offer: CGFloat?, width: CGFloat)] {
+        guard let total else { return subviews.map { (nil, $0.sizeThatFits(.unspecified).width) } }
+        let least = subviews.map { $0.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width }
+        let most = subviews.map { $0.sizeThatFits(ProposedViewSize(width: .infinity, height: nil)).width }
+        var parts: [(offer: CGFloat?, width: CGFloat)] = least.map { (0, $0) }
+        var room = total - spacing * CGFloat(max(subviews.count - 1, 0))
+        // First claim: the prioritised ones get all but the others' least.
+        let spare = room - least.reduce(0, +)
+        for index in subviews.indices where subviews[index].priority > 0 {
+            let offer = least[index] + max(spare, 0)
+            parts[index] = (offer, subviews[index].sizeThatFits(ProposedViewSize(width: offer, height: nil)).width)
+            room -= parts[index].width
+        }
+        // The rest as an HStack shares out: the least able to grow first, each
+        // offered an even share of the room still left (never less than its
+        // least, nor so much the ones after it can't have theirs).
+        var rest = subviews.indices.filter { subviews[$0].priority <= 0 && most[$0] > least[$0] }
+            .sorted { most[$0] - least[$0] < most[$1] - least[$1] }
+        room -= subviews.indices.filter { subviews[$0].priority <= 0 && most[$0] <= least[$0] }.reduce(0) { $0 + least[$1] }
+        while let index = rest.first {
+            rest.removeFirst()
+            let after = rest.reduce(0) { $0 + least[$1] }
+            let offer = min((room / CGFloat(rest.count + 1)).rounded(.down), room - after)
+            if offer >= most[index] {
+                parts[index] = (nil, most[index]) // all it wants: its ideal
+            } else if offer > least[index] {
+                parts[index] = (offer, subviews[index].sizeThatFits(ProposedViewSize(width: offer, height: nil)).width)
+            }
+            room -= parts[index].width
+        }
+        return parts
     }
 }
