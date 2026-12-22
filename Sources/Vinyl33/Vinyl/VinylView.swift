@@ -1055,6 +1055,8 @@ private struct BottomBar: View {
     /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
     @State private var searchText = ""
+    /// How much room the bar has (changes only when the window crosses a step).
+    @State private var room = BarRoom.roomy
 
     var body: some View {
         HStack(spacing: 16) {
@@ -1080,17 +1082,20 @@ private struct BottomBar: View {
                     HStack(spacing: 5) {
                         Image(systemName: "text.quote")
                             .font(.system(size: 10, weight: .bold))
-                        Text("Lyrics")
-                            .font(.system(size: 11, weight: .semibold))
+                        if room.pillWords {
+                            Text("Lyrics")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
                     }
                     .foregroundStyle(showLyrics ? .black : .white.opacity(0.8))
-                    .padding(.horizontal, 11)
+                    .padding(.horizontal, room.pillWords ? 11 : 9)
                     .frame(height: 28)
                     .background(Capsule().fill(showLyrics ? .white.opacity(0.85)
                                                          : .white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
+                .accessibilityLabel("Lyrics")
                 .tourStop(.lyrics, .capsule)
                 .help(showLyrics ? "Hide lyrics (show the album sleeve)"
                                  : "Show lyrics in place of the album sleeve")
@@ -1105,11 +1110,7 @@ private struct BottomBar: View {
             }
 
             if state.hasTrack {
-                Text("\(state.title) — \(state.artist)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
-                    .frame(maxWidth: 190, alignment: .leading)
+                SongNameStrip(text: "\(state.title) — \(state.artist)", width: room.name)
                 KeepButton(state: state, commands: commands, albumBack: albumBack)
             }
 
@@ -1120,6 +1121,7 @@ private struct BottomBar: View {
                 Text(Self.time(fraction * state.duration))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
+                    .fixedSize()
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.14))
@@ -1128,10 +1130,11 @@ private struct BottomBar: View {
                     }
                     .frame(maxHeight: .infinity)
                 }
-                .frame(maxWidth: 200, maxHeight: 3)
+                .frame(minWidth: room.progress.lowerBound, maxWidth: room.progress.upperBound, maxHeight: 3)
                 Text(Self.time(state.duration))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
+                    .fixedSize()
             }
 
             Rectangle()
@@ -1139,26 +1142,14 @@ private struct BottomBar: View {
                 .frame(width: 1, height: 40)
 
             // Search: leaves the deck and shows YTM's results to pick from
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.35))
-                TextField("search…", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .onSubmit {
-                        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !query.isEmpty else { return }
-                        commands.showSearch(query)
-                        searchText = ""
-                        onBrowse()
-                    }
+            if BarLayout.foldsSearch {
+                SearchMagnifier(text: $searchText, onSubmit: search)
+                    .zIndex(1) // its field opens over the played row
+            } else {
+                BarSearchField(text: $searchText, onSubmit: search)
+                    .background(Capsule().fill(.white.opacity(0.07)))
+                    .frame(width: BarLayout.searchWidth)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(.white.opacity(0.07)))
-            .frame(width: 180)
 
             Rectangle()
                 .fill(.white.opacity(0.10))
@@ -1171,22 +1162,24 @@ private struct BottomBar: View {
                     .foregroundStyle(.white.opacity(0.3))
                     .lineLimit(2)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(history.entries) { entry in
-                            CrateSleeve(entry: entry,
-                                        isCurrent: entry.id == state.title + "|" + state.artist) {
-                                commands.playFromCrate(entry)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                .frame(height: 62)
+                // First claim on the room that's left.
+                PlayedRow(history: history, currentID: state.trackID, commands: commands)
+                    .equatable()
+                    .layoutPriority(1)
             }
         }
         .padding(.horizontal, 34)
         .padding(.top, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: BarRoom.self, of: { BarRoom(width: $0.size.width) }) { room = $0 }
+    }
+
+    private func search() {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        commands.showSearch(query)
+        searchText = ""
+        onBrowse()
     }
 
     private func pillToggle(_ title: String, symbol: String, on: Bool, help: String,
@@ -1195,16 +1188,19 @@ private struct BottomBar: View {
             HStack(spacing: 5) {
                 Image(systemName: symbol)
                     .font(.system(size: 10, weight: .bold))
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                if room.pillWords {
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                }
             }
             .foregroundStyle(on ? .black : .white.opacity(0.8))
-            .padding(.horizontal, 11)
+            .padding(.horizontal, room.pillWords ? 11 : 9)
             .frame(height: 28)
             .background(Capsule().fill(on ? .white.opacity(0.85) : .white.opacity(0.08)))
         }
         .buttonStyle(.plain)
         .fixedSize()
+        .accessibilityLabel(title)
         .help(help)
     }
 
@@ -1223,52 +1219,6 @@ private struct BottomBar: View {
     private static func time(_ interval: TimeInterval) -> String {
         let total = Int(interval.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
-    }
-}
-
-private struct CrateSleeve: View {
-    let entry: HistoryEntry
-    let isCurrent: Bool
-    let action: () -> Void
-
-    @State private var image: NSImage?
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.14))
-                if let image {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Image(systemName: "opticaldisc")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.white.opacity(0.22))
-                }
-            }
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(
-                RoundedRectangle(cornerRadius: 4)
-                    .stroke(isCurrent ? .white.opacity(0.85) : .white.opacity(0.10),
-                            lineWidth: isCurrent ? 1.5 : 1)
-            )
-            .shadow(color: .black.opacity(0.4), radius: 4, y: 3)
-            .scaleEffect(hovering ? 1.08 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: hovering)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("\(entry.title) — \(entry.artist)")
-        .shelfAnchor("crate|" + entry.id)
-        .contextMenu { ShelfCrateMenuItem(entry: entry, artwork: image) }
-        .task(id: entry.artworkURL) {
-            if let url = URL(string: entry.artworkURL), !entry.artworkURL.isEmpty {
-                image = await ArtworkLoader.shared.image(for: url)
-            }
-        }
     }
 }
 

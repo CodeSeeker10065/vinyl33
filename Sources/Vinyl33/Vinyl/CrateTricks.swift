@@ -663,6 +663,13 @@ final class CratePerf: NSObject {
     func countSleeve() { totalSleeves += 1 }
     func countRecord() { totalRecords += 1 }
 
+    /// The bottom bar's played row worked out again.
+    private(set) var totalPlayedRows = 0
+    func countPlayedRow() { totalPlayedRows += 1 }
+    /// How many played records it showed whole, last time (tests read it).
+    private(set) var playedRowShown = 0
+    func notePlayedRow(shown: Int) { playedRowShown = shown }
+
     private var marks: [String] = []
 
     /// A moment worth seeing in the log (e.g. the new order coming in).
