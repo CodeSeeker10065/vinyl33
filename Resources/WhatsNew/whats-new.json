@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "1.1.17",
+      "features": [
+        {
+          "title": "More room for played records",
+          "text": "The bottom bar gives your recently played records space first, so far more fit."
+        },
+        {
+          "title": "Search as a magnifier",
+          "text": "Click it or press `⌘F` to search. It folds away when you click elsewhere."
+        }
+      ]
+    },
+    {
       "version": "1.1.16",
       "features": [
         {
