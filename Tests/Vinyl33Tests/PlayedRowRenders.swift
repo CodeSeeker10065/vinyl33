@@ -21,24 +21,31 @@ struct PlayedRowRenders {
             try await shoot(size, entries: entries).write(to: file("bar-\(Int(size.width))"))
         }
         try await shoot(Self.sizes[0], entries: entries, pixels: 1).write(to: file("bar-1120-1x"))
-        try await shoot(Self.sizes[1], entries: entries, search: true).write(to: file("bar-1440-search"))
+        for size in Self.sizes {
+            try await shoot(size, entries: entries, search: true).write(to: file("search-\(Int(size.width))"))
+        }
+        try await shoot(Self.sizes[0], entries: entries, pixels: 1, search: true).write(to: file("search-1120-1x"))
         try contactSheet()
     }
 
     private func file(_ name: String) -> URL { URL(fileURLWithPath: out).appendingPathComponent(name + ".png") }
 
+    /// `search`: open it with ⌘F and type a few words first.
     private func shoot(_ size: CGSize, entries: [HistoryEntry], pixels: Int = 2, search: Bool = false) async throws -> Data {
         let rig = TourRig(size: size, pixels: CGFloat(pixels), history: HistoryStore(entries: entries))
         rig.state.title = "Slow Rotation (Night Version)"
         rig.state.artist = "Nova Lane"
         try await rig.play()
+        try await rig.settle(1.6)
         if search {
             let commandF = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
                                                          windowNumber: rig.window.windowNumber, context: nil, characters: "f",
                                                          charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
             #expect(rig.window.performKeyEquivalent(with: commandF))
+            try await rig.settle(0.3)
+            (rig.window.firstResponder as? NSTextView)?.insertText("slow rotation", replacementRange: NSRange(location: 0, length: 0))
+            try await rig.settle(1.3)
         }
-        try await rig.settle(1.6)
         let layer = try #require(rig.hosting.layer)
         let camera = try #require(TourRig.Camera(layer, size: size, scale: pixels))
         return try #require(await camera.png())
@@ -105,10 +112,12 @@ struct PlayedRowRenders {
         let bars = try [1120, 1440, 900, 1920].map { w in (w, try bar("bar-\(w)", width: min(wide, CGFloat(w) * 1.55), size: size(w))) }
         let full1 = try full("bar-1120", width: 1100, size: size(1120)), full2 = try full("bar-1440", width: 1100, size: size(1440))
         let rowAt2x = try zoom("bar-1120", size: size(1120), scale: 2), rowAt1x = try zoom("bar-1120-1x", size: size(1120), scale: 1)
-        let searching = try zoom("bar-1440-search", size: size(1440), scale: 2)
+        let searches = try [1120, 1440, 900, 1920].map { w in (w, try bar("search-\(w)", width: min(wide, CGFloat(w) * 1.55), size: size(w))) }
+        let searchAt1x = try zoom("search-1120-1x", size: size(1120), scale: 1)
+        let searching = try zoom("search-1440", size: size(1440), scale: 2)
         let sheet = VStack(alignment: .leading, spacing: 22) {
             Text("The played row: side by side, search as a magnifier").font(.system(size: 40, weight: .bold, design: .serif))
-            Text("Prev / play / next as before. Song name 150 pt, faded at its end; progress line 120 pt; search a round magnifier (click or ⌘F opens the field over the row). The played records get the room that's left, whole records only.")
+            Text("Prev / play / next as before. Song name 150 pt, faded at its end; progress line 120 pt; search a round magnifier: a click or ⌘F unfolds it into the field in 0.35 s, and the played row slides right to make room (the covers that no longer fit fade), so the field never lies over a cover; it folds back on a click elsewhere, leaving the window, Esc or a search. The played records get the room that's left, whole records only.")
                 .font(.system(size: 17)).opacity(0.8)
             HStack(alignment: .top, spacing: 24) {
                 labelled("1120 × 700, the size it opens at", full1)
@@ -119,7 +128,11 @@ struct PlayedRowRenders {
                 labelled("THE ROW AT 2x (a Retina screen)", rowAt2x)
                 labelled("THE ROW AT 1x (an ordinary screen)", rowAt1x)
             }
-            labelled("⌘F: the search field opens over the row", searching)
+            HStack(alignment: .top, spacing: 24) {
+                labelled("⌘F: the field beside the row, not over it", searching)
+                labelled("the same at 1x (an ordinary screen)", searchAt1x)
+            }
+            ForEach(searches.indices, id: \.self) { i in labelled("SEARCH OPEN · \(searches[i].0) wide", searches[i].1) }
         }
         .foregroundStyle(.white)
         .padding(44)

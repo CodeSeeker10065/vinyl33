@@ -69,9 +69,16 @@ struct PlayedRow: View, Equatable {
     /// The song on the deck (`PlayerState.trackID`), ringed in white.
     let currentID: String
     let commands: PlayerController
+    /// The search field is open beside it: the covers it pushed past the
+    /// row's end fade out (and back in as it folds).
+    var searchOpen = false
+
+    /// The first sleeve in view, as scrolled.
+    @State private var first = 0
 
     nonisolated static func == (a: PlayedRow, b: PlayedRow) -> Bool {
         a.history === b.history && a.currentID == b.currentID && a.commands === b.commands
+            && a.searchOpen == b.searchOpen
     }
 
     var body: some View {
@@ -81,17 +88,33 @@ struct PlayedRow: View, Equatable {
         GeometryReader { geo in
             let shown = PlayedRowFit.count(in: geo.size.width, sleeve: sleeve, step: step, of: entries.count)
             let _ = CratePerf.shared.notePlayedRow(shown: shown)
+            let width = PlayedRowFit.width(of: shown, sleeve: sleeve, step: step)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: step - sleeve) {
-                    ForEach(entries) { entry in
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                         CrateSleeve(entry: entry, isCurrent: entry.id == currentID) {
                             commands.playFromCrate(entry)
                         }
+                        // Past the end while search is open: faded away.
+                        .opacity(searchOpen && index >= first + shown ? 0 : 1)
+                        .animation(SearchMagnifier.fold, value: searchOpen)
                     }
                 }
                 .padding(.vertical, 4)
             }
-            .frame(width: PlayedRowFit.width(of: shown, sleeve: sleeve, step: step), height: geo.size.height)
+            .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, now in
+                CratePerf.shared.playedRowOffset = now
+                first = max(Int((now / step).rounded()), 0)
+            }
+            // The scroller itself takes its new width at once: grown or
+            // shrunk in an animation, it scrolls itself off whole records.
+            // The clip round it moves instead (below).
+            .scrollClipDisabled()
+            .frame(width: width, height: geo.size.height)
+            .transaction { $0.animation = nil }
+            .frame(width: width, height: geo.size.height, alignment: .leading)
+            .clipped()
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { CratePerf.shared.playedRowFrame = $0 }
         }
         .frame(height: 62)
         .frame(maxWidth: PlayedRowFit.width(of: entries.count, sleeve: sleeve, step: step))
@@ -240,67 +263,147 @@ private struct NameBox: Layout {
 // MARK: - Search
 
 /// Search, folded into a round magnifier the size of the skip buttons. A
-/// click (or ⌘F, while the deck is up) opens the field over the start of the
-/// played row, 0.35 s ease-out; Esc, clicking elsewhere or searching folds it
-/// again. Nothing else moves. Return leaves the deck and shows YouTube Music's
-/// results.
+/// click (or ⌘F, while the deck is up) unfolds it into the search field, in
+/// the bar itself: it grows to 180 pt, 0.35 s ease-out, and the played row
+/// slides right to make room (the covers that no longer fit fade out), so it
+/// never lies over a cover. It folds back the same way as soon as it hasn't
+/// the typing any more: a click anywhere else in the window, the window
+/// losing the keyboard, Esc, or a search sent. Return leaves the deck and
+/// shows YouTube Music's results.
 struct SearchMagnifier: View {
     @Binding var text: String
+    @Binding var open: Bool
     let onSubmit: () -> Void
 
-    @State private var open = false
+    static let closedWidth: CGFloat = 28
+    static let openWidth: CGFloat = 180
+    static let fold = Animation.easeOut(duration: 0.35)
+
     @FocusState private var focused: Bool
+    @State private var watch = SearchWatch()
 
     var body: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.35)) { open = true }
-        } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.white.opacity(0.75))
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(.white.opacity(0.08)))
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut("f", modifiers: .command)
-        .accessibilityLabel("Search")
-        .help("Search YouTube Music (⌘F)")
-        .overlay(alignment: .leading) {
+        HStack(spacing: 0) {
+            Button(action: unfold) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: open ? 10 : 11, weight: .bold))
+                    .foregroundStyle(.white.opacity(open ? 0.35 : 0.75))
+                    .frame(width: Self.closedWidth, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("f", modifiers: .command)
+            .accessibilityLabel("Search")
+            .help("Search YouTube Music (⌘F)")
             if open {
-                field
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
+                TextField("search…", text: $text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .focused($focused)
+                    .onSubmit {
+                        onSubmit()
+                        fold()
+                    }
+                    .onExitCommand { fold() }
+                    .padding(.trailing, 10)
+                    .transition(.opacity)
+                    .onAppear { focused = true }
+            }
+        }
+        .frame(width: open ? Self.openWidth : Self.closedWidth, height: 28, alignment: .leading)
+        .background(Capsule().fill(.white.opacity(open ? 0.07 : 0.08)))
+        .clipShape(Capsule())
+        .background(WindowReader { watch.window = $0 })
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
+            watch.frame = $0
+            CratePerf.shared.searchFrame = $0
+        }
+        .onChange(of: focused) { _, now in if !now { fold() } }
+        .onChange(of: open, initial: true) { _, now in
+            if now { watch.start(fold: fold) } else { watch.stop() }
+        }
+        .onDisappear { watch.stop() }
+    }
+
+    private func unfold() {
+        withAnimation(Self.fold) { open = true }
+        focused = true
+    }
+
+    private func fold() {
+        guard open else { return }
+        watch.stop()
+        focused = false
+        if let window = watch.window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+        withAnimation(Self.fold) { open = false }
+    }
+}
+
+/// While the search field is open: what folds it that SwiftUI doesn't see
+/// (a click on something that takes no focus, the window losing the keyboard,
+/// Esc anywhere).
+@MainActor
+final class SearchWatch {
+    weak var window: NSWindow?
+    /// The field, in the window's (flipped, SwiftUI) points.
+    var frame: CGRect = .zero
+    private var monitor: Any?
+    private var resign: NSObjectProtocol?
+
+    func start(fold: @escaping @MainActor () -> Void) {
+        stop()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window, event.window === window else { return }
+                if event.type == .keyDown {
+                    if event.keyCode == 53 { fold() } // Esc
+                } else if !self.frame.contains(self.point(of: event, in: window)) {
+                    fold()
+                }
+            }
+            return event
+        }
+        if let window {
+            resign = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window,
+                                                            queue: .main) { _ in
+                MainActor.assumeIsolated { fold() }
             }
         }
     }
 
-    private var field: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white.opacity(0.35))
-            TextField("search…", text: $text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.9))
-                .focused($focused)
-                .onSubmit {
-                    onSubmit()
-                    close()
-                }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(width: 180)
-        .background(Capsule().fill(Color(white: 0.16)))
-        .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
-        .shadow(color: .black.opacity(0.5), radius: 8, y: 3)
-        .fixedSize()
-        .onAppear { focused = true }
-        .onExitCommand { close() }
-        .onChange(of: focused) { _, now in if !now { close() } }
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if let resign { NotificationCenter.default.removeObserver(resign) }
+        (monitor, resign) = (nil, nil)
     }
 
-    private func close() {
-        withAnimation(.easeOut(duration: 0.35)) { open = false }
+    /// A click's place, top-left first, as SwiftUI's global frames are.
+    func point(of event: NSEvent, in window: NSWindow) -> CGPoint {
+        guard let content = window.contentView else { return event.locationInWindow }
+        let p = content.convert(event.locationInWindow, from: nil)
+        return content.isFlipped ? p : CGPoint(x: p.x, y: content.bounds.height - p.y)
+    }
+}
+
+/// The window a view is in.
+private struct WindowReader: NSViewRepresentable {
+    let found: @MainActor (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> Probe { Probe(found: found) }
+    func updateNSView(_ view: Probe, context: Context) {}
+
+    final class Probe: NSView {
+        let found: @MainActor (NSWindow?) -> Void
+        init(found: @escaping @MainActor (NSWindow?) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            found(window)
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

@@ -1055,11 +1055,14 @@ private struct BottomBar: View {
     /// Flips to the YouTube Music face (used by search to show results).
     let onBrowse: () -> Void
     @State private var searchText = ""
+    @State private var searchOpen = false
     /// How much room the bar has (changes only when the window crosses a step).
     @State private var room = BarRoom.roomy
 
     var body: some View {
-        HStack(spacing: 16) {
+        // The played row has first claim on the room: everything else is
+        // measured at its least, and the row gets exactly what's left.
+        BarStack(spacing: 16) {
             // Transport
             HStack(spacing: 12) {
                 smallButton("backward.fill", size: 11) { commands.previous() }
@@ -1142,9 +1145,8 @@ private struct BottomBar: View {
                 .frame(width: 1, height: 40)
 
             // Search: leaves the deck and shows YTM's results to pick from.
-            // A magnifier; its field opens over the played row.
-            SearchMagnifier(text: $searchText, onSubmit: search)
-                .zIndex(1)
+            // A magnifier that unfolds into the field; the played row makes room.
+            SearchMagnifier(text: $searchText, open: $searchOpen, onSubmit: search)
 
             Rectangle()
                 .fill(.white.opacity(0.10))
@@ -1157,8 +1159,7 @@ private struct BottomBar: View {
                     .foregroundStyle(.white.opacity(0.3))
                     .lineLimit(2)
             } else {
-                // First claim on the room that's left.
-                PlayedRow(history: history, currentID: state.trackID, commands: commands)
+                PlayedRow(history: history, currentID: state.trackID, commands: commands, searchOpen: searchOpen)
                     .equatable()
                     .layoutPriority(1)
             }
@@ -1256,5 +1257,68 @@ private struct LiftedOff: ViewModifier {
             .scaleEffect(lifted ? 0.94 : 1)
             .opacity(lifted ? 0 : 1)
             .animation(lifted ? .easeOut(duration: 0.3) : nil, value: lifted)
+    }
+}
+
+/// The bar's row of controls: like an HStack (centred on one line, the same
+/// gap between each), but whatever has a `layoutPriority` (the played row)
+/// has first claim on the width (all of it but the others' least widths); the
+/// rest share what's left as an HStack would. (An HStack with
+/// `layoutPriority` gave the played row ~20 pt that weren't there when the
+/// song name and the progress line could still shrink, and the bar ran past
+/// its end.)
+private struct BarStack: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let parts = parts(proposal.width, subviews)
+        let height = zip(subviews, parts).map { $0.sizeThatFits(ProposedViewSize(width: $1.offer, height: proposal.height)).height }.max() ?? 0
+        return CGSize(width: parts.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(subviews.count - 1, 0)), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        // Shared out from the width offered, as when measured (the bounds are
+        // only what the parts took, so sharing them again leaves no spare).
+        for (subview, part) in zip(subviews, parts(proposal.width ?? bounds.width, subviews)) {
+            subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: part.offer, height: bounds.height))
+            x += part.width + spacing
+        }
+    }
+
+    /// What each one is offered, and the width it takes for it (`total` nil:
+    /// each its own ideal width).
+    private func parts(_ total: CGFloat?, _ subviews: Subviews) -> [(offer: CGFloat?, width: CGFloat)] {
+        guard let total else { return subviews.map { (nil, $0.sizeThatFits(.unspecified).width) } }
+        let least = subviews.map { $0.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width }
+        let most = subviews.map { $0.sizeThatFits(ProposedViewSize(width: .infinity, height: nil)).width }
+        var parts: [(offer: CGFloat?, width: CGFloat)] = least.map { (0, $0) }
+        var room = total - spacing * CGFloat(max(subviews.count - 1, 0))
+        // First claim: the prioritised ones get all but the others' least.
+        let spare = room - least.reduce(0, +)
+        for index in subviews.indices where subviews[index].priority > 0 {
+            let offer = least[index] + max(spare, 0)
+            parts[index] = (offer, subviews[index].sizeThatFits(ProposedViewSize(width: offer, height: nil)).width)
+            room -= parts[index].width
+        }
+        // The rest as an HStack shares out: the least able to grow first, each
+        // offered an even share of the room still left (never less than its
+        // least, nor so much the ones after it can't have theirs).
+        var rest = subviews.indices.filter { subviews[$0].priority <= 0 && most[$0] > least[$0] }
+            .sorted { most[$0] - least[$0] < most[$1] - least[$1] }
+        room -= subviews.indices.filter { subviews[$0].priority <= 0 && most[$0] <= least[$0] }.reduce(0) { $0 + least[$1] }
+        while let index = rest.first {
+            rest.removeFirst()
+            let after = rest.reduce(0) { $0 + least[$1] }
+            let offer = min((room / CGFloat(rest.count + 1)).rounded(.down), room - after)
+            if offer >= most[index] {
+                parts[index] = (nil, most[index]) // all it wants: its ideal
+            } else if offer > least[index] {
+                parts[index] = (offer, subviews[index].sizeThatFits(ProposedViewSize(width: offer, height: nil)).width)
+            }
+            room -= parts[index].width
+        }
+        return parts
     }
 }

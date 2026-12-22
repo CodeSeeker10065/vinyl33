@@ -669,6 +669,12 @@ final class CratePerf: NSObject {
     /// How many played records it showed whole, last time (tests read it).
     private(set) var playedRowShown = 0
     func notePlayedRow(shown: Int) { playedRowShown = shown }
+    /// Where the played row's covers and the search field are, in the window
+    /// (tests check that one never lies over the other).
+    var playedRowFrame: CGRect = .zero
+    /// How far the played row is scrolled (pt).
+    var playedRowOffset: CGFloat = 0
+    var searchFrame: CGRect = .zero
 
     private var marks: [String] = []
 
