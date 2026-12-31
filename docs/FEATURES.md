@@ -293,6 +293,8 @@ running underneath, so the music never stops.
   sung in a slim strip under the notch; it stays open from one such song to the next); hover it to expand into a player (seek,
   transport, the synced lyric line, the mode switcher). Falls back
   to a top-centre pill on notchless screens.
+- **Controls from other apps**: a desk badge or another app on your Mac can
+  play, pause and change songs, just as the buttons on the deck do
 - **Gapless-aware timing**: position/duration come from the player bar (the
   raw `<video>` clock spans multiple tracks on YTM), so times always match
   what the web UI would show.

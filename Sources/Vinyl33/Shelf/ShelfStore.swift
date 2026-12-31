@@ -195,7 +195,7 @@ final class ShelfStore {
 
     /// Tests share the Mac with the listener's own shelf: never read or
     /// written by them.
-    private static let isTestRun = ["xctest", "swiftpm-testing-helper"].contains(ProcessInfo.processInfo.processName)
+    static let isTestRun = ["xctest", "swiftpm-testing-helper"].contains(ProcessInfo.processInfo.processName)
 
     enum SortOrder: String { case artist, recent }
 
