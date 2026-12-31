@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "1.1.18",
+      "features": [
+        {
+          "title": "Controls from other apps",
+          "text": "A desk badge or another app on your Mac can now play, pause and change songs."
+        }
+      ]
+    },
+    {
       "version": "1.1.17",
       "features": [
         {
