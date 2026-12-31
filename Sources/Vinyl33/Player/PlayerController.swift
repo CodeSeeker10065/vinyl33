@@ -26,12 +26,15 @@ final class PlayerController {
     enum LyricsConsumer: Hashable { case deck, mini, pill, notch }
     private var lyricsConsumers: Set<LyricsConsumer> = []
     private var playbackActivity: NSObjectProtocol?
-    private let nowPlaying = NowPlayingBroadcast()
+    private let nowPlaying: NowPlayingBroadcast
+    private var answerTask: Task<Void, Never>?
 
-    init(state: PlayerState, bridge: WebBridge, history: HistoryStore, lyrics: LyricsFinder.Sources? = nil) {
+    init(state: PlayerState, bridge: WebBridge, history: HistoryStore, lyrics: LyricsFinder.Sources? = nil,
+         nowPlaying: NowPlayingBroadcast? = nil) {
         self.state = state
         self.bridge = bridge
         self.history = history
+        self.nowPlaying = nowPlaying ?? .standard()
         self.lyrics = LyricsFinder(state: state, sources: lyrics ?? .live(bridge))
         state.syncedLyricsPreferred = Settings.shared.syncedLyricsEnabled
     }
@@ -40,6 +43,7 @@ final class PlayerController {
 
     func start() {
         guard loopTask == nil else { return }
+        nowPlaying.takeCommands { [weak self] in self?.take($0) }
         loopTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -93,6 +97,29 @@ final class PlayerController {
         // Like YTM: a few seconds in, back to the start of the song.
         if mixtape != nil, state.currentPosition() < 4, mixtapeStep(by: -1) { return }
         dispatch { await $0.previous() }
+    }
+
+    /// A command from another app (the desk badge): the button's own action,
+    /// then what's playing goes out again even if nothing came of it.
+    private func take(_ command: PlayerCommand) {
+        switch command {
+        case .toggle: playPause()
+        case .next: next()
+        case .previous: previous()
+        }
+        answerTask?.cancel()
+        answerTask = Task { [weak self, nowPlaying] in
+            // (Paused in the background, App Nap could put the answer off.)
+            let awake = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Answering a player command")
+            defer { ProcessInfo.processInfo.endActivity(awake) }
+            // Just after the command's own look at the page.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            await self?.tick()
+            guard !Task.isCancelled else { return }
+            nowPlaying.send()
+        }
     }
 
     func seek(to seconds: TimeInterval) {

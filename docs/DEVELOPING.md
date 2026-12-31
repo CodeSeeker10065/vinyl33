@@ -75,6 +75,10 @@ open -n build/Vinyl\ 33⅓.app --env VINYL33_SNAPSHOT=/tmp/deck.png
   If a test hangs, the log's last line names it and the next step prints what it was doing.
 - Never ask for a font with `NSFont(name:)` to see whether it's there: macOS offers to download one of its own that isn't there, and
   the app stands still until that's answered. The fonts of a friend's record are read from the app's own files (`Gift/GiftFaces.swift`).
+- Other apps on the Mac (a desk badge) can follow and steer the player through distributed notifications, all in
+  `Player/NowPlayingBroadcast.swift`: `com.tohjingwei.vinyl33.nowPlaying` says what's on (`title`, `artist`, `playing`),
+  `….ping` asks for it, and `….command` with `["do": "toggle" | "next" | "previous"]` does what that button does, then says
+  what's on again. Any app can send one, so nothing else is ever taken from it, and only five in two seconds are. Tests never send or hear real ones.
 - Lyrics are displayed transiently and cached only in memory for the
   session; nothing is stored or redistributed.
 - `Player/LyricsFinder.swift` decides which lyrics show and when (YouTube Music's tab and LRCLIB are
